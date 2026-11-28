@@ -1,8 +1,8 @@
 // オフライン対応（アプリ本体をキャッシュ）
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = `genba-pin-${VERSION}`;
 const SHELL = [
-  './', './index.html', './styles.css', './app.js', './db.js', './cloud.js', './manifest.webmanifest',
+  './', './index.html', './styles.css', './app.js', './db.js', './cloud.js', './report-pdf.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
   './vendor/pdfjs/pdf.min.js', './vendor/pdfjs/pdf.worker.min.js',
 ];

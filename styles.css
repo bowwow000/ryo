@@ -280,6 +280,10 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
 .sheet-form .sheet-title { font-size: 17px; font-weight: 700; color: var(--text); }
 .sheet-form .row { display: flex; gap: 8px; }
 .sheet-form .row .btn { flex: 1; }
+.checks { display: flex; flex-direction: column; gap: 2px; background: var(--bg); border-radius: 10px; padding: 4px 10px; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; }
+.check input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 #toast {
   position: fixed; left: 50%; bottom: calc(90px + var(--safe-b)); z-index: 70;

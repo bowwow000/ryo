@@ -1,5 +1,6 @@
 import * as db from './db.js';
 import * as cloud from './cloud.js';
+import { makeReportPdf } from './report-pdf.js';
 
 // ============================================================
 // 設定
@@ -327,6 +328,21 @@ async function route() {
   }
 }
 
+// 図面の並び順（order があればそれを優先、なければ取り込み順）
+const drawingKey = (d) => d.order ?? d.createdAt;
+const sortDrawings = (list) => list.sort((a, b) => drawingKey(a) - drawingKey(b));
+
+async function moveDrawing(d, dir) {
+  const list = sortDrawings(await db.by('drawings', 'projectId', d.projectId));
+  const i = list.findIndex((x) => x.id === d.id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return toast(dir < 0 ? 'すでに先頭です' : 'すでに最後です');
+  [list[i], list[j]] = [list[j], list[i]];
+  for (let k = 0; k < list.length; k++) {
+    if (list[k].order !== k) { list[k].order = k; await db.put('drawings', list[k]); }
+  }
+}
+
 async function touchProject(pid) {
   const p = await db.get('projects', pid);
   if (p) { p.updatedAt = Date.now(); await db.put('projects', p); }
@@ -411,7 +427,7 @@ async function viewProject(id, tab, stale) {
   ]);
   if (stale()) return;
   setBar({ title: p.name, back: '#/', actions: [{ label: '⋯', onClick: () => projectMenu(p) }] });
-  drawings.sort((a, b) => a.createdAt - b.createdAt);
+  sortDrawings(drawings);
   const dName = Object.fromEntries(drawings.map((d) => [d.id, d.name]));
   const pinCount = {};
   items.forEach((i) => { pinCount[i.drawingId] = (pinCount[i.drawingId] || 0) + 1; });
@@ -494,7 +510,8 @@ async function projectMenu(p) {
     ...(!cloud.isConfigured() ? [] : p.cloud
       ? [{ label: '☁ OneDrive のフォルダを開く（共有設定）', value: 'odopen' }, { label: '☁ 今すぐ同期', value: 'sync' }]
       : [{ label: '☁ OneDrive に保存（チームで共有）', value: 'link' }]),
-    { label: '写真付きレポート（印刷・PDF）', value: 'report' },
+    { label: '📄 報告書PDFを作成', value: 'pdf' },
+    { label: '写真付きレポートを画面で見る', value: 'report' },
     { label: '一覧をCSVで出力', value: 'csv' },
     { label: 'この現場をバックアップ', value: 'backup' },
     { label: '現場情報を編集', value: 'edit' },
@@ -516,6 +533,7 @@ async function projectMenu(p) {
     }
     route();
   }
+  if (a === 'pdf') reportPdfDialog(p);
   if (a === 'report') go(`#/r/${p.id}`);
   if (a === 'csv') exportCsv(p);
   if (a === 'backup') exportBackup(p);
@@ -546,8 +564,14 @@ async function projectMenu(p) {
 async function drawingMenu(d, after) {
   const a = await actionSheet(d.name, [
     { label: '名前を変更', value: 'rename' },
+    { label: '◀ 前へ移動（並び順）', value: 'up' },
+    { label: '▶ 後ろへ移動（並び順）', value: 'down' },
     { label: '図面を削除', value: 'delete', danger: true },
   ]);
+  if (a === 'up' || a === 'down') {
+    await moveDrawing(d, a === 'up' ? -1 : 1);
+    after?.();
+  }
   if (a === 'rename') {
     const v = await formSheet('図面名', [{ k: 'name', label: '名前', value: d.name }]);
     if (!v || !v.name.trim()) return;
@@ -1084,7 +1108,7 @@ async function viewReport(pid, stale) {
   ]);
   if (stale()) return;
   setBar({ title: 'レポート', back: `#/p/${pid}`, actions: [{ label: '印刷 / PDF', onClick: () => window.print() }] });
-  drawings.sort((a, b) => a.createdAt - b.createdAt);
+  sortDrawings(drawings);
   const phBy = {};
   photos.sort((a, b) => a.createdAt - b.createdAt).forEach((ph) => (phBy[ph.itemId] ??= []).push(ph));
   const c = { total: items.length, done: 0, ng: 0 };
@@ -1121,6 +1145,105 @@ async function viewReport(pid, stale) {
     const it = items.find((x) => x.id === cv.dataset.item);
     const sib = items.filter((x) => x.drawingId === d.id);
     try { await renderCrop(d, it, sib, cv, 220, 160, 0.25); } catch (e) { console.error(e); }
+  }
+}
+
+// ============================================================
+// 報告書PDF
+// ============================================================
+const REPORT_FILTERS = [
+  { v: 'all', label: 'すべて', fn: () => true },
+  { v: 'ng', label: '要是正のみ', fn: (i) => i.status === 'ng' },
+  { v: 'open', label: '完了以外', fn: (i) => i.status !== 'done' },
+  { v: 'done', label: '完了のみ', fn: (i) => i.status === 'done' },
+];
+
+async function reportPdfDialog(p) {
+  const drawings = sortDrawings(await db.by('drawings', 'projectId', p.id));
+  if (!drawings.length) return toast('図面がありません');
+  const key = 'genba.report.' + p.id;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* noop */ }
+  const o = {
+    title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true,
+    perPage: 2, filter: 'all', drawings: drawings.map((d) => d.id), ...saved,
+  };
+  const chk = (k, label) => `<label class="check"><input type="checkbox" name="${k}" ${o[k] ? 'checked' : ''}><span>${label}</span></label>`;
+  const s = openSheet(`<form class="sheet-form report-form">
+    <div class="sheet-title">報告書PDFを作成</div>
+    <label class="fld full"><span>タイトル</span><input name="title" value="${esc(o.title)}"></label>
+    <label class="fld full"><span>作成者（会社名・氏名）</span><input name="author" value="${esc(o.author)}" placeholder="例: 高見興業株式会社"></label>
+    <div class="fld full"><span>入れる内容</span><div class="checks">
+      ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（ピンの位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}
+    </div></div>
+    <div class="row2">
+      <label class="fld"><span>詳細の配置</span><select name="perPage">
+        <option value="2" ${+o.perPage === 2 ? 'selected' : ''}>1ページに2件</option>
+        <option value="1" ${+o.perPage === 1 ? 'selected' : ''}>1ページに1件（写真大きめ）</option></select></label>
+      <label class="fld"><span>対象</span><select name="filter">
+        ${REPORT_FILTERS.map((f) => `<option value="${f.v}" ${o.filter === f.v ? 'selected' : ''}>${f.label}</option>`).join('')}</select></label>
+    </div>
+    <div class="fld full"><span>図面（フロア）※ 並び順は図面一覧の「⋯」で変更</span><div class="checks">
+      ${drawings.map((d) => `<label class="check"><input type="checkbox" name="d" value="${d.id}" ${o.drawings.includes(d.id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`).join('')}
+    </div></div>
+    <div class="row"><button type="button" class="btn" data-cancel>キャンセル</button><button class="btn primary">PDFを作成</button></div>
+  </form>`);
+  const form = $('form', s.el);
+  s.el.addEventListener('click', (e) => { if (e.target === s.el || e.target.closest('[data-cancel]')) s.close(); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const opts = {
+      title: String(fd.get('title') || '').trim() || '建具調査報告書',
+      author: String(fd.get('author') || '').trim(),
+      cover: fd.has('cover'), plan: fd.has('plan'), list: fd.has('list'), detail: fd.has('detail'), photos: fd.has('photos'),
+      perPage: +fd.get('perPage') || 2, filter: String(fd.get('filter') || 'all'), drawings: fd.getAll('d').map(String),
+    };
+    if (!opts.drawings.length) return toast('図面を1つ以上選んでください');
+    try { localStorage.setItem(key, JSON.stringify(opts)); } catch { /* noop */ }
+    s.close();
+    await buildReportPdf(p, drawings, opts);
+  });
+}
+
+async function buildReportPdf(p, drawings, opts) {
+  const filter = REPORT_FILTERS.find((f) => f.v === opts.filter) || REPORT_FILTERS[0];
+  const allItems = await db.by('items', 'projectId', p.id);
+  const sections = drawings
+    .filter((d) => opts.drawings.includes(d.id))
+    .map((d) => {
+      const siblings = allItems.filter((i) => i.drawingId === d.id);
+      const its = siblings.filter(filter.fn).sort((a, b) => (a.code ? 0 : 1) - (b.code ? 0 : 1) || natural(a.code, b.code));
+      return { d, its, siblings };
+    });
+  const d0 = new Date();
+  const date = `${d0.getFullYear()}年${d0.getMonth() + 1}月${d0.getDate()}日`;
+  try {
+    toast('PDFを作成中…', 0);
+    const { blob, pageCount } = await makeReportPdf({
+      ...opts, project: p, sections, date,
+      footer: `${p.name}　${opts.title}　${date}${opts.author ? '　' + opts.author : ''}`,
+      filterLabel: filter.v === 'all' ? '' : filter.label,
+    }, {
+      STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, loadImageFromBlob,
+      photosOf: async (itemId) => (await db.by('photos', 'itemId', itemId)).sort((a, b) => a.createdAt - b.createdAt),
+    }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
+    toast('', 1);
+    const name = `${p.name}_${opts.title}_${dateStamp()}.pdf`;
+    const mb = (blob.size / 1024 / 1024).toFixed(1);
+    const a = await actionSheet(`PDFができました（${pageCount} ページ・${mb}MB）`, [
+      { label: 'プレビュー', value: 'view' },
+      { label: '保存・共有（メール・ファイル・AirDrop など）', value: 'share' },
+    ]);
+    if (a === 'view') {
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank') || location.assign(url);
+      setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+    }
+    if (a === 'share') shareOrDownload(blob, name);
+  } catch (e) {
+    console.error(e);
+    toast(`PDFを作成できませんでした: ${e.message}`, 6000);
   }
 }
 

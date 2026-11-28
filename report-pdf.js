@@ -1,0 +1,454 @@
+// 報告書PDFの作成
+// 各ページを画像（キャンバス）として描き、それを並べた PDF ファイルを作る。
+// 日本語フォントを埋め込まなくても端末の文字がそのまま使えるので、ファイルが軽く確実。
+
+const A4 = { w: 595.28, h: 841.89 }; // pt
+const K = 2;                          // 1pt あたりのピクセル数（約144dpi）
+const M = 28;                         // 余白
+const TOP = M + 30;                   // 本文の開始位置
+const FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic","Meiryo",sans-serif';
+const font = (size, bold = false) => `${bold ? 'bold ' : ''}${size}px ${FONT}`;
+const LIST_ROWS = 34;                 // 一覧表 1ページの行数
+
+const DETAIL = {
+  2: { blockH: 368, cropW: 190, cropH: 142, cols: 4, rows: 1, imgH: 100 },
+  1: { blockH: 755, cropW: 250, cropH: 188, cols: 3, rows: 3, imgH: 132 },
+};
+
+// ------------------------------------------------------------
+// 描画の部品
+// ------------------------------------------------------------
+function newPage(landscape) {
+  const w = landscape ? A4.h : A4.w;
+  const h = landscape ? A4.w : A4.h;
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * K);
+  c.height = Math.round(h * K);
+  const ctx = c.getContext('2d');
+  ctx.scale(K, K);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.textBaseline = 'top';
+  ctx.lineJoin = 'round';
+  return { c, ctx, w, h };
+}
+
+function fitText(ctx, s, maxW) {
+  s = String(s ?? '');
+  if (ctx.measureText(s).width <= maxW) return s;
+  while (s && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1);
+  return s + '…';
+}
+
+function wrap(ctx, s, maxW, maxLines) {
+  const lines = [];
+  for (const para of String(s ?? '').split('\n')) {
+    let cur = '';
+    for (const ch of para) {
+      if (cur && ctx.measureText(cur + ch).width > maxW) { lines.push(cur); cur = ch; } else cur += ch;
+    }
+    lines.push(cur);
+  }
+  if (lines.length > maxLines) {
+    const out = lines.slice(0, maxLines);
+    out[maxLines - 1] = fitText(ctx, out[maxLines - 1], maxW - ctx.measureText('…').width).replace(/…$/, '') + '…';
+    return out;
+  }
+  return lines;
+}
+
+function line(ctx, x1, y1, x2, y2, color = '#111', width = 0.6) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+}
+
+function pill(ctx, x, y, text, color, size = 8) {
+  ctx.font = font(size, true);
+  const w = ctx.measureText(text).width + size * 1.4;
+  const h = size * 1.75;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(x, y, w, h, h / 2) : ctx.rect(x, y, w, h);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.fillText(text, x + size * 0.7, y + (h - size) / 2 - 0.5);
+  return w;
+}
+
+function drawContain(ctx, img, x, y, w, h, bg = '#f2f2f2') {
+  ctx.fillStyle = bg;
+  ctx.fillRect(x, y, w, h);
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const s = Math.min(w / iw, h / ih);
+  ctx.drawImage(img, x + (w - iw * s) / 2, y + (h - ih * s) / 2, iw * s, ih * s);
+}
+
+// 表: cols = [{ label, w, align }], rows = [[セル...]]（セルは文字列 または { text, color }）
+function table(ctx, x, y, cols, rows, { rowH = 18, headH = 19, size = 8.5 } = {}) {
+  const totalW = cols.reduce((a, c) => a + c.w, 0);
+  ctx.fillStyle = '#e9ecef';
+  ctx.fillRect(x, y, totalW, headH);
+  ctx.font = font(size, true);
+  ctx.fillStyle = '#222';
+  let cx = x;
+  for (const c of cols) {
+    ctx.textAlign = 'center';
+    ctx.fillText(fitText(ctx, c.label, c.w - 4), cx + c.w / 2, y + (headH - size) / 2);
+    cx += c.w;
+  }
+  ctx.textAlign = 'left';
+  let cy = y + headH;
+  rows.forEach((r, ri) => {
+    if (ri % 2 === 1) { ctx.fillStyle = '#fafafa'; ctx.fillRect(x, cy, totalW, rowH); }
+    cx = x;
+    r.forEach((cell, i) => {
+      const c = cols[i];
+      const t = typeof cell === 'object' && cell ? cell : { text: cell };
+      ctx.font = font(size, !!t.bold || !!t.color);
+      ctx.fillStyle = t.color || '#111';
+      const s = fitText(ctx, t.text ?? '', c.w - 6);
+      if (c.align === 'center') { ctx.textAlign = 'center'; ctx.fillText(s, cx + c.w / 2, cy + (rowH - size) / 2); }
+      else if (c.align === 'right') { ctx.textAlign = 'right'; ctx.fillText(s, cx + c.w - 3, cy + (rowH - size) / 2); }
+      else ctx.fillText(s, cx + 3, cy + (rowH - size) / 2);
+      ctx.textAlign = 'left';
+      cx += c.w;
+    });
+    cy += rowH;
+    line(ctx, x, cy, x + totalW, cy, '#ccc', 0.5);
+  });
+  // 罫線
+  ctx.strokeStyle = '#888';
+  ctx.lineWidth = 0.6;
+  ctx.strokeRect(x, y, totalW, cy - y);
+  cx = x;
+  for (const c of cols.slice(0, -1)) { cx += c.w; line(ctx, cx, y, cx, cy, '#bbb', 0.5); }
+  return cy;
+}
+
+function frame(pg, { title, right, footer, pageNo, total }) {
+  const { ctx, w, h } = pg;
+  ctx.fillStyle = '#111';
+  ctx.font = font(13, true);
+  ctx.fillText(fitText(ctx, title, w - 2 * M - 170), M, M);
+  if (right) {
+    ctx.font = font(9);
+    ctx.fillStyle = '#444';
+    ctx.textAlign = 'right';
+    ctx.fillText(fitText(ctx, right, 165), w - M, M + 3);
+    ctx.textAlign = 'left';
+  }
+  line(ctx, M, M + 20, w - M, M + 20, '#111', 1.2);
+  ctx.font = font(7.5);
+  ctx.fillStyle = '#777';
+  ctx.fillText(fitText(ctx, footer, w - 2 * M - 60), M, h - M + 9);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${pageNo} / ${total}`, w - M, h - M + 9);
+  ctx.textAlign = 'left';
+}
+
+// ------------------------------------------------------------
+// 各ページ
+// ------------------------------------------------------------
+function drawCover(pg, o, deps) {
+  const { ctx, w } = pg;
+  const cx = w / 2;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#111';
+  ctx.font = font(28, true);
+  ctx.fillText(fitText(ctx, o.title, w - 2 * M), cx, 170);
+  line(ctx, cx - 150, 212, cx + 150, 212, '#111', 1.5);
+  ctx.font = font(18, true);
+  ctx.fillText(fitText(ctx, o.project.name, w - 2 * M), cx, 240);
+  ctx.font = font(11);
+  ctx.fillStyle = '#444';
+  if (o.project.address) ctx.fillText(fitText(ctx, o.project.address, w - 2 * M), cx, 270);
+  ctx.fillText(`作成日　${o.date}`, cx, 300);
+  if (o.author) ctx.fillText(`作成者　${o.author}`, cx, 320);
+  ctx.textAlign = 'left';
+
+  // 集計表
+  const S = deps.STATUSES;
+  const cols = [{ label: '図面', w: 219 }, { label: '件数', w: 50, align: 'center' }, ...S.map((s) => ({ label: s.label, w: 50, align: 'center' }))];
+  let total = 0;
+  const sum = S.map(() => 0);
+  const rows = o.sections.map(({ d, its }) => {
+    total += its.length;
+    return [d.name, String(its.length), ...S.map((s, i) => {
+      const n = its.filter((it) => (it.status || 'todo') === s.v).length;
+      sum[i] += n;
+      return n ? { text: String(n), color: s.v === 'todo' ? '#333' : s.color } : '—';
+    })];
+  });
+  rows.push([{ text: '合計', bold: true }, { text: String(total), bold: true }, ...sum.map((n) => ({ text: String(n), bold: true }))]);
+  const tw = cols.reduce((a, c) => a + c.w, 0);
+  ctx.font = font(11, true);
+  ctx.fillStyle = '#111';
+  ctx.fillText('集計', (w - tw) / 2, 372);
+  table(ctx, (w - tw) / 2, 392, cols, rows, { rowH: 20, headH: 20, size: 9 });
+  if (o.filterLabel) {
+    ctx.font = font(8.5);
+    ctx.fillStyle = '#666';
+    ctx.fillText(`※ 対象: ${o.filterLabel}`, (w - tw) / 2, 392 + 20 * (rows.length + 1) + 8);
+  }
+}
+
+async function drawPlan(pg, d, its, deps) {
+  const { ctx, w, h } = pg;
+  const ax = M, ay = TOP, aw = w - 2 * M, ah = h - M - TOP - 22;
+  const img = await deps.getDrawingImage(d);
+  const s = Math.min(aw / d.width, ah / d.height);
+  const dw = d.width * s, dh = d.height * s;
+  const ox = ax + (aw - dw) / 2, oy = ay + (ah - dh) / 2;
+  ctx.drawImage(img, ox, oy, dw, dh);
+  ctx.strokeStyle = '#999';
+  ctx.lineWidth = 0.6;
+  ctx.strokeRect(ox, oy, dw, dh);
+  for (const it of its) {
+    deps.drawPinMarker(ctx, ox + it.x * dw, oy + it.y * dh, it.code, deps.statusOf(it.status).color, 0.7, 1);
+  }
+  // 凡例
+  let x = M;
+  const y = h - M - 14;
+  for (const st of deps.STATUSES) {
+    const n = its.filter((it) => (it.status || 'todo') === st.v).length;
+    x += pill(ctx, x, y, `${st.label} ${n}`, st.color, 8) + 6;
+  }
+}
+
+function drawList(pg, rows, deps) {
+  const cols = [
+    { label: '符号', w: 52 }, { label: '室名・場所', w: 104 }, { label: '種別', w: 34, align: 'center' },
+    { label: '開き方', w: 46, align: 'center' }, { label: 'W', w: 34, align: 'right' }, { label: 'H', w: 34, align: 'right' },
+    { label: '扉厚', w: 30, align: 'right' }, { label: '防火', w: 50, align: 'center' }, { label: '錠・金物', w: 105 },
+    { label: '状態', w: 50, align: 'center' },
+  ];
+  table(pg.ctx, M, TOP, cols, rows.map((it) => {
+    const st = deps.statusOf(it.status);
+    return [
+      { text: it.code || '(符号なし)', bold: true }, it.room, it.kind, it.openType, it.w, it.h, it.t,
+      it.fire && it.fire !== 'なし' ? it.fire : (it.fire || ''), it.hardware,
+      { text: st.label, color: st.v === 'todo' ? '#555' : st.color },
+    ];
+  }), { rowH: 20, headH: 20, size: 8.5 });
+}
+
+async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
+  const st = deps.statusOf(it.status);
+  // 見出し
+  ctx.fillStyle = '#111';
+  ctx.font = font(14, true);
+  const code = it.code || '(符号なし)';
+  ctx.fillText(code, x, y);
+  let hx = x + ctx.measureText(code).width + 10;
+  hx += pill(ctx, hx, y + 1, st.label, st.color, 8.5) + 10;
+  ctx.font = font(10);
+  ctx.fillStyle = '#444';
+  ctx.fillText(fitText(ctx, [it.room, d.name].filter(Boolean).join('　/　'), x + w - hx), hx, y + 3);
+  line(ctx, x, y + 21, x + w, y + 21, '#999', 0.6);
+
+  // 位置図
+  const by = y + 28;
+  const cv = document.createElement('canvas');
+  try {
+    await deps.renderCrop(d, it, siblings, cv, L.cropW * 1.5, L.cropH * 1.5, 0.3);
+    ctx.drawImage(cv, x, by, L.cropW, L.cropH);
+  } catch (e) {
+    ctx.fillStyle = '#eee';
+    ctx.fillRect(x, by, L.cropW, L.cropH);
+  }
+  cv.width = cv.height = 0;
+  ctx.strokeStyle = '#aaa';
+  ctx.lineWidth = 0.6;
+  ctx.strokeRect(x, by, L.cropW, L.cropH);
+
+  // 情報
+  const tx = x + L.cropW + 10;
+  const tw = w - L.cropW - 10;
+  const dims = [it.w && `W${it.w}`, it.h && `H${it.h}`, it.t && `t${it.t}`].filter(Boolean).join(' × ');
+  const rows = [
+    ['種別 / 開き方', [it.kind, it.openType].filter(Boolean).join(' / ')],
+    ['寸法 (mm)', dims],
+    ['防火', it.fire],
+    ['錠・金物', it.hardware],
+    ['メーカー・品番', it.maker],
+    ['更新日', deps.fmtDate(it.updatedAt)],
+  ];
+  const rh = 17;
+  let ry = by;
+  for (const [k, v] of rows) {
+    ctx.fillStyle = '#f1f3f5';
+    ctx.fillRect(tx, ry, 72, rh);
+    ctx.font = font(8, true);
+    ctx.fillStyle = '#444';
+    ctx.fillText(k, tx + 4, ry + 4.5);
+    ctx.font = font(8.5);
+    ctx.fillStyle = '#111';
+    ctx.fillText(fitText(ctx, v || '—', tw - 80), tx + 77, ry + 4);
+    ry += rh;
+    line(ctx, tx, ry, tx + tw, ry, '#ddd', 0.5);
+  }
+  // メモ
+  const memoH = L.cropH - (ry - by);
+  if (memoH > 14) {
+    ctx.fillStyle = '#f1f3f5';
+    ctx.fillRect(tx, ry, 72, memoH);
+    ctx.font = font(8, true);
+    ctx.fillStyle = '#444';
+    ctx.fillText('メモ', tx + 4, ry + 4.5);
+    ctx.font = font(8.5);
+    ctx.fillStyle = '#111';
+    const lines = wrap(ctx, it.note || '—', tw - 80, Math.max(1, Math.floor((memoH - 6) / 11)));
+    lines.forEach((l, i) => ctx.fillText(l, tx + 77, ry + 4 + i * 11));
+  }
+  ctx.strokeStyle = '#aaa';
+  ctx.strokeRect(tx, by, tw, L.cropH);
+  line(ctx, tx + 72, by, tx + 72, by + L.cropH, '#ddd', 0.5);
+
+  // 写真
+  if (!photos) return;
+  const py = by + L.cropH + 10;
+  const gap = 6;
+  const cw = (w - gap * (L.cols - 1)) / L.cols;
+  const max = L.cols * L.rows;
+  const shown = photos.slice(0, max);
+  if (!photos.length) {
+    ctx.font = font(8.5);
+    ctx.fillStyle = '#888';
+    ctx.fillText('写真なし', x, py);
+    return;
+  }
+  for (let i = 0; i < shown.length; i++) {
+    const ph = shown[i];
+    const px = x + (i % L.cols) * (cw + gap);
+    const pyy = py + Math.floor(i / L.cols) * (L.imgH + 16);
+    try {
+      const img = await deps.loadImageFromBlob(ph.blob);
+      drawContain(ctx, img, px, pyy, cw, L.imgH);
+    } catch (e) {
+      ctx.fillStyle = '#eee';
+      ctx.fillRect(px, pyy, cw, L.imgH);
+    }
+    ctx.font = font(7.5);
+    ctx.fillStyle = '#333';
+    ctx.fillText(fitText(ctx, ph.caption || `写真${i + 1}`, cw), px, pyy + L.imgH + 3);
+  }
+  if (photos.length > max) {
+    ctx.font = font(8);
+    ctx.fillStyle = '#666';
+    ctx.textAlign = 'right';
+    ctx.fillText(`ほか ${photos.length - max} 枚`, x + w, py - 10);
+    ctx.textAlign = 'left';
+  }
+}
+
+// ------------------------------------------------------------
+// PDF ファイルの組み立て（ページ画像を JPEG のまま埋め込む）
+// ------------------------------------------------------------
+function buildPdf(pages, title) {
+  const enc = new TextEncoder();
+  const parts = [];
+  let offset = 0;
+  const offsets = [];
+  const push = (d) => { const b = typeof d === 'string' ? enc.encode(d) : d; parts.push(b); offset += b.length; };
+  const obj = (n, fn) => { offsets[n] = offset; push(`${n} 0 obj\n`); fn(); push('\nendobj\n'); };
+  // PDF の文字列（UTF-16BE）
+  const pdfText = (s) => {
+    let hex = 'FEFF';
+    for (const ch of String(s)) {
+      const cp = ch.codePointAt(0);
+      if (cp > 0xffff) { const v = cp - 0x10000; hex += ((0xd800 + (v >> 10)).toString(16) + (0xdc00 + (v & 0x3ff)).toString(16)).toUpperCase(); }
+      else hex += cp.toString(16).padStart(4, '0').toUpperCase();
+    }
+    return `<${hex}>`;
+  };
+
+  push(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a])); // %PDF-1.4
+  const n = pages.length;
+  const kids = pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
+  obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => push(`<< /Type /Pages /Kids [${kids}] /Count ${n} >>`));
+  pages.forEach((p, i) => {
+    const pageN = 3 + i * 3, contN = pageN + 1, imgN = pageN + 2;
+    const W = p.wPt.toFixed(2), H = p.hPt.toFixed(2);
+    obj(pageN, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${imgN} 0 R >> >> /Contents ${contN} 0 R >>`));
+    const content = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    obj(contN, () => push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+    obj(imgN, () => {
+      push(`<< /Type /XObject /Subtype /Image /Width ${p.wPx} /Height ${p.hPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.bytes.length} >>\nstream\n`);
+      push(p.bytes);
+      push('\nendstream');
+    });
+  });
+  const infoN = 3 + n * 3;
+  obj(infoN, () => push(`<< /Title ${pdfText(title)} /Producer (Genba Pin) >>`));
+  const xref = offset;
+  let x = `xref\n0 ${infoN + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= infoN; i++) x += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  push(x);
+  push(`trailer\n<< /Size ${infoN + 1} /Root 1 0 R /Info ${infoN} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+
+// ------------------------------------------------------------
+// 公開関数
+// o = { project, sections: [{ d, its, siblings }], title, author, date, footer,
+//       cover, plan, list, detail, perPage(1|2), photos(bool), filterLabel }
+// deps = { STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, loadImageFromBlob, photosOf(itemId) }
+// ------------------------------------------------------------
+export async function makeReportPdf(o, deps, onProgress = () => {}) {
+  const L = DETAIL[o.perPage] || DETAIL[2];
+  const plan = [];
+  if (o.cover) plan.push({ type: 'cover' });
+  for (const sec of o.sections) {
+    if (o.plan) plan.push({ type: 'plan', sec });
+    if (o.list && sec.its.length) {
+      for (let i = 0; i < sec.its.length; i += LIST_ROWS) plan.push({ type: 'list', sec, rows: sec.its.slice(i, i + LIST_ROWS) });
+    }
+    if (o.detail) {
+      for (let i = 0; i < sec.its.length; i += o.perPage) plan.push({ type: 'detail', sec, its: sec.its.slice(i, i + o.perPage) });
+    }
+  }
+  if (!plan.length) throw new Error('出力する内容がありません');
+
+  const pages = [];
+  for (let i = 0; i < plan.length; i++) {
+    onProgress(i + 1, plan.length);
+    const p = plan[i];
+    const landscape = p.type === 'plan' && p.sec.d.width > p.sec.d.height;
+    const pg = newPage(landscape);
+    const meta = { footer: o.footer, pageNo: i + 1, total: plan.length };
+    if (p.type === 'cover') {
+      drawCover(pg, o, deps);
+      pg.ctx.font = font(7.5);
+      pg.ctx.fillStyle = '#777';
+      pg.ctx.textAlign = 'right';
+      pg.ctx.fillText(`${i + 1} / ${plan.length}`, pg.w - M, pg.h - M + 9);
+      pg.ctx.textAlign = 'left';
+    } else if (p.type === 'plan') {
+      await drawPlan(pg, p.sec.d, p.sec.its, deps);
+      frame(pg, { title: `${p.sec.d.name}　配置図`, right: `${p.sec.its.length} 件`, ...meta });
+    } else if (p.type === 'list') {
+      drawList(pg, p.rows, deps);
+      frame(pg, { title: `${p.sec.d.name}　一覧表`, right: `${p.sec.its.length} 件`, ...meta });
+    } else {
+      let y = TOP;
+      for (const [k, it] of p.its.entries()) {
+        if (k > 0) line(pg.ctx, M, y - 8, pg.w - M, y - 8, '#ccc', 0.5);
+        const photos = o.photos ? await deps.photosOf(it.id) : null;
+        await drawDetail(pg.ctx, M, y, pg.w - 2 * M, it, p.sec.d, p.sec.siblings, photos, L, deps);
+        y += L.blockH + 12;
+      }
+      frame(pg, { title: `${p.sec.d.name}　詳細`, right: p.its.map((it) => it.code || '—').join('・'), ...meta });
+    }
+    const blob = await new Promise((res, rej) => pg.c.toBlob((b) => (b ? res(b) : rej(new Error('ページの画像化に失敗しました'))), 'image/jpeg', 0.88));
+    pages.push({ bytes: new Uint8Array(await blob.arrayBuffer()), wPx: pg.c.width, hPx: pg.c.height, wPt: pg.w, hPt: pg.h });
+    pg.c.width = pg.c.height = 0;
+    await new Promise((r) => setTimeout(r, 0)); // 画面を固まらせない
+  }
+  return { blob: buildPdf(pages, `${o.project.name} ${o.title}`), pageCount: pages.length };
+}
