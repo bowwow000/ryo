@@ -56,7 +56,7 @@ function buildTemplate(t, opt = {}) {
     const ce = C(c0, R);
     dim({ type: 'dia', e: ce }, { x: R * 0.75 + 8, y: R * 0.75 + 8 });
     for (const f of t.features || []) addFeature(f, { ref: c0, x0: 0, y0: 0, W: 0, H: 0, centered: true });
-    if (t.note !== false) addText(P(R + 15, -R, { anno: true }), templateNote(t), 3.5);
+    if (t.note !== false) made.push(addText(P(R + 15, -R, { anno: true, follow: c0, fx: R + 15, fy: -R }), templateNote(t), 3.5));
     return made;
   }
   // ---- 長方形（taper: 下の幅 W・上の幅 Wt の台形、左右対称）のプレート ----
@@ -110,7 +110,7 @@ function buildTemplate(t, opt = {}) {
     if (f.type === 'mark') {   // 穴の寸法がない所: 中心の点と名前だけ
       const m = P(f.x, f.y, { user: true });
       place(m, f.x, f.y);
-      made.push(addText(P(f.x + 3, f.y + 3, { anno: true }), f.label || 'レバー中心', 3));
+      made.push(addText(P(f.x + 3, f.y + 3, { anno: true, follow: m, fx: 3, fy: 3 }), f.label || 'レバー中心', 3));
       return null;
     }
     if (f.type === 'rect' || f.type === 'slot') {
@@ -157,7 +157,7 @@ function buildTemplate(t, opt = {}) {
   if (kxs.length > 2) dim({ type: 'hdist', p: p0H, q: pWH }, { x: W / 2, y: H + STEP * 2 }, true);
   if (kys.length > 2) dim({ type: 'vdist', p: p00, q: p0H }, { x: -STEP * 2, y: H / 2 }, true);
   if (off) dim({ type: 'hdist', p: p00, q: pW0 }, { x: W / 2, y: -STEP }, true);   // 台形: 下の幅も参考寸法で
-  if (t.note !== false) addText(P(W + 20, 0, { anno: true }), templateNote(t), 3.5);
+  if (t.note !== false) made.push(addText(P(W + 20, 0, { anno: true, follow: p00, fx: W + 20, fy: 0 }), templateNote(t), 3.5));   // 図形を動かすと一緒に付いてくる
   return made;
 }
 function templateNote(t) {

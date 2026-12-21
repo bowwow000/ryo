@@ -114,7 +114,19 @@ function commit(fn, opts = {}) {
 function solveAll(opts = {}) {
   const lock = frozenPts();
   if (opts.lock) for (const k of opts.lock) lock.add(k);
-  return solveDoc({ ...opts, lock });
+  const ok = solveDoc({ ...opts, lock });
+  followAnno(lock);
+  return ok;
+}
+// 文字の基準点に follow（くっつく点）があれば、その点からのずれ（fx, fy）を保って付いていく。
+// 文字そのものを動かしたとき（lock に入っている）は、ずれの方を覚え直す
+function followAnno(lock) {
+  for (const id in doc.pts) {
+    const p = doc.pts[id]; if (!p.anno || !p.follow) continue;
+    const a = doc.pts[p.follow]; if (!a) { delete p.follow; continue; }
+    if (lock && lock.has(id)) { p.fx = p.x - a.x; p.fy = p.y - a.y; }
+    else { p.x = a.x + (p.fx || 0); p.y = a.y + (p.fy || 0); }
+  }
 }
 // 自動拘束: 冗長になるものは付けない
 function addAutoCon(o) {
