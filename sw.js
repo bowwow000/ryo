@@ -25,7 +25,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
 
   if (url.origin !== location.origin) return;
-  // スケッチCAD（/cad/）は別アプリなので対象外
+  // LOCKSMITHCAD（/cad/）は別アプリなので対象外
   if (url.pathname.includes('/cad/')) return;
 
   // アプリ本体: キャッシュを即返しつつ裏で更新（stale-while-revalidate）

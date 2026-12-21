@@ -1,6 +1,6 @@
 'use strict';
 // ============================================================
-// スケッチCAD — 画面・操作
+// LOCKSMITHCAD — 画面・操作
 // ============================================================
 const $ = (s, el = document) => el.querySelector(s);
 const cv = $('#cv');
@@ -2204,7 +2204,7 @@ async function onFileChosen(file) {
     sel.clear(); fitView();
   } else {
     const d = safeJSON(new TextDecoder().decode(buf));
-    if (!d || !d.pts || !d.ents || !d.cons) { toast('スケッチCAD のファイルではありません'); return; }
+    if (!d || !d.pts || !d.ents || !d.cons) { toast('LOCKSMITHCAD のファイルではありません'); return; }
     const before = snapshot();
     doc = d; if (!doc.pts.O) doc.pts.O = { id: 'O', x: 0, y: 0, fixed: true };
     ensureLayers();

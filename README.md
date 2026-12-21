@@ -102,7 +102,7 @@ vendor/pdfjs/         PDF 読み込み（pdf.js 3.11.174, Apache-2.0）
 
 ---
 
-# スケッチCAD（`cad/`）— Fusion のスケッチ風 2D CAD
+# LOCKSMITHCAD（`cad/`）— Fusion のスケッチ風 2D CAD
 
 JWCAD の代わりに、Fusion の 2D スケッチのような操作で図面を描くためのブラウザ用 CAD です。
 公開後は `https://<ユーザー名>.github.io/ryo/cad/` で開けます（PC のマウス操作向け）。
@@ -140,12 +140,12 @@ JWCAD の代わりに、Fusion の 2D スケッチのような操作で図面を
 
 ## JWCAD との受け渡し
 
-- **スケッチCAD → JWCAD**: 「DXF出力」→ JWCAD の「ファイル → DXF形式を開く」。
+- **LOCKSMITHCAD → JWCAD**: 「DXF出力」→ JWCAD の「ファイル → DXF形式を開く」。
   図形・文字はそれぞれのレイヤー名の画層（色・非表示・ロックも反映）、寸法は `DIM`、作図線は `CONSTRUCTION`（出力する場合）。単位は mm。
   ハッチングは線（塗りつぶしは SOLID）に分解して、そのレイヤーに出力します
   文字は Shift_JIS で出力するので、JWCAD で日本語がそのまま読めます
   寸法文字の大きさはパレットの「文字高さ × 縮尺」で調整
-- **JWCAD → スケッチCAD**: JWCAD で「DXF形式で保存」→ スケッチCAD の「開く」（またはドラッグ＆ドロップ）。
+- **JWCAD → LOCKSMITHCAD**: JWCAD で「DXF形式で保存」→ LOCKSMITHCAD の「開く」（またはドラッグ＆ドロップ）。
   線・円・円弧・ポリライン・文字（TEXT / MTEXT）を、画層ごとのレイヤーとして読み込みます（拘束は付かないので、必要に応じて追加）
 
 ## 構成
