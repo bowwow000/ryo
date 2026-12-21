@@ -15,7 +15,7 @@ button.on { background: var(--accent-bg); border-color: #8db7ec; color: #124f9f;
 
 #top { grid-row: 1; display: flex; align-items: center; gap: 7px; padding: 4px 8px; background: var(--bar); border-bottom: 1px solid var(--line); overflow-x: auto; }
 .app-title { display: flex; align-items: center; gap: 5px; white-space: nowrap; margin-right: 4px; } .app-title img { width: 30px; height: 30px; }
-.wm { display: flex; flex-direction: column; line-height: 1; font-weight: 800; letter-spacing: -.2px; } .wm span { font-size: 11px; color: #1B2A4A; } .wm b { font-size: 14px; color: #0066FF; margin-top: 1px; }
+.wm { display: flex; flex-direction: column; line-height: 1; font-weight: 800; letter-spacing: -.2px; } .wm span { font-size: 11px; color: #1B2A4A; } .wm b { font-size: 14px; color: #0066FF; margin-top: 1px; } .wm b i { font-style: normal; color: #e03131; }
 .wm .preview-badge { margin-top: 2px; padding: 1px 5px; border-radius: 4px; background: #b85c00; color: #fff; font-size: 10px; font-weight: 600; align-self: flex-start; }
 .flat { border-color: transparent; background: none; } .ic { font-size: 16px; padding: 2px 9px; }
 #dname { border: 1px solid transparent; background: none; border-radius: 4px; padding: 4px 7px; width: 190px; font-weight: 600; } #dname:hover, #dname:focus { border-color: #aeb8c2; background: #fff; }
