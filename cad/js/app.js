@@ -20,7 +20,7 @@ if (IS_PREVIEW) {
 const settings = Object.assign({
   grid: true, glyphs: true, dims: true,
   osnap: true, gridSnap: false, infer: true, construction: false,
-  glyphQuiet: true, dxfDims: true, dxfCons: false, textH: 2.5, scale: 1,
+  glyphQuiet: true, allPts: false, dxfDims: true, dxfCons: false, textH: 2.5, scale: 1,
 }, safeJSON(localStorage.getItem(SETTINGS_KEY)) || {});
 function safeJSON(s) { try { return JSON.parse(s); } catch { return null; } }
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } }
@@ -381,7 +381,7 @@ function dimGeom(c, k) {
     }
   }
   if (c.tdir === 'h') textAng = 0; else if (c.tdir === 'v') textAng = Math.PI / 2;
-  return { segs, arrows, arcs, text, textAng, end: c.end || 'arrow', str: dimText(c) };
+  return { segs, arrows, arcs, text, textAng, end: c.end || 'arrow', endSz: c.endSz || 1, str: dimText(c) };
 }
 
 // 現在の形から寸法値を測る（新しく寸法を付けるとき）
@@ -416,6 +416,21 @@ function redraw() {
 function isFull(e) {
   if (entPts(e).some((p) => analysis.freePts.has(p))) return false;
   return !(e.type === 'circle' && analysis.freeR.has(e.id));
+}
+// 表示する点: 選んだ・マウスを合わせた図形の端点と、線に付いていない点だけ（null = 全部）
+function shownPts(hl) {
+  if (settings.allPts) return null;
+  const s = new Set(), used = new Set();
+  for (const id in doc.ents) for (const p of entPts(doc.ents[id])) used.add(p);
+  for (const id in doc.pts) if (!used.has(id)) s.add(id);
+  const keys = [...sel, hoverKey, ...hl];
+  for (const k of keys) {
+    if (!k) continue;
+    if (k[0] === 'p') s.add(k.slice(2));
+    else if (k[0] === 'e' && doc.ents[k.slice(2)]) for (const p of entPts(doc.ents[k.slice(2)])) s.add(p);
+  }
+  if (snapNow && snapNow.pid) s.add(snapNow.pid);
+  return s;
 }
 function hoverRefs() {
   // 拘束にマウスを合わせたら対象の図形も強調
@@ -486,17 +501,19 @@ function render() {
     ctx.strokeStyle = isSel ? COL.sel : isHov ? COL.hover : e.cons ? COL.cons : lcol || (isFull(e) ? COL.full : COL.free);
     ctx.setLineDash(e.cons ? [6, 4] : []);
     ctx.stroke();
-    for (const a of lineArrows(e)) drawEndS(a.at, a.dir, e.arwSt || 'arrow', ctx.strokeStyle, 1.5);
+    for (const a of lineArrows(e)) drawEndS(a.at, a.dir, e.arwSt || 'arrow', ctx.strokeStyle, 1.5, e.arwSz);
   }
   ctx.globalAlpha = 1;
   ctx.setLineDash([]);
 
   // 点
   const pst = ptStates();
+  const shown = shownPts(hl);
   for (const id in doc.pts) {
     if (id === 'O') continue;
     const p = doc.pts[id];
     if (p.anno || !pst.vis.has(id) || !pst.edit.has(id)) continue;   // ロック中のレイヤーの点は描かない
+    if (shown && !shown.has(id)) continue;
     const s = toS(p); const k = 'p:' + id;
     const isSel = sel.has(k), isHov = hoverKey === k || hl.has(k);
     const sz = isSel || isHov ? 7 : 5;
@@ -622,8 +639,9 @@ function endMarks(at, dir, style, size) {
   else if (style === 'dot') out.dots.push({ c: at, r: size * 0.3 });
   return out;
 }
-function drawEndS(at, dir, style, color, lw) {
-  const m = endMarks(at, dir, style, px(9));
+const END_SIZES = [{ v: 0.6, label: '小' }, { v: 1, label: '中' }, { v: 1.5, label: '大' }, { v: 2.2, label: '特大' }];
+function drawEndS(at, dir, style, color, lw, mul) {
+  const m = endMarks(at, dir, style, px(9) * (mul || 1));
   ctx.save(); ctx.setLineDash([]); ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = lw || 1.2;
   for (const [a, b, c] of m.tris) { const A = toS(a), B = toS(b), C = toS(c); ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(C.x, C.y); ctx.closePath(); ctx.fill(); }
   for (const [a, b] of m.lines) { const A = toS(a), B = toS(b); ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke(); }
@@ -659,7 +677,7 @@ function drawDimGeom(dg, color, key, faint) {
     const s = toS(ar.c); ctx.beginPath();
     ctx.arc(s.x, s.y, ar.r * view.s, -ar.a0, -(ar.a0 + ar.sweep), ar.sweep > 0); ctx.stroke();
   }
-  for (const a of dg.arrows) drawEndS(a.at, a.dir, dg.end, color, 1);
+  for (const a of dg.arrows) drawEndS(a.at, a.dir, dg.end, color, 1, dg.endSz);
   ctx.font = '12px system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif';
   const s = toS(dg.text); const tw = ctx.measureText(dg.str).width;
   const box = { x0: s.x - tw / 2 - 4, y0: s.y - 9, x1: s.x + tw / 2 + 4, y1: s.y + 9 };
@@ -892,6 +910,7 @@ function dimMenu(cid, x, y) {
   const circ = c.type === 'rad' || c.type === 'dia';
   const style = [
     { row: '端末', opts: END_STYLES.map((s) => ({ label: s.label, on: (c.end || 'arrow') === s.id, act: () => setAll(opt('end', s.id, 'arrow')) })) },
+    { row: '大きさ', opts: END_SIZES.map((z) => ({ label: z.label, on: (c.endSz || 1) === z.v, act: () => setAll(opt('endSz', z.v, 1)) })) },
     { row: '文字の向き', opts: [['', '線に沿う'], ['h', '水平'], ['v', '垂直']].map(([v, l]) => ({ label: l, on: (c.tdir || '') === v, act: () => setAll(opt('tdir', v, '')) })) },
   ];
   if (circ) {
@@ -944,6 +963,10 @@ function lineMenu(eid, x, y) {
     { row: '形', opts: END_STYLES.filter((s) => s.id !== 'none').map((s) => ({
       label: s.label, on: (e.arwSt || 'arrow') === s.id,
       act: () => setAll((ee) => { if (!ee.arw) ee.arw = 'b'; if (s.id === 'arrow') delete ee.arwSt; else ee.arwSt = s.id; }),
+    })) },
+    { row: '大きさ', opts: END_SIZES.map((z) => ({
+      label: z.label, on: (e.arwSz || 1) === z.v,
+      act: () => setAll((ee) => { if (!ee.arw) ee.arw = 'b'; if (z.v === 1) delete ee.arwSz; else ee.arwSz = z.v; }),
     })) },
   ]);
 }

@@ -79,7 +79,7 @@ function exportDXF(opts) {
     const layer = e.cons ? 'CONSTRUCTION' : lname(e);
     if (e.type === 'line') {
       line(PT(e.a), PT(e.b), layer);
-      for (const ar of lineArrows(e)) marks(endMarks(ar.at, ar.dir, e.arwSt || 'arrow', (opts.textH || 2.5) * 0.9), layer);
+      for (const ar of lineArrows(e)) marks(endMarks(ar.at, ar.dir, e.arwSt || 'arrow', (opts.textH || 2.5) * 0.9 * (e.arwSz || 1)), layer);
     }
     else if (e.type === 'circle') { const c = PT(e.c); g(0, 'CIRCLE'); g(8, layer); g(10, num(c.x)); g(20, num(c.y)); g(30, 0); g(40, num(e.r)); }
     else {
@@ -106,7 +106,7 @@ function exportDXF(opts) {
         g(0, 'ARC'); g(8, 'DIM'); g(10, num(ar.c.x)); g(20, num(ar.c.y)); g(30, 0); g(40, num(ar.r));
         g(50, num(G.wrap2pi(s0) * 180 / Math.PI)); g(51, num(G.wrap2pi(s1) * 180 / Math.PI));
       }
-      for (const a of dg.arrows) marks(endMarks(a.at, a.dir, dg.end, th * 0.9), 'DIM');
+      for (const a of dg.arrows) marks(endMarks(a.at, a.dir, dg.end, th * 0.9 * dg.endSz), 'DIM');
       // 文字（寸法線に沿わせ、中央下揃え）
       let rot = dg.textAng * 180 / Math.PI;
       const tp = G.add(dg.text, G.mul(G.perp(G.polar(1, dg.textAng)), th * 0.3));

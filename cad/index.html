@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LOCKSMITHCAD</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231d6ad6%22/%3E%3Cpath d=%22M5 18L18 5M5 18h13%22 stroke=%22white%22 stroke-width=%222%22 fill=%22none%22/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=202612210632">
+  <link rel="stylesheet" href="style.css?v=202612210640">
 </head>
 <body>
   <header id="ribbon">
@@ -32,6 +32,7 @@
           <label><input type="checkbox" data-setting="grid"> グリッド</label>
           <label><input type="checkbox" data-setting="glyphs"> 拘束記号</label>
           <label class="sub"><input type="checkbox" data-setting="glyphQuiet"> 控えめに（選んだ図形の記号だけはっきり）</label>
+          <label><input type="checkbox" data-setting="allPts"> 点をいつも表示（オフ: 選んだ図形の点だけ）</label>
           <label><input type="checkbox" data-setting="dims"> 寸法</label>
         </section>
         <section>
@@ -94,12 +95,12 @@
   <input type="file" id="file-open" accept=".json,.dxf" hidden>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/geom.js?v=202612210632"></script>
-  <script src="js/model.js?v=202612210632"></script>
-  <script src="js/hatch.js?v=202612210632"></script>
-  <script src="js/sheet.js?v=202612210632"></script>
-  <script src="js/solver.js?v=202612210632"></script>
-  <script src="js/dxf.js?v=202612210632"></script>
-  <script src="js/app.js?v=202612210632"></script>
+  <script src="js/geom.js?v=202612210640"></script>
+  <script src="js/model.js?v=202612210640"></script>
+  <script src="js/hatch.js?v=202612210640"></script>
+  <script src="js/sheet.js?v=202612210640"></script>
+  <script src="js/solver.js?v=202612210640"></script>
+  <script src="js/dxf.js?v=202612210640"></script>
+  <script src="js/app.js?v=202612210640"></script>
 </body>
 </html>
