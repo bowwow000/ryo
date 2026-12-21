@@ -2843,11 +2843,11 @@ cv.addEventListener('pointermove', (ev) => {
   if (tool && tool.move) tool.move(sx, sy, ev);
   edgeScroll(ev, sx, sy);
 });
-// ドラッグしたまま画面の端（外も含む）まで来て少し止めると、その方向へゆっくり自動スクロール
-const EDGE = 24, EDGE_WAIT = 250;
+// ドラッグしたまま画面の端（外も含む）まで来て少し止めると、その方向へ自動スクロール（奥ほど速い）
+const EDGE = 70, EDGE_WAIT = 200;
 let edgeRun = null;
 function edgeScroll(ev, sx, sy) {
-  const cl = (d) => Math.max(-EDGE * 2, Math.min(EDGE * 2, d));   // 外へ大きく出ても速くなりすぎない
+  const cl = (d) => Math.max(-EDGE * 1.5, Math.min(EDGE * 1.5, d));   // 外へ大きく出ても速くなりすぎない
   // 作図エリアの端か、パソコン画面の端（窓が画面からはみ出していてエリアの端に届かないとき）
   const sc = window.screen || {}, sl = sc.availLeft || 0, st = sc.availTop || 0;
   const scrR = sc.availWidth ? sl + sc.availWidth - 1 : Infinity, scrB = sc.availHeight ? st + sc.availHeight - 1 : Infinity;
@@ -2863,8 +2863,8 @@ function edgeScroll(ev, sx, sy) {
     if (edgeRun !== run) return;
     const dt = Math.min(50, now - last); last = now;
     if (now - run.t0 > EDGE_WAIT) {
-      // 端からの深さに応じて 150〜500px/秒
-      const sp = (d) => d ? Math.sign(d) * (150 + Math.min(1, Math.abs(d) / (EDGE * 2)) * 350) * dt / 1000 : 0;
+      // 奥へ行くほど速く: 帯に入ったところ 50px/秒 → 端で約 950px/秒 → 外まで出すと最大約 2100px/秒
+      const sp = (d) => { if (!d) return 0; const t = Math.abs(d) / EDGE; return Math.sign(d) * (50 + 900 * t * t) * dt / 1000; };
       view.cx += sp(run.dx) / view.s; view.cy -= sp(run.dy) / view.s;
       const cx = Math.max(0, Math.min(W, mouse.sx)), cy = Math.max(0, Math.min(H, mouse.sy));
       if (tool && tool.move) tool.move(cx, cy, run.ev);
