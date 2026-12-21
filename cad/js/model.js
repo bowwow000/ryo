@@ -27,7 +27,20 @@ const LAYER_COLORS = [
   { aci: 5, hex: '#1c5fd4', name: '青' }, { aci: 4, hex: '#1098ad', name: '水色' }, { aci: 6, hex: '#c2255c', name: '紫' },
   { aci: 2, hex: '#c99a06', name: '黄' }, { aci: 30, hex: '#e8590c', name: '橙' }, { aci: 8, hex: '#868e96', name: '灰' },
 ];
-const aciHex = (aci) => (LAYER_COLORS.find((c) => c.aci === Math.abs(aci)) || LAYER_COLORS[0]).hex;
+// AutoCAD の色番号 (ACI) → 画面の色。基本色は白い背景で見やすい色に、それ以外は色相環から作る
+function aciHex(aci) {
+  const n = Math.abs(aci | 0);
+  const base = LAYER_COLORS.find((c) => c.aci === n);
+  if (base) return base.hex;
+  if (n === 9) return '#adb5bd';
+  if (n >= 250 && n <= 255) { const v = Math.round(51 + (n - 250) * 36).toString(16).padStart(2, '0'); return '#' + v + v + v; }
+  if (n < 10 || n > 249) return LAYER_COLORS[0].hex;
+  const i = n - 10, hue = Math.floor(i / 10) * 15, k = i % 10;
+  const val = [0.85, 0.72, 0.58, 0.46, 0.32][k >> 1], sat = k & 1 ? 0.45 : 1;
+  // HSV → RGB（白い背景で見えるよう明るさは控えめ）
+  const f = (m) => { const t = (m + hue / 60) % 6; return val - val * sat * Math.max(0, Math.min(t, 4 - t, 1)); };
+  return '#' + [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+}
 function ensureLayers(d = doc) {
   if (!Array.isArray(d.layers) || !d.layers.length) d.layers = [{ id: 'L0', name: '0', aci: 7, visible: true, locked: false }];
   if (!d.layers.some((l) => l.id === d.curLayer)) d.curLayer = d.layers[0].id;

@@ -22,6 +22,8 @@ const settings = Object.assign({
   osnap: true, gridSnap: false, infer: true, construction: false,
   glyphQuiet: true, allPts: false, dxfDims: true, dxfCons: false, textH: 2.5, scale: 1,
 }, safeJSON(localStorage.getItem(SETTINGS_KEY)) || {});
+// レイヤーの色で表示を標準に（以前の設定を一度だけ切り替える）
+if (!settings.layerColorV2) { settings.layerColor = true; settings.layerColorV2 = true; try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } }
 function safeJSON(s) { try { return JSON.parse(s); } catch { return null; } }
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } }
 
