@@ -1087,7 +1087,7 @@ TOOLS.select = () => {
         st = { mode: 'press', k, sx, sy, w: toW(sx, sy), add };
       } else {
         if (!add) sel.clear();
-        st = { mode: 'box', sx, sy, ex: sx, ey: sy };
+        st = { mode: 'box', sx, sy, ex: sx, ey: sy, w0: toW(sx, sy) };   // 始点は図面の位置で覚える（自動スクロールしてもずれない）
       }
       redraw();
     },
@@ -1095,7 +1095,7 @@ TOOLS.select = () => {
       if (!st) { hoverKey = pick(sx, sy); redraw(); return; }
       if (st.mode === 'press' && Math.hypot(sx - st.sx, sy - st.sy) > 4) beginDrag(st);
       if (st.mode === 'drag') dragTo(st, sx, sy);
-      if (st.mode === 'box') { st.ex = sx; st.ey = sy; }
+      if (st.mode === 'box') { const s0 = toS(st.w0); st.sx = s0.x; st.sy = s0.y; st.ex = sx; st.ey = sy; }
       redraw();
     },
     up() {
@@ -2829,8 +2829,36 @@ cv.addEventListener('pointermove', (ev) => {
     redraw(); return;
   }
   if (tool && tool.move) tool.move(sx, sy, ev);
+  edgeScroll(ev, sx, sy);
 });
+// ドラッグしたまま画面の端（外も含む）まで来たら、その方向へ自動でスクロール
+const EDGE = 28;
+let edgeRun = null;
+function edgeScroll(ev, sx, sy) {
+  const dx = sx < EDGE ? sx - EDGE : sx > W - EDGE ? sx - (W - EDGE) : 0;
+  const dy = sy < EDGE ? sy - EDGE : sy > H - EDGE ? sy - (H - EDGE) : 0;
+  if (!(ev.buttons & 1) || spaceDown || (!dx && !dy)) { stopEdgeScroll(); return; }
+  const first = !edgeRun;
+  edgeRun = { dx, dy, ev };
+  if (!first) return;
+  let last = performance.now();
+  const step = (now) => {
+    if (!edgeRun) return;
+    const dt = Math.min(50, now - last); last = now;
+    // 端からの深さに応じて速く（最大 1200px/秒）
+    const sp = (d) => Math.sign(d) * Math.min(1200, 150 + Math.abs(d) * 20) * dt / 1000;
+    view.cx += sp(edgeRun.dx) / view.s; view.cy -= sp(edgeRun.dy) / view.s;
+    const cx = Math.max(0, Math.min(W, mouse.sx)), cy = Math.max(0, Math.min(H, mouse.sy));
+    if (tool && tool.move) tool.move(cx, cy, edgeRun.ev); else redraw();
+    redraw();
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function stopEdgeScroll() { edgeRun = null; }
+cv.addEventListener('lostpointercapture', stopEdgeScroll);
 cv.addEventListener('pointerup', (ev) => {
+  stopEdgeScroll();
   const { sx, sy } = evPos(ev);
   if (pan) { pan = null; cv.style.cursor = ''; return; }
   if (tool && tool.up) tool.up(ev, sx, sy);
