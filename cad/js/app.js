@@ -970,10 +970,18 @@ function lineMenu(eid, x, y) {
       label: z.label, on: (e.arwSz || 1) === z.v,
       act: () => setAll((ee) => { if (!ee.arw) ee.arw = 'b'; if (z.v === 1) delete ee.arwSz; else ee.arwSz = z.v; }),
     })) },
+    ...detachRow(e),
   ]);
 }
 
 // 点の右クリック: くっついた点を切り離す
+// 右クリック用: 表示の有無に関係なく、線や円につながった近くの点を探す
+function nearPt(sx, sy, tol) {
+  const used = new Set(); for (const id in doc.ents) { const e = doc.ents[id]; if (e.type !== 'text' && entEditable(e)) for (const q of entPts(e)) used.add(q); }
+  let best = null, bd = tol;
+  for (const id of used) { const P0 = PT(id); if (!P0 || P0.anno) continue; const s = toS(P0); const d = Math.hypot(s.x - sx, s.y - sy); if (d < bd) { bd = d; best = id; } }
+  return best;
+}
 function ptUsers(pid) { return Object.values(doc.ents).filter((e) => entPts(e).includes(pid)); }
 function detachPoint(pid) {
   const P0 = PT(pid); if (!P0) return;
@@ -992,6 +1000,19 @@ function detachPoint(pid) {
   if (users.length < 2) return;
   // ふつうの共有点: 1つめの図形以外に新しい点を作る（拘束は1つめの図形に残る）
   if (commit(() => { for (const e of users.slice(1)) swap(e, pid, addPt(P0.x, P0.y)); })) toast(`${users.length} つの図形の端点を切り離しました`);
+}
+function canDetach(pid) {
+  const P0 = PT(pid); if (!P0) return false;
+  const n = ptUsers(pid).filter((e) => e.type !== 'text').length;
+  return P0.fixed ? n > 0 : n > 1;
+}
+function detachRow(e) {
+  const opts = [];
+  for (const [f, l] of [['a', '始点'], ['b', '終点']]) {
+    const pid = e[f]; if (!canDetach(pid)) continue;
+    opts.push({ label: PT(pid).fixed ? l + 'を原点から' : l + 'を', act: () => detachPoint(pid) });
+  }
+  return opts.length ? [{ row: '切り離す', opts }] : [];
 }
 function pointMenu(pid, x, y) {
   const P0 = PT(pid); if (!P0) return;
@@ -2809,8 +2830,8 @@ cv.addEventListener('contextmenu', (ev) => {
   const { sx, sy } = evPos(ev);
   const k = pick(sx, sy, { pts: false, ents: false, glyphs: false });
   if (k && isDim(doc.cons[k.slice(2)])) { dimMenu(k.slice(2), ev.clientX, ev.clientY); return; }
-  const kp = pick(sx, sy, { ents: false, glyphs: false, dims: false });
-  if (kp && kp[0] === 'p' && PT(kp.slice(2))) { pointMenu(kp.slice(2), ev.clientX, ev.clientY); return; }
+  const kp = nearPt(sx, sy, 10);
+  if (kp) { pointMenu(kp, ev.clientX, ev.clientY); return; }
   const ke = pick(sx, sy, { pts: false, glyphs: false, dims: false });
   if (ke && ke[0] === 'e' && ENT(ke.slice(2)) && ENT(ke.slice(2)).type === 'line') lineMenu(ke.slice(2), ev.clientX, ev.clientY);
 });
