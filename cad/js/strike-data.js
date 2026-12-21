@@ -6,9 +6,6 @@ const MEMO = 'プレートの外形 36.5×110・ビス穴の径は図面に寸�
 const plate = { type: 'rect', W: 36.5, H: 110 };
 const screws = [[24, 10], [24, 100]];
 return [
-  { id: 'strikeLA', kind: 'ストライク', name: 'JL ストライク LA用', layer: 'JL ストライク LA用',
-    outline: plate, cornerR: 3, corners: [2, 3], screwPos: screws,
-    features: [{ type: 'rect', w: 16, h: 67, x: 24, y: 55 }], memo: MEMO },
   { id: 'strikeAU', kind: 'ストライク', name: 'JL AU.SK_LA（AU用）', layer: 'JL AU.SK_LA（AU用）',
     outline: plate, cornerR: 3, corners: [2, 3], screwPos: screws,
     features: [{ type: 'rect', w: 19, h: 70, x: 24, y: 55 }], memo: MEMO },
