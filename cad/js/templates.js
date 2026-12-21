@@ -8,7 +8,7 @@ const ESC_RULE = { cornerR: 5, screwEdge: 10, screwD: 4, screwCsk: 6, screwNote:
 // outline: { type: 'rect', W, H } / { type: 'circle', D }（中心が原点）
 // features: { type: 'circle', d, x, y } / { type: 'rect', w, h, x, y, r }（x,y は中心）/ { type: 'slot', w, h, x, y }
 // screws: false で四隅のビス穴なし
-const TEMPLATES = (typeof ESC_DATA !== 'undefined' ? ESC_DATA : []);
+const TEMPLATES = [...(typeof ESC_DATA !== 'undefined' ? ESC_DATA : []), ...(typeof STRIKE_DATA !== 'undefined' ? STRIKE_DATA : [])];
 
 function templateById(id) { return TEMPLATES.find((t) => t.id === id); }
 
@@ -40,9 +40,9 @@ function buildTemplate(t, opt = {}) {
     addCon({ type: 'hor', e: ls[0] }); addCon({ type: 'ver', e: ls[1] }); addCon({ type: 'hor', e: ls[2] }); addCon({ type: 'ver', e: ls[3] });
     return { pts: [a, b, c, d], lines: ls };
   };
-  const roundBox = (bx, r, dimAt) => {
+  const roundBox = (bx, r, dimAt, which = [0, 1, 2, 3]) => {
     const arcs = [];
-    for (let i = 0; i < 4; i++) arcs.push(round(bx.lines[i], bx.lines[(i + 1) % 4], r));
+    for (const i of which) arcs.push(round(bx.lines[i], bx.lines[(i + 1) % 4], r));
     if (arcs[0]) {
       dim({ type: 'rad', e: arcs[0] }, dimAt(arcs[0]));
       for (const a of arcs.slice(1)) if (a) addCon({ type: 'equal', e: arcs[0], f: a });
@@ -67,7 +67,10 @@ function buildTemplate(t, opt = {}) {
   const STEP = 7;
   // 角 R
   const r = t.cornerR ?? ESC_RULE.cornerR;
-  if (r > 0) roundBox(plate, r, (arc) => { const c = PT(ENT(arc).c); return { x: c.x - ox + r * 2.2, y: c.y - oy - r * 2.2 }; });
+  if (r > 0) roundBox(plate, r, (arc) => {
+    const c = PT(ENT(arc).c), sx = c.x - ox < W / 2 ? -1 : 1, sy = c.y - oy < H / 2 ? -1 : 1;
+    return { x: c.x - ox + sx * r * 2.2, y: c.y - oy + sy * r * 2.2 };
+  }, t.corners);
 
   // ---- 加工穴 ----
   const ctx0 = { x0: 0, y0: 0, W, H, top: p0H, bottom: p00 };
@@ -99,7 +102,7 @@ function buildTemplate(t, opt = {}) {
       dim({ type: 'hdist', p: bx.pts[3], q: bx.pts[2] }, { x: f.x, y: y0 + h + 6 });
       dim({ type: 'vdist', p: bx.pts[1], q: bx.pts[2] }, { x: x0 + w + 6, y: f.y });
       // 中心: 対角の作図線の中点
-      const ctr = P(f.x, f.y);
+      const ctr = P(f.x, f.y); PT(ctr).user = true;
       const dg = L(bx.pts[0], bx.pts[2], true);
       addCon({ type: 'mid', p: ctr, e: dg });
       place(ctr, f.x, f.y);
@@ -111,17 +114,19 @@ function buildTemplate(t, opt = {}) {
   }
   for (const f of t.features || []) addFeature(f, ctx0);
 
-  // ---- 四隅のビス穴（各辺から 10）----
+  // ---- ビス穴（標準は四隅・各辺から 10。screwPos で位置を指定）----
   if (t.screws !== false) {
     const e = ESC_RULE.screwEdge, d = ESC_RULE.screwD;
-    const k1 = P(e, H - e), k2 = P(W - e, H - e), k3 = P(e, e), k4 = P(W - e, e);
-    const q = [k1, k2, k3, k4].map((k) => C(k, d / 2));
-    const cs = ESC_RULE.screwCsk ? [k1, k2, k3, k4].map((k) => C(k, ESC_RULE.screwCsk / 2)) : [];
-    for (const [k, x, y] of [[k1, e, H - e], [k2, W - e, H - e], [k3, e, e], [k4, W - e, e]]) place(k, x, y);
-    dim({ type: 'dia', e: q[0] }, { x: e + 9, y: H - e - 9 });
+    const pos = t.screwPos || [[e, H - e], [W - e, H - e], [e, e], [W - e, e]];
+    const ks = pos.map(([x, y]) => P(x, y));
+    const q = ks.map((k) => C(k, d / 2));
+    const cs = ESC_RULE.screwCsk ? ks.map((k) => C(k, ESC_RULE.screwCsk / 2)) : [];
+    const [x0s, y0s] = pos[0];
+    pos.forEach(([x, y], i) => place(ks[i], x, y));
+    dim({ type: 'dia', e: q[0] }, { x: x0s + 9, y: y0s - 9 });
     for (const x of q.slice(1)) addCon({ type: 'equal', e: q[0], f: x });
     if (cs.length) {
-      dim({ type: 'dia', e: cs[0] }, { x: e + 12, y: H - e + 4 });
+      dim({ type: 'dia', e: cs[0] }, { x: x0s + 12, y: y0s + 4 });
       for (const x of cs.slice(1)) addCon({ type: 'equal', e: cs[0], f: x });
     }
   }
@@ -141,7 +146,10 @@ function templateNote(t) {
   const lines = [t.name];
   if (t.code) lines.push('商品コード ' + t.code);
   if (t.material) lines.push(t.material);
-  if (t.outline.type === 'rect') lines.push(`角 R${t.cornerR ?? ESC_RULE.cornerR}` + (t.screws !== false ? `・四隅 ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）` : ''));
+  if (t.outline.type === 'rect') {
+    const r = t.cornerR ?? ESC_RULE.cornerR, corner = t.corners && t.corners.length < 4 ? `角 R${r}（${t.corners.length} か所）` : `角 R${r}`;
+    lines.push(corner + (t.screws === false ? '' : t.screwPos ? `・${ESC_RULE.screwNote} ${t.screwPos.length} か所` : `・四隅 ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）`));
+  }
   if (t.memo) lines.push('※' + t.memo);
   return lines.join('\n');
 }
@@ -156,7 +164,7 @@ function templateDialog() {
     <h3>テンプレート</h3>
     <input name="q" placeholder="絞り込み（例: AU、LA、90×250、φ55）" autocomplete="off">
     <div class="tpl-list"></div>
-    <p class="note">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし）。寸法はあとから変えられます。</p>
+    <p class="note">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL ストライクは図面どおり左側だけ R3・ビス 2 か所）。寸法はあとから変えられます。</p>
     <div class="btns"><button type="button" class="cancel">閉じる</button><button type="button" class="new">新しい図面で開く</button><button type="submit" class="ok">今の図面に追加</button></div>
   </form>`;
   document.body.appendChild(dlg);
