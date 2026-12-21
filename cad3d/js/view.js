@@ -9,6 +9,7 @@ import { regionsOf, inRegion, piecePts } from '#regions';
 
 const v3 = (p) => new TH.Vector3(p[0], p[1], p[2]);
 const COL = { body: '#b4bcc6', edge: '#2b3440', hov: '#ffb74d', sel: '#1d7bf0', sketch: '#1d6ad6', region: '#5aa0f5', tool: { cut: '#e0433f', join: '#4f8fe0', new: '#4f8fe0', int: '#c78a1a' } };
+const dark = (c) => { if (!c) return false; const n = parseInt(c.slice(1), 16); return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 70; };
 const BIAS = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
 
 export class View {
@@ -94,7 +95,7 @@ export class View {
     this.clear('bodies');
     for (const { shape, color, opacity = 1 } of list) {
       const m = this.geo(shape), tr = opacity < 1, me = new TH.Mesh(m.geo, new TH.MeshStandardMaterial({ color: color || COL.body, roughness: 0.55, metalness: 0.15, transparent: tr, opacity, depthWrite: !tr, side: TH.DoubleSide, ...BIAS })); me.userData.shared = true; me.renderOrder = tr ? 3 : 0;
-      const l = new TH.LineSegments(m.lgeo, new TH.LineBasicMaterial({ color: COL.edge, transparent: tr, opacity: tr ? 0.5 : 1 })); l.userData.shared = true; l.renderOrder = 1; this.g.bodies.add(me, l);
+      const l = new TH.LineSegments(m.lgeo, new TH.LineBasicMaterial({ color: dark(color) ? '#8c98a5' : COL.edge, transparent: tr, opacity: tr ? 0.5 : 1 })); l.userData.shared = true; l.renderOrder = 1; this.g.bodies.add(me, l);
     }
     this.pickList = picks; this.draw();
   }

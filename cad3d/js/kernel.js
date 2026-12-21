@@ -284,7 +284,9 @@ export function printMesh(s) {
   const tri = []; for (let i = 0; i < a.triangles.length; i += 3) { const [x, y, z] = [0, 1, 2].map((k) => idx[a.triangles[i + k]]); if (x !== y && y !== z && z !== x) tri.push(x, y, z); }
   return { pos, tri, np: 3 };
 }
-export const stepBlob = (list) => { const log = console.log; console.log = () => {}; try { return R.exportSTEP(list, { unit: 'MM', modelUnit: 'MM' }); } finally { console.log = log; } };
+// OpenCascade は色を線形の値として受け取り、書くときに明るくするので、先に戻しておく
+const linHex = (c) => '#' + [1, 3, 5].map((i) => { const v = parseInt(c.slice(i, i + 2), 16) / 255; return Math.round((v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * 255).toString(16).padStart(2, '0'); }).join('');
+export const stepBlob = (list) => { const log = console.log; console.log = () => {}; try { return R.exportSTEP(list.map((x) => ({ name: x.name, shape: x.shape, color: linHex(x.color || '#b4bcc6') })), { unit: 'MM', modelUnit: 'MM' }); } finally { console.log = log; } };
 export function cutShape(s, axis, pos, flip) { const n = AXES[axis], q = shapeInfo(s).bb, i = 'XYZ'.indexOf(axis); if (pos <= q[0][i]) return flip ? null : s; if (pos >= q[1][i]) return flip ? s : null; const f = frameFrom(n, V.mul(n, pos)); return s.cutPlane(new R.Plane(f.o, f.x, f.z), 0, flip ? 'negative' : 'positive'); }
 export const volumeOf = vol;
 export function interference(a, b) { if (!bbHit(a, b, 0)) return null; const r = a.intersect(b); return r.solids.length && vol(r) > 1e-4 ? { shape: r, vol: vol(r) } : null; }

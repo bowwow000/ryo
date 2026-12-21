@@ -20,17 +20,19 @@ export function stlFile(meshes) {
 const xml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export function mf3File(meshes) {
   const f = (v) => +v.toFixed(5);
-  const obj = meshes.map(({ name, pos, tri, np }, i) => {
+  const cols = [...new Set(meshes.map((m) => m.color).filter(Boolean))], cid = meshes.length + 1;   // 色（付けたボディだけ）
+  const mat = cols.length ? `<basematerials id="${cid}">${cols.map((c) => `<base name="${c}" displaycolor="${c.toUpperCase()}"/>`).join('')}</basematerials>` : '';
+  const obj = meshes.map(({ name, pos, tri, np, color }, i) => {
     let v = '', t = '';
     for (let j = 0; j < pos.length; j += np) v += `<vertex x="${f(pos[j])}" y="${f(pos[j + 1])}" z="${f(pos[j + 2])}"/>`;
     for (let j = 0; j < tri.length; j += 3) t += `<triangle v1="${tri[j]}" v2="${tri[j + 1]}" v3="${tri[j + 2]}"/>`;
-    return `<object id="${i + 1}" type="model" name="${xml(name)}"><mesh><vertices>${v}</vertices><triangles>${t}</triangles></mesh></object>`;
+    return `<object id="${i + 1}" type="model" name="${xml(name)}"${color ? ` pid="${cid}" pindex="${cols.indexOf(color)}"` : ''}><mesh><vertices>${v}</vertices><triangles>${t}</triangles></mesh></object>`;
   }).join('');
   const H = '<?xml version="1.0" encoding="UTF-8"?>\n';
   return zipFile([
     ['[Content_Types].xml', H + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'],
     ['_rels/.rels', H + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'],
-    ['3D/3dmodel.model', H + `<model unit="millimeter" xml:lang="ja-JP" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">LOCKSMITHCAD 3D</metadata><resources>${obj}</resources><build>${meshes.map((_, i) => `<item objectid="${i + 1}"/>`).join('')}</build></model>`],
+    ['3D/3dmodel.model', H + `<model unit="millimeter" xml:lang="ja-JP" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">LOCKSMITHCAD 3D</metadata><resources>${mat}${obj}</resources><build>${meshes.map((_, i) => `<item objectid="${i + 1}"/>`).join('')}</build></model>`],
   ]);
 }
 

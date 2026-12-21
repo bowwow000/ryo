@@ -1,6 +1,6 @@
 // ============================================================
 // LOCKSMITHCAD 3D: スケッチ → 押し出し → 履歴で直す、Fusion と同じ流れの 3D CAD
-//   design = { v, name, seq, feats: [履歴], roll: 履歴の位置（null = 最後）, vis: { id: false で非表示 }, names: { ボディ id: 名前 } }
+//   design = { v, name, seq, feats: [履歴], roll: 履歴の位置（null = 最後）, vis: { id: false で非表示 }, names: { ボディ id: 名前 }, colors: { ボディ id: '#rrggbb'、'' = 元の色 } }
 // ============================================================
 import * as K from '#kernel';
 import { View } from '#view';
@@ -27,7 +27,7 @@ const IC = {
   pattern: '<path d="M3 3h7v7H3z" fill="#dfe6ee"/><path d="M14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>', combine: '<circle cx="9" cy="12" r="6" fill="#dfe6ee"/><circle cx="15" cy="12" r="6"/>', plane: '<path d="M3 16l5-9h13l-5 9z" fill="#fde6c4"/>',
   measure: '<path d="M3 16L16 3l5 5L8 21z" fill="#fff"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>', section: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M12 4v16l8-4V8z" fill="#f3b7a4"/>', inter: '<path d="M3 3h12v12H3z"/><path d="M9 9h12v12H9z"/><path d="M9 9h6v6H9z" fill="#e0433f"/>',
   dxf: '<path d="M6 2h8l4 4v16H6z" fill="#fff"/><path d="M12 9v8M9 14l3 3 3-3"/>', tpl: '<rect x="6" y="2" width="12" height="20" rx="1.5" fill="#dfe6ee"/><circle cx="12" cy="8" r="2.3" fill="#fff"/><circle cx="12" cy="15.5" r="3" fill="#fff"/>', lockset: '<path d="M4 2h13v20H4z" fill="#ecdcc5"/><path d="M9 7h8v11H9z" fill="#9db4d1"/><path d="M17 5h2v15h-2z" fill="#6f8db3"/>', fit: '<path d="M5 2h12v20H5z"/><path d="M8 12l3 3 7-8"/>',
-  export: '<path d="M12 3v11M8 7l4-4 4 4M4 13v7h16v-7"/>', remove: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', eye: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.7"/>', eyeoff: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z" opacity=".35"/><path d="M4 20L20 4"/>',
+  export: '<path d="M12 3v11M8 7l4-4 4 4M4 13v7h16v-7"/>', color: '<path d="M12 3a9 9 0 1 0 0 18c2 0 2-1.5 1.5-2.5-.6-1.4.3-2.5 1.8-2.5H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10z" fill="#fff"/><circle cx="7.5" cy="11" r="1.6" fill="#e03131"/><circle cx="11" cy="7" r="1.6" fill="#f5c400"/><circle cx="16" cy="8.5" r="1.6" fill="#1c4fd0"/>', remove: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', eye: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.7"/>', eyeoff: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z" opacity=".35"/><path d="M4 20L20 4"/>',
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${IC[k] || ''}</svg>`;
 
@@ -36,6 +36,7 @@ const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 //   sel = 選ぶ欄（want: 拾う物）/ num / seg = 択一 / chk。show(f) が false の欄は隠す
 // ============================================================
 const OPS = [['new', '新規ボディ'], ['join', '結合'], ['cut', '切り取り'], ['int', '交差']];
+const COLORS = [['#e03131', '赤'], ['#f07018', 'オレンジ'], ['#f5c400', '黄'], ['#2f9e44', '緑'], ['#35b8d6', '水色'], ['#1c4fd0', '青'], ['#7b3fc4', '紫'], ['#e8629a', 'ピンク'], ['#8a5a34', '茶'], ['#ffffff', '白'], ['#868e96', 'グレー'], ['#2b2f34', '黒']];
 const AX = [['X', 'X'], ['Y', 'Y'], ['Z', 'Z']];
 const PROFILE = { sel: 'profiles', label: 'プロファイル', want: ['region', 'face', 'flat'], multi: true };
 const BODIES = { sel: 'bodies', label: 'ボディ', want: ['body'], multi: true };
@@ -61,7 +62,7 @@ const CMD = {
 };
 const RIB = [
   ['作成', [['sketch', 'スケッチ', 'S'], ['extrude', '押し出し', 'E'], ['revolve', '回転'], ['hole', '穴', 'H'], ['mirror', 'ミラー'], ['pattern', 'パターン']]],
-  ['修正', [['fillet', 'フィレット', 'F'], ['chamfer', '面取り'], ['shell', 'シェル'], ['combine', '結合'], ['move', '移動', 'M']]],
+  ['修正', [['fillet', 'フィレット', 'F'], ['chamfer', '面取り'], ['shell', 'シェル'], ['combine', '結合'], ['move', '移動', 'M'], ['color', '色', 'A']]],
   ['構築', [['plane', '平面']]], ['検査', [['measure', '測る', 'I'], ['section', '断面'], ['inter', '干渉']]], ['挿入', [['dxf', 'DXF']]],
   ['鍵屋', [['tpl', 'テンプレート'], ['lockset', '扉とケース'], ['fit', '取付確認']]], ['出力', [['export', '3D プリント']]],
 ];
@@ -70,7 +71,7 @@ const NAMES = { sketch: 'スケッチ', extrude: '押し出し', revolve: '回�
 // ============================================================
 // デザイン（データ）と元に戻す
 // ============================================================
-const blank = () => ({ v: 2, name: '名称未設定', seq: 1, feats: [], roll: null, vis: {}, names: {} });
+const blank = () => ({ v: 2, name: '名称未設定', seq: 1, feats: [], roll: null, vis: {}, names: {}, colors: {} });
 const load = (s) => { try { const d = JSON.parse(s); return d?.v === 2 && Array.isArray(d.feats) ? { ...blank(), ...d } : null; } catch { return null; } };
 let D = load(localStorage.getItem(KEY)) || blank(), saved = JSON.stringify(D); const undoS = [], redoS = [];
 let hist = [], cmd = null, sel = [], hover = null, view, SK = null, sketching = null, lastBodies = [], tool = null, showOrigin = false, folded = {};
@@ -79,7 +80,7 @@ const stateAt = (n) => (n > 0 ? hist[n - 1].state : K.emptyState());
 const feat = (id) => D.feats.find((f) => f.id === id);
 function store() { try { localStorage.setItem(KEY, saved); } catch { toast('ブラウザの保存容量がいっぱいです。「ファイル」→「保存」でファイルに残してください'); } }
 function commit() { const now = JSON.stringify(D); if (now !== saved) { undoS.push(saved); if (undoS.length > 100) undoS.shift(); redoS.length = 0; saved = now; store(); } rebuild(); }
-function travel(from, to) { if (sketching) return; if (cmd) { endCmd(false); return; } if (!from.length) { toast('これ以上ありません'); return; } to.push(saved); saved = from.pop(); D = JSON.parse(saved); store(); sel = []; rebuild(); }
+function travel(from, to) { if (sketching) return; if (cmd) { const c = cmd.type === 'color'; endCmd(false); if (!c) return; } if (!from.length) { toast('これ以上ありません'); return; } to.push(saved); saved = from.pop(); D = JSON.parse(saved); store(); sel = []; rebuild(); }
 const undo = () => travel(undoS, redoS), redo = () => travel(redoS, undoS);
 function rebuild() { hist = K.runHistory(D.feats); if (cmd) { const m = cmd; m.base = stateAt(m.at); } show(); panels(); }
 function panels() { browser(); timeline(); $('dname').value = D.name; $('b-undo').disabled = !undoS.length; $('b-redo').disabled = !redoS.length; }
@@ -89,7 +90,13 @@ const visible = (id) => D.vis[id] !== false;
 // ============================================================
 // 表示
 // ============================================================
-const lookOf = (id) => (/_door$/.test(id) ? { color: '#c79b69', opacity: 0.4 } : /_(case|front)$/.test(id) ? { color: '#7d99bd' } : {});
+// ボディの色。コピー・切り分けたボディは、自分の色がなければ元のボディの色になる
+function colorOf(id, n = 0) {
+  if (id in D.colors) return D.colors[id]; const m = /^b(\d+)(?:_(.+))?$/.exec(id), f = m && feat(+m[1]); if (!f || n > 50) return '';
+  const k = +(m[2] || 1), src = f.type === 'pattern' ? f.bodies[Math.floor((k - 1) / Math.max(1, Math.round(f.n) * Math.round(f.n2 || 1) - 1))] : ['move', 'mirror'].includes(f.type) ? f.bodies[k - 1] : null;
+  if (src) return colorOf(src, n + 1); return /_\d+$/.test(id) ? colorOf(id.replace(/_\d+$/, ''), n + 1) : '';
+}
+const lookOf = (id) => { const c = colorOf(id), o = /_door$/.test(id) ? { color: '#c79b69', opacity: 0.4 } : /_(case|front)$/.test(id) ? { color: '#7d99bd' } : {}; return c ? { ...o, color: c } : o; };
 let sect = null;   // 断面表示 { axis, pos, flip }
 function show() {
   let base, disp, frames, toolShape = null, op = null;
@@ -114,7 +121,7 @@ function show() {
   arrow(); paint();
 }
 // 今選んでいる物を青く
-function paint() { let l = sel; if (cmd?.feat) l = CMD[cmd.type].fields.filter((q) => q.sel).flatMap((q) => picksOf(q.sel)); view.highlight(l.filter(Boolean), hover); }
+function paint() { let l = cmd?.done ? [] : sel; if (cmd?.feat) l = CMD[cmd.type].fields.filter((q) => q.sel).flatMap((q) => picksOf(q.sel)); view.highlight(l.filter(Boolean), hover); }
 function arrow() {
   const f = cmd?.feat, box = $('dimbox'); let a = null;
   if (f && f.type === 'extrude' && f.profiles.length && !f.all) try { const q = K.profileAnchor(cmd.base, K.context(D.feats), f.profiles), half = f.mode === 'sym' ? 2 : 1; a = { ...q, dir: q.z, d: f.dist / half, on: (d) => setNum('dist', d * half) }; } catch { /* */ }
@@ -281,6 +288,17 @@ const SPECIAL = {
     cmdPanel(); if (out.length) cmd.click({ n: 0 });
   },
   dxf() { pickFile('.dxf', async (f) => { const sh = importDXF(decodeDXF(await f.arrayBuffer())); const keep = doc; let d, n; try { doc = newDoc(); n = addShapes(sh); d = clone(doc); } finally { doc = keep; } if (!n) { toast('図形が見つかりませんでした'); return; } insert({ type: 'sketch', name: f.name.replace(/\.dxf$/i, ''), plane: { kind: 'origin', p: 'XY' }, doc: d }); commit(); view.home(); toast('DXF をスケッチとして入れました。「押し出し」で立体にできます'); }); },
+  color() {   // ボディを選んで色を押す
+    const bs = stateAt(end()).bodies; if (!bs.size) { toast('ボディがありません'); return; }
+    let ids = [...new Set(sel.filter((s) => s.b && bs.has(s.b)).map((s) => s.b))]; const shown = [...bs.keys()].filter(visible); if (!ids.length && shown.length === 1) ids = shown;
+    sel = ids.map((b) => ({ k: 'body', b }));
+    const set = (c) => { if (!sel.length) { toast('先に色を付けるボディをクリックしてください'); return; } for (const s of sel) { delete D.colors[s.b]; if (c !== colorOf(s.b)) D.colors[s.b] = c; } cmd.done = true; hover = null; commit(); cmdPanel(); };
+    cmd = { type: 'color', title: '色', done: false,
+      html: () => { const cs = [...new Set(sel.map((s) => colorOf(s.b)))], now = cs.length === 1 ? cs[0] : null; return `<div class="row"><span>ボディ</span><b class="cname">${sel.length === 1 ? esc(bodyName(sel[0].b)) : sel.length ? `${sel.length} 個 選択` : 'クリックで選択'}</b></div><div class="sw">${COLORS.map(([c, n]) => `<button data-color="${c}" style="background:${c}" title="${n}" aria-label="${n}" class="${now === c ? 'on' : ''}"></button>`).join('')}</div><label class="row"><span>ほかの色</span><input type="color" value="${now || '#b4bcc6'}"></label><div class="row"><span></span><button data-color="">元の色に戻す</button></div>`; },
+      click: (d) => { if (d.color !== undefined) set(d.color); }, change: (t) => { if (t.type === 'color') set(t.value); },
+      pick: (b, add) => { const i = sel.findIndex((s) => s.b === b), p = { k: 'body', b }; if (add) i >= 0 ? sel.splice(i, 1) : sel.push(p); else sel = [p]; cmd.done = false; paint(); browser(); cmdPanel(); } };
+    show(); browser(); cmdPanel(); $('hint').textContent = 'ボディをクリックして色を選ぶ（Shift で続けて選択）';
+  },
   tpl: tplDialog, export: exportDialog, fit() { location.href = 'fit.html'; },
 };
 function insert(f) { const x = { id: D.seq++, ...f }; D.feats.splice(end(), 0, x); if (D.roll !== null) D.roll++; return x; }
@@ -328,7 +346,7 @@ function finishSketch() {
 // ============================================================
 const cv = $('cv'); let down = null, drag = null, lastTouch = false;
 const evp = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-const want = () => { if (cmd?.feat) { const q = CMD[cmd.type].fields.find((x) => x.sel === cmd.field); return new Set(q?.want || []); } return cmd ? new Set() : new Set(['region', 'edge', 'face', 'plane']); };
+const want = () => { if (cmd?.feat) { const q = CMD[cmd.type].fields.find((x) => x.sel === cmd.field); return new Set(q?.want || []); } if (cmd?.type === 'color') return new Set(['body']); return cmd ? new Set() : new Set(['region', 'edge', 'face', 'plane']); };
 function listen() {
   cv.addEventListener('pointerdown', (e) => {
     lastTouch = e.pointerType === 'touch'; closeMenu(); const [x, y] = evp(e); if (e.button === 0 && cmd?.feat && view.arrowHit(x, y, lastTouch)) { const s = view.alongArrow(x, y); if (s !== null) { drag = { off: view.arrow.d - s }; view.ctl.enabled = false; cv.setPointerCapture(e.pointerId); e.stopImmediatePropagation(); return; } }
@@ -352,6 +370,7 @@ function listen() {
 }
 function click(x, y, e) {
   if (cmd?.type === 'measure') { const q = view.snap(x, y, lastTouch); if (!q) return; if (mpts.length === 2) mpts = []; mpts.push(q); view.marks(mpts.map((m) => m.p), mpts.length === 2 ? mpts.map((m) => m.p) : null); cmdPanel(); return; }
+  if (cmd?.type === 'color') { const h = view.pick(x, y, want(), lastTouch); if (h) cmd.pick(h.b, e.shiftKey || e.ctrlKey || e.metaKey || lastTouch); return; }
   if (cmd && !cmd.feat) return;
   const h = view.pick(x, y, want(), lastTouch);
   if (cmd?.feat) {
@@ -375,7 +394,7 @@ function info() {   // 選んだ物の大きさを下に出す
   } else if (sel.length === 2 && sel.every((h) => h.b)) try { t = `最短距離 ${n(K.measureDist(...sel.flatMap((h) => [shapeOf(h.b), h.k, h.i])))} mm`; } catch { /* */ }
   $('hint').textContent = t;
 }
-const KEYS = { s: 'sketch', e: 'extrude', h: 'hole', f: 'fillet', m: 'move', i: 'measure', q: 'extrude' };
+const KEYS = { s: 'sketch', e: 'extrude', h: 'hole', f: 'fillet', m: 'move', i: 'measure', a: 'color', q: 'extrude' };
 addEventListener('keydown', (e) => {
   if ($('dlg').open || sketching) return; const inp = e.target.matches?.('input[type=text], #dname, select'), k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (e.key === 'Escape') { if (!$('menu').hidden) closeMenu(); else if (cmd) endCmd(false); else { sel = []; paint(); info(); browser(); } return; }
@@ -405,7 +424,7 @@ function ctxMenu(x, y, h) {
   if (h?.b) l.push(null, ...bodyMenu(h.b)); if (!h) l.push(c('sketch', 'スケッチを作成', 'S'), c('extrude', '押し出し', 'E'), c('measure', '測る', 'I'), null, ['元に戻す', undo, 'Ctrl+Z'], ['やり直し', redo, 'Ctrl+Y'], ['全体を表示', () => view.home(), 'F6']);
   if (sect) l.push(['断面をやめる', () => { sect = null; show(); }]); menu(x, y, l);
 }
-const bodyMenu = (b) => [['ボディの名前を変更', () => rename(b)], [visible(b) ? 'ボディを隠す' : 'ボディを表示', () => toggle(b)], ['ほかのボディを隠す', () => { for (const k of stateAt(end()).bodies.keys()) D.vis[k] = k === b; commit(); }], ['ボディを書き出す…', () => exportDialog([b])], ['ボディを削除', () => { insert({ type: 'remove', name: '削除', bodies: [b] }); sel = []; commit(); }]];
+const bodyMenu = (b) => [['色を変える…', () => { sel = [{ k: 'body', b }]; startCmd('color'); }, 'A'], ['ボディの名前を変更', () => rename(b)], [visible(b) ? 'ボディを隠す' : 'ボディを表示', () => toggle(b)], ['ほかのボディを隠す', () => { for (const k of stateAt(end()).bodies.keys()) D.vis[k] = k === b; commit(); }], ['ボディを書き出す…', () => exportDialog([b])], ['ボディを削除', () => { insert({ type: 'remove', name: '削除', bodies: [b] }); sel = []; commit(); }]];
 function rename(b) { const n = prompt('ボディの名前', bodyName(b)); if (n?.trim()) { D.names[b] = n.trim(); commit(); } }
 function toggle(id) { if (visible(id)) D.vis[id] = false; else delete D.vis[id]; sel = []; commit(); }
 function delSel() { if (tlSel) { delFeat(tlSel); return; } const b = [...new Set(sel.filter((s) => s.k === 'body').map((s) => s.b))]; if (b.length) { insert({ type: 'remove', name: '削除', bodies: b }); sel = []; commit(); } else if (sel.length) toast('面や角は消せません。ボディごと消すには、ダブルクリックで選んでから Delete'); }
@@ -425,7 +444,7 @@ $('browser').addEventListener('click', (e) => {
   const h = e.target.closest('[data-fold]'); if (h) { folded[h.dataset.fold] = !folded[h.dataset.fold]; browser(); return; }
   const i = e.target.closest('.bi'), y = e.target.closest('[data-eye]'); if (!i) return; const id = i.dataset.id;
   if (y || id === 'origin') { if (id === 'origin') { showOrigin = !showOrigin; show(); browser(); } else if (cmd) toast('コマンドを終えてから切り替えてください'); else toggle(id); return; }
-  if (i.dataset.k === 'body') { const p = { k: 'body', b: id }; if (cmd?.feat) { const q = CMD[cmd.type].fields.find((x) => x.sel === cmd.field); if (q?.want.includes('body') && cmd.base.bodies.has(id)) { addPick(q, p); nextField(); show(); cmdPanel(); } return; } sel = e.shiftKey || e.ctrlKey ? [...sel, p] : [p]; paint(); info(); browser(); }
+  if (i.dataset.k === 'body') { const p = { k: 'body', b: id }; if (cmd?.type === 'color') { cmd.pick(id, e.shiftKey || e.ctrlKey || e.metaKey || e.pointerType === 'touch'); return; } if (cmd?.feat) { const q = CMD[cmd.type].fields.find((x) => x.sel === cmd.field); if (q?.want.includes('body') && cmd.base.bodies.has(id)) { addPick(q, p); nextField(); show(); cmdPanel(); } return; } sel = e.shiftKey || e.ctrlKey ? [...sel, p] : [p]; paint(); info(); browser(); }
 });
 $('browser').addEventListener('dblclick', (e) => { const i = e.target.closest('.bi'); if (!i || cmd) return; if (i.dataset.k === 'body') rename(i.dataset.id); else if (i.dataset.k === 'feat') editFeat(feat(+i.dataset.id)); });
 $('browser').addEventListener('contextmenu', (e) => { e.preventDefault(); const i = e.target.closest('.bi'); if (!i || cmd) return; if (i.dataset.k === 'body') menu(e.clientX, e.clientY, bodyMenu(i.dataset.id)); else if (i.dataset.k === 'feat') menu(e.clientX, e.clientY, featMenu(feat(+i.dataset.id))); });
@@ -495,8 +514,8 @@ const reset = (d) => { if (cmd) endCmd(false, true); sect = null; sel = []; D = 
 const openFile = () => pickFile('.json', async (f) => { const d = load(await f.text()); if (!d) { toast('LOCKSMITHCAD 3D のファイルではありません'); return; } reset(d); });
 $('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => { if (!D.feats.length || confirm('今のデザインを閉じて新しく始めますか？（必要なら先に「保存」してください）')) reset(blank()); }], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ['2D 版を開く', () => { location.href = '../cad/'; }], null, ['操作方法', helpDialog]]); });
 function exportFile(kind, ids) {
-  const st = stateAt(end()), l = ids.map((id) => ({ name: bodyName(id), shape: st.bodies.get(id) })).filter((x) => x.shape); if (!l.length) return null;
-  const data = kind === 'step' ? K.stepBlob(l) : (kind === 'stl' ? stlFile : mf3File)(l.map((x) => ({ name: x.name, ...K.printMesh(x.shape) }))); return { data, name: `${l.length === 1 && D.name === '名称未設定' ? l[0].name : D.name}.${kind}` };
+  const st = stateAt(end()), l = ids.map((id) => ({ name: bodyName(id), shape: st.bodies.get(id), color: lookOf(id).color || '#b4bcc6', own: colorOf(id) })).filter((x) => x.shape); if (!l.length) return null;
+  const data = kind === 'step' ? K.stepBlob(l) : (kind === 'stl' ? stlFile : mf3File)(l.map((x) => ({ name: x.name, color: x.own, ...K.printMesh(x.shape) }))); return { data, name: `${l.length === 1 && D.name === '名称未設定' ? l[0].name : D.name}.${kind}` };
 }
 function exportDialog(pre) {
   const ids = [...stateAt(end()).bodies.keys()]; if (!ids.length) { toast('書き出すボディがありません'); return; } const on = Array.isArray(pre) ? pre : ids.filter((b) => visible(b) && !/_door$/.test(b));
@@ -504,7 +523,7 @@ function exportDialog(pre) {
   for (const b of dlg.querySelectorAll('[data-x]')) b.addEventListener('click', () => { const r = exportFile(b.dataset.x, [...dlg.querySelectorAll('input:checked')].map((i) => i.value)); if (!r) { toast('ボディを選んでください'); return; } save(r.data, r.name, 'application/octet-stream'); toast(`${r.name} を書き出しました`); dlg.close(); }); dlg.showModal();
 }
 function helpDialog() {
-  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）'], ['ホイール', '拡大・縮小'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示']];
+  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）'], ['ホイール', '拡大・縮小'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示']];
   dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。スケッチ中の操作は 2D 版と同じです。</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><div class="btns"><button class="cancel">閉じる</button></div>`; dlg.showModal();
 }
 
