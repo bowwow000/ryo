@@ -254,3 +254,8 @@ button { font: inherit; color: inherit; }
 #new-dlg .tpl-list span { flex: 1; }
 #new-dlg .tpl-list b { font-weight: 400; color: var(--sub); font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
 #new-dlg .tpl-list i { color: #e8590c; font-style: normal; }
+
+/* ---------- 3D 版の中のスケッチ画面（?embed=1）---------- */
+html.embed, html.embed body, html.embed #cv { background: transparent; }
+html.embed .app-title, html.embed #tabs, html.embed #sheet-edit { display: none; }
+@media (max-width: 760px) { html.embed #status { display: none; } }

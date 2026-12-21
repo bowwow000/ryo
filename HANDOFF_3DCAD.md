@@ -47,3 +47,5 @@
 - 決まったこと: 最初のケースは MIWA AU（寸法は図面 PDF をチャットに貼ってもらい、数値だけ `cad3d/js/case-data.js` へ）。扉 40・B/S 64 が最初の値。書き出しは STL・3MF・STEP
 - 最初の版を `cad3d/` に作った（使い方と構成は README）。AU の寸法は間隔 95 以外すべて「仮」（`provisional`）
 - 試し版に出すには、main の `.github/workflows/pages.yml` にも cad3d を置く変更が必要（開発ブランチでは変更済み）
+- 「基本は Fusion と同じ使い勝手で、鍵屋向けは残す」とのことで、メイン画面をスケッチ・押し出し・履歴の CAD に作り替えた。最初に作った取付確認は `cad3d/fit.html` に残した
+- OpenCascade の本体は約 22MB（通信は圧縮されて約 7MB）。最初に開く時だけ時間がかかる

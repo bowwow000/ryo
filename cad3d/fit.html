@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>取付確認 - LOCKSMITHCAD 3D</title>
+  <link rel="icon" type="image/svg+xml" href="../cad/logo.svg">
+  <meta name="theme-color" content="#1d6ad6">
+  <link rel="stylesheet" href="fit.css?v=202612212141">
+  <!-- 版の番号（年月日時分 UTC）はこのファイルの ?v= だけで管理。直したら全部を同じ番号に上げる -->
+  <script type="importmap">
+  { "imports": {
+    "#three": "./vendor/three.js?v=202612212141",
+    "#manifold": "./vendor/manifold.js?v=202612212141",
+    "#profile": "./js/profile.js?v=202612212141",
+    "#solid": "./js/solid.js?v=202612212141",
+    "#step": "./js/step.js?v=202612212141",
+    "#export": "./js/export.js?v=202612212141",
+    "#cases": "./js/case-data.js?v=202612212141"
+  } }
+  </script>
+</head>
+<body>
+  <header id="bar">
+    <a class="app-title" href="./" title="3D モデルに戻る"><img src="../cad/logo.svg" alt=""><span class="wm"><span>LOCKSMITH</span><b>取付確認</b></span></a>
+    <div class="views">
+      <button data-view="iso">斜め</button><button data-view="out">外から</button><button data-view="in">内から</button><button data-view="edge">先端から</button><button data-view="top">上から</button>
+    </div>
+    <button id="b-measure" title="2 点をクリックして距離を測る">測る</button>
+    <button id="b-undo" title="元に戻す（Ctrl+Z）">戻す</button>
+    <button id="b-panel">設定</button>
+  </header>
+  <main>
+    <div id="stage">
+      <canvas id="cv"></canvas>
+      <div id="tip" hidden></div>
+      <div id="mlabel" hidden></div>
+      <div id="hint" hidden></div>
+      <div id="ver"></div>
+      <div id="busy">読み込み中…</div>
+    </div>
+    <aside id="panel"></aside>
+  </main>
+  <div id="toast" hidden></div>
+  <dialog id="dlg"></dialog>
+  <input type="file" id="file" accept=".dxf" hidden>
+  <script src="../cad/js/geom.js?v=202612212141"></script>
+  <script src="../cad/js/model.js?v=202612212141"></script>
+  <script src="../cad/js/dxf.js?v=202612212141"></script>
+  <script src="../cad/js/esc-data.js?v=202612212141"></script>
+  <script src="../cad/js/strike-data.js?v=202612212141"></script>
+  <script type="module" src="js/fit.js?v=202612212141"></script>
+</body>
+</html>
