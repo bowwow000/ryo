@@ -1,0 +1,2123 @@
+'use strict';
+// ============================================================
+// スケッチCAD — 画面・操作
+// ============================================================
+const $ = (s, el = document) => el.querySelector(s);
+const cv = $('#cv');
+const ctx = cv.getContext('2d');
+const stage = $('#stage');
+let W = 0, H = 0, DPR = 1;
+const view = { cx: 0, cy: 0, s: 3 };   // s = 1mm あたりの画面px
+
+const SETTINGS_KEY = 'sketchcad.settings';
+const DOC_KEY = 'sketchcad.doc';
+const settings = Object.assign({
+  grid: true, glyphs: true, dims: true,
+  osnap: true, gridSnap: false, infer: true, construction: false,
+  dxfDims: true, dxfCons: false, textH: 2.5, scale: 1,
+}, safeJSON(localStorage.getItem(SETTINGS_KEY)) || {});
+function safeJSON(s) { try { return JSON.parse(s); } catch { return null; } }
+function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } }
+
+const COL = {
+  bg: '#fbfcfd', grid1: '#eef1f5', grid2: '#dde3ea', axisX: '#e46a6a', axisY: '#45ad65',
+  free: '#1d6ad6', full: '#16191d', cons: '#e0861b', sel: '#00a2ff', hover: '#6fb8ff',
+  dim: '#30363d', preview: '#1d6ad6', fixed: '#c0392b', trim: '#e5242b', snap: '#ff8a00',
+};
+
+let sel = new Set();        // 'p:<id>' | 'e:<id>' | 'k:<id>'
+let hoverKey = null;
+let analysis = { dof: 0, redundant: 0, freePts: new Set(), freeR: new Set() };
+const undoStack = [], redoStack = [];
+let tool = null;
+const mouse = { sx: 0, sy: 0, inside: false };
+let glyphBoxes = [], dimBoxes = [];
+let snapNow = null;
+let clipboard = null;
+let fileName = 'スケッチ';
+
+// ---------- 座標変換 ----------
+const toS = (p) => ({ x: W / 2 + (p.x - view.cx) * view.s, y: H / 2 - (p.y - view.cy) * view.s });
+const toW = (sx, sy) => ({ x: view.cx + (sx - W / 2) / view.s, y: view.cy - (sy - H / 2) / view.s });
+const px = (n) => n / view.s;
+
+function resize() {
+  const r = stage.getBoundingClientRect();
+  W = r.width; H = r.height; DPR = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  render();
+}
+
+// ============================================================
+// 履歴・確定処理
+// ============================================================
+const snapshot = () => JSON.stringify(doc);
+function restore(s) { doc = JSON.parse(s); }
+function reanalyze() {
+  try { analysis = analyzeDoc(); } catch (e) { console.error(e); }
+  updateStatus();
+}
+function autosave() { try { localStorage.setItem(DOC_KEY, snapshot()); } catch { /* 容量オーバーなど */ } }
+function pushUndo(before) {
+  undoStack.push(before); if (undoStack.length > 300) undoStack.shift();
+  redoStack.length = 0; autosave();
+}
+function pruneSel() {
+  for (const k of [...sel]) {
+    const [t, id] = splitKey(k);
+    if ((t === 'p' && !doc.pts[id]) || (t === 'e' && !doc.ents[id]) || (t === 'k' && !doc.cons[id])) sel.delete(k);
+  }
+}
+// 変更をまとめて確定。拘束を解けなければ元に戻す
+function commit(fn, opts = {}) {
+  const before = snapshot();
+  const red0 = analysis.redundant;
+  let res;
+  const fail = (msg) => { restore(before); reanalyze(); if (msg && !opts.quiet) toast(msg); redraw(); return false; };
+  try {
+    res = fn();
+    if (res === false) { restore(before); return false; }
+    cleanup();
+    if (!solveDoc()) return fail(opts.msg || '拘束を満たす形が見つかりません（矛盾しています）');
+    reanalyze();
+    if (opts.check && analysis.redundant > red0) return fail('拘束が過剰になります（すでに決まっている形です）');
+  } catch (err) {
+    console.error(err);
+    return fail('エラー: ' + err.message);
+  }
+  pushUndo(before); pruneSel(); redraw();
+  return res === undefined ? true : res;
+}
+// 自動拘束: 冗長になるものは付けない
+function addAutoCon(o) {
+  if (!o) return null;
+  const base = analyzeDoc().redundant;
+  const id = addCon(o);
+  if (analyzeDoc().redundant > base) { delete doc.cons[id]; return null; }
+  return id;
+}
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(snapshot()); restore(undoStack.pop());
+  afterHistory();
+}
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(snapshot()); restore(redoStack.pop());
+  afterHistory();
+}
+function afterHistory() {
+  pruneSel(); reanalyze(); autosave();
+  if (tool && tool.reset) tool.reset();
+  redraw();
+}
+
+// ============================================================
+// ヒットテスト・スナップ
+// ============================================================
+function pick(sx, sy, f = {}) {
+  f = Object.assign({ pts: true, ents: true, glyphs: true, dims: true }, f);
+  if (f.dims) for (const b of dimBoxes) if (sx >= b.x0 && sx <= b.x1 && sy >= b.y0 && sy <= b.y1) return 'k:' + b.id;
+  if (f.glyphs) for (const b of glyphBoxes) if (sx >= b.x0 && sx <= b.x1 && sy >= b.y0 && sy <= b.y1) return 'k:' + b.id;
+  let best = null, bd = 8;
+  if (f.pts) {
+    for (const id in doc.pts) {
+      const s = toS(doc.pts[id]);
+      const d = Math.hypot(s.x - sx, s.y - sy);
+      if (d < bd) { bd = d; best = 'p:' + id; }
+    }
+    if (best) return best;
+  }
+  if (f.ents) {
+    const w = toW(sx, sy);
+    bd = 7;
+    for (const id in doc.ents) {
+      const e = doc.ents[id];
+      if (f.entFilter && !f.entFilter(e)) continue;
+      const d = nearestOnEnt(e, w).d * view.s;
+      if (d < bd) { bd = d; best = 'e:' + id; }
+    }
+  }
+  return best;
+}
+
+function gridStep() {
+  const raw = 12 / view.s;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  for (const m of [1, 2, 5, 10]) if (m * p >= raw) return { step: m * p, major: m === 2 ? m * p * 5 : m === 5 ? m * p * 2 : m * p * 10 };
+  return { step: 10 * p, major: 100 * p };
+}
+
+function snapPoint(sx, sy, o = {}) {
+  const w = toW(sx, sy);
+  const res = { x: w.x, y: w.y, kind: 'none', guides: [] };
+  const ex = o.exclude || new Set();
+  const gs = () => {
+    if (!settings.gridSnap) return;
+    const st = gridStep().step;
+    if (!res.guides.some((g) => g.axis === 'x')) res.x = Math.round(res.x / st) * st;
+    if (!res.guides.some((g) => g.axis === 'y')) res.y = Math.round(res.y / st) * st;
+  };
+  if (!settings.osnap) { gs(); return res; }
+  let best = null, bd = 9;
+  for (const id in doc.pts) {
+    if (ex.has(id)) continue;
+    const s = toS(doc.pts[id]); const d = Math.hypot(s.x - sx, s.y - sy);
+    if (d < bd) { bd = d; best = id; }
+  }
+  if (best) { const p = doc.pts[best]; return { x: p.x, y: p.y, kind: 'pt', pid: best, guides: [] }; }
+  const exE = o.excludeEnts || new Set();
+  bd = 9;
+  for (const id in doc.ents) {
+    const e = doc.ents[id];
+    if (e.type !== 'line' || exE.has(id)) continue;
+    const m = G.mid(PT(e.a), PT(e.b)); const s = toS(m); const d = Math.hypot(s.x - sx, s.y - sy);
+    if (d < bd) { bd = d; best = { x: m.x, y: m.y, kind: 'mid', eid: id, guides: [] }; }
+  }
+  if (best) return best;
+  bd = 7;
+  for (const id in doc.ents) {
+    if (exE.has(id)) continue;
+    const n = nearestOnEnt(doc.ents[id], w); const d = n.d * view.s;
+    if (d < bd) { bd = d; best = { x: n.p.x, y: n.p.y, kind: 'on', eid: id, guides: [] }; }
+  }
+  if (best) return best;
+  // 位置合わせ（他の点と水平・垂直に揃える）
+  let gx = null, gy = null, dx = 6, dy = 6;
+  const extra = o.extraPts || [];
+  const cand = [];
+  for (const id in doc.pts) if (!ex.has(id)) cand.push(doc.pts[id]);
+  cand.push(...extra);
+  for (const p of cand) {
+    const s = toS(p);
+    if (s.x < -50 || s.x > W + 50 || s.y < -50 || s.y > H + 50) continue;
+    const ax = Math.abs(s.x - sx), ay = Math.abs(s.y - sy);
+    if (ax < dx && ay > 4) { dx = ax; gx = p; }
+    if (ay < dy && ax > 4) { dy = ay; gy = p; }
+  }
+  if (gx) { res.x = gx.x; res.guides.push({ axis: 'x', from: { x: gx.x, y: gx.y } }); }
+  if (gy) { res.y = gy.y; res.guides.push({ axis: 'y', from: { x: gy.x, y: gy.y } }); }
+  gs();
+  return res;
+}
+
+// スナップ結果から点を得る（既存点なら共有、線上・中点なら拘束を予約）
+function ptFromSnap(sn, autos, x = sn.x, y = sn.y) {
+  if (sn.kind === 'pt') return sn.pid;
+  const id = addPt(x, y);
+  if (sn.kind === 'mid') autos.push({ type: 'mid', p: id, e: sn.eid });
+  else if (sn.kind === 'on') autos.push({ type: 'on', p: id, e: sn.eid });
+  return id;
+}
+
+function lineDistW(p, e) {
+  const a = PT(e.a), b = PT(e.b), d = G.sub(b, a);
+  return G.cross(d, G.sub(p, a)) / (G.len(d) || 1e-12);
+}
+function makeTan(eid, fid) {
+  const E = ENT(eid), F = ENT(fid);
+  if (!E || !F) return null;
+  if (E.type === 'line' && isCirc(F)) return { type: 'tan', e: eid, f: fid, s: Math.sign(lineDistW(PT(F.c), E)) || 1 };
+  if (F.type === 'line' && isCirc(E)) return { type: 'tan', e: eid, f: fid, s: Math.sign(lineDistW(PT(E.c), F)) || 1 };
+  if (isCirc(E) && isCirc(F)) {
+    const d = G.dist(PT(E.c), PT(F.c)), r1 = radius(E), r2 = radius(F);
+    return { type: 'tan', e: eid, f: fid, mode: Math.abs(d - (r1 + r2)) <= Math.abs(d - Math.abs(r1 - r2)) ? 'out' : 'in' };
+  }
+  return null;
+}
+// 図形の端点 pid から外へ向かう接線方向
+function outTangent(eid, pid) {
+  const e = ENT(eid), P = PT(pid);
+  if (e.type === 'line') return G.norm(G.sub(P, PT(e.a === pid ? e.b : e.a)));
+  const r = G.sub(P, PT(e.c));
+  return pid === e.b ? G.norm(G.perp(r)) : G.norm(G.mul(G.perp(r), -1));
+}
+
+// ============================================================
+// 寸法の形状
+// ============================================================
+function dimFrame(c) {
+  const X = { x: 1, y: 0 }, Y = { x: 0, y: 1 };
+  switch (c.type) {
+    case 'dist': {
+      const p = PT(c.p), q = PT(c.q); const d = G.sub(q, p);
+      const u = G.len(d) < 1e-12 ? X : G.norm(d);
+      return { o: G.mid(p, q), u, n: G.perp(u), P1: p, P2: q };
+    }
+    case 'hdist': case 'vdist': { const p = PT(c.p), q = PT(c.q); return { o: G.mid(p, q), u: X, n: Y, P1: p, P2: q }; }
+    case 'pldist': {
+      const p = PT(c.p), e = ENT(c.e); const a = PT(e.a), b = PT(e.b);
+      const f = G.lineFoot(p, a, b); const d = G.sub(f, p);
+      const u = G.len(d) < 1e-9 ? G.perp(G.norm(G.sub(b, a))) : G.norm(d);
+      return { o: G.mid(p, f), u, n: G.perp(u), P1: p, P2: f };
+    }
+    case 'rad': case 'dia': return { o: PT(ENT(c.e).c), u: X, n: Y };
+    case 'ang': {
+      const e = ENT(c.e), f = ENT(c.f);
+      const v = G.llInter(PT(e.a), PT(e.b), PT(f.a), PT(f.b));
+      return { o: v ? { x: v.x, y: v.y } : G.mid(G.mid(PT(e.a), PT(e.b)), G.mid(PT(f.a), PT(f.b))), u: X, n: Y };
+    }
+  }
+  return null;
+}
+function dimLabel(c) {
+  const F = dimFrame(c); const pos = c.pos || { t: 0, h: 0 };
+  return G.add(F.o, G.add(G.mul(F.u, pos.t), G.mul(F.n, pos.h)));
+}
+function setDimLabel(c, w) {
+  const F = dimFrame(c); const d = G.sub(w, F.o);
+  c.pos = { t: G.dot(d, F.u), h: G.dot(d, F.n) };
+}
+function dimText(c) {
+  if (c.type === 'rad') return 'R' + fmtNum(c.v, 2);
+  if (c.type === 'dia') return 'φ' + fmtNum(c.v, 2);
+  if (c.type === 'ang') return fmtNum(c.v, 2) + '°';
+  return fmtNum(c.v, 2);
+}
+// k = 1px あたりの長さ（画面用）/ DXF では文字高さから決める
+function dimGeom(c, k) {
+  const F = dimFrame(c); if (!F) return null;
+  const L = dimLabel(c);
+  const segs = [], arrows = [], arcs = [];
+  let text = L, textAng = 0;
+  const gap = 3 * k, over = 5 * k;
+  const linear = (P1, P2, D1, D2) => {
+    for (const [P, D] of [[P1, D1], [P2, D2]]) {
+      const v = G.sub(D, P), l = G.len(v);
+      if (l > gap) { const u = G.mul(v, 1 / l); segs.push([G.add(P, G.mul(u, gap)), G.add(D, G.mul(u, over))]); }
+    }
+    const dl = G.sub(D2, D1), dlen = G.len(dl);
+    const u = dlen > 1e-12 ? G.mul(dl, 1 / dlen) : F.u;
+    const tL = G.dot(G.sub(L, D1), u);
+    const s0 = Math.min(0, tL), s1 = Math.max(dlen, tL);
+    segs.push([G.add(D1, G.mul(u, s0)), G.add(D1, G.mul(u, s1))]);
+    if (dlen > 1e-9) { arrows.push({ at: D1, dir: G.mul(u, -1) }); arrows.push({ at: D2, dir: u }); }
+    text = G.add(D1, G.mul(u, tL));
+    textAng = G.ang(u);
+    if (textAng > Math.PI / 2 + 1e-9) textAng -= Math.PI; else if (textAng <= -Math.PI / 2 + 1e-9) textAng += Math.PI;
+  };
+  switch (c.type) {
+    case 'dist': case 'pldist': {
+      const h = G.dot(G.sub(L, F.o), F.n);
+      linear(F.P1, F.P2, G.add(F.P1, G.mul(F.n, h)), G.add(F.P2, G.mul(F.n, h)));
+      break;
+    }
+    case 'hdist': linear(F.P1, F.P2, { x: F.P1.x, y: L.y }, { x: F.P2.x, y: L.y }); break;
+    case 'vdist': linear(F.P1, F.P2, { x: L.x, y: F.P1.y }, { x: L.x, y: F.P2.y }); break;
+    case 'rad': case 'dia': {
+      const e = ENT(c.e); const C = PT(e.c), r = radius(e);
+      let dir = G.sub(L, C); dir = G.len(dir) < 1e-12 ? { x: 1, y: 0 } : G.norm(dir);
+      const E2 = G.add(C, G.mul(dir, r));
+      const far = G.dist(L, C) > r ? L : E2;
+      if (c.type === 'rad') { segs.push([C, far]); arrows.push({ at: E2, dir }); }
+      else { const E1 = G.sub(C, G.mul(dir, r)); segs.push([E1, far]); arrows.push({ at: E1, dir: G.mul(dir, -1) }, { at: E2, dir }); }
+      textAng = G.ang(dir);
+      if (textAng > Math.PI / 2) textAng -= Math.PI; else if (textAng <= -Math.PI / 2) textAng += Math.PI;
+      break;
+    }
+    case 'ang': {
+      const e = ENT(c.e), f = ENT(c.f);
+      const d1 = G.mul(G.sub(PT(e.b), PT(e.a)), c.f1 || 1), d2 = G.mul(G.sub(PT(f.b), PT(f.a)), c.f2 || 1);
+      const V = F.o, R = Math.max(G.dist(L, V), 12 * k);
+      const a0 = G.ang(d1); const sweep = G.wrapPi(G.ang(d2) - a0);
+      arcs.push({ c: V, r: R, a0, sweep });
+      const sg = Math.sign(sweep) || 1;
+      arrows.push({ at: G.add(V, G.polar(R, a0)), dir: G.mul(G.perp(G.polar(1, a0)), -sg) });
+      arrows.push({ at: G.add(V, G.polar(R, a0 + sweep)), dir: G.mul(G.perp(G.polar(1, a0 + sweep)), sg) });
+      // 線が円弧まで届かないときの延長線
+      for (const [ent, d] of [[e, d1], [f, d2]]) {
+        const tip = G.add(V, G.mul(G.norm(d), R));
+        const ends = [PT(ent.a), PT(ent.b)];
+        const reach = Math.max(...ends.map((p) => G.dot(G.sub(p, V), G.norm(d))));
+        if (reach < R - gap) segs.push([G.add(V, G.mul(G.norm(d), Math.max(reach, 0) + gap)), G.add(tip, G.mul(G.norm(d), over))]);
+      }
+      const am = a0 + sweep / 2; text = G.add(V, G.polar(R, am));
+      textAng = am - Math.PI / 2;
+      textAng = G.wrapPi(textAng);
+      if (textAng > Math.PI / 2) textAng -= Math.PI; else if (textAng <= -Math.PI / 2) textAng += Math.PI;
+      text = L;
+      break;
+    }
+  }
+  return { segs, arrows, arcs, text, textAng, str: dimText(c) };
+}
+
+// 現在の形から寸法値を測る（新しく寸法を付けるとき）
+function measureDim(c) {
+  switch (c.type) {
+    case 'dist': c.v = G.dist(PT(c.p), PT(c.q)); break;
+    case 'hdist': { const d = PT(c.q).x - PT(c.p).x; c.s = d < 0 ? -1 : 1; c.v = Math.abs(d); break; }
+    case 'vdist': { const d = PT(c.q).y - PT(c.p).y; c.s = d < 0 ? -1 : 1; c.v = Math.abs(d); break; }
+    case 'pldist': { const d = lineDistW(PT(c.p), ENT(c.e)); c.s = d < 0 ? -1 : 1; c.v = Math.abs(d); break; }
+    case 'rad': c.v = radius(ENT(c.e)); break;
+    case 'dia': c.v = 2 * radius(ENT(c.e)); break;
+    case 'ang': {
+      const e = ENT(c.e), f = ENT(c.f);
+      const d1 = G.mul(G.sub(PT(e.b), PT(e.a)), c.f1 || 1), d2 = G.mul(G.sub(PT(f.b), PT(f.a)), c.f2 || 1);
+      const a = Math.atan2(G.cross(d1, d2), G.dot(d1, d2));
+      c.s = a < 0 ? -1 : 1; c.v = Math.abs(a) * 180 / Math.PI; break;
+    }
+  }
+  return c;
+}
+
+// ============================================================
+// 描画
+// ============================================================
+let rafPending = false;
+function redraw() {
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; render(); });
+}
+
+function isFull(e) {
+  if (entPts(e).some((p) => analysis.freePts.has(p))) return false;
+  return !(e.type === 'circle' && analysis.freeR.has(e.id));
+}
+function hoverRefs() {
+  // 拘束にマウスを合わせたら対象の図形も強調
+  const s = new Set();
+  const ks = [hoverKey, ...[...sel].filter((k) => k[0] === 'k')];
+  for (const k of ks) {
+    if (!k || k[0] !== 'k') continue;
+    const c = doc.cons[k.slice(2)]; if (!c) continue;
+    for (const e of conEnts(c)) s.add('e:' + e);
+    for (const p of conPts(c)) s.add('p:' + p);
+  }
+  return s;
+}
+
+function tracePath(e, c = ctx) {
+  c.beginPath();
+  if (e.type === 'line') {
+    const a = toS(PT(e.a)), b = toS(PT(e.b));
+    c.moveTo(a.x, a.y); c.lineTo(b.x, b.y);
+  } else {
+    const { c: cc, r, a0, a1 } = arcInfo(e);
+    const s = toS(cc);
+    if (e.type === 'circle') c.arc(s.x, s.y, r * view.s, 0, TAU);
+    else c.arc(s.x, s.y, r * view.s, -a0, -a1, true);
+  }
+}
+function traceShape(sh) {
+  // プレビュー用 {type:'line', a, b} {type:'circle', c, r} {type:'arc', c, r, a0, a1}
+  ctx.beginPath();
+  if (sh.type === 'line') { const a = toS(sh.a), b = toS(sh.b); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+  else if (sh.type === 'circle') { const s = toS(sh.c); ctx.arc(s.x, s.y, sh.r * view.s, 0, TAU); }
+  else { const s = toS(sh.c); ctx.arc(s.x, s.y, sh.r * view.s, -sh.a0, -sh.a1, true); }
+}
+
+function render() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
+  if (settings.grid) drawGrid();
+  drawAxes();
+  const hl = hoverRefs();
+
+  // 図形（作図線 → 通常線の順）
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const order = Object.values(doc.ents).sort((a, b) => (b.cons ? 1 : 0) - (a.cons ? 1 : 0));
+  for (const e of order) {
+    const k = 'e:' + e.id;
+    const isSel = sel.has(k), isHov = hoverKey === k || hl.has(k);
+    if (isSel || isHov) {
+      tracePath(e); ctx.strokeStyle = isSel ? 'rgba(0,162,255,.25)' : 'rgba(111,184,255,.3)'; ctx.lineWidth = 7; ctx.setLineDash([]); ctx.stroke();
+    }
+    tracePath(e);
+    ctx.lineWidth = isSel ? 2 : 1.5;
+    ctx.strokeStyle = isSel ? COL.sel : isHov ? COL.hover : e.cons ? COL.cons : isFull(e) ? COL.full : COL.free;
+    ctx.setLineDash(e.cons ? [6, 4] : []);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // 点
+  const used = new Set();
+  for (const id in doc.ents) for (const p of entPts(doc.ents[id])) used.add(p);
+  for (const id in doc.pts) {
+    if (id === 'O') continue;
+    const p = doc.pts[id];
+    if (!used.has(id) && !p.user) continue;
+    const s = toS(p); const k = 'p:' + id;
+    const isSel = sel.has(k), isHov = hoverKey === k || hl.has(k);
+    const sz = isSel || isHov ? 7 : 5;
+    ctx.fillStyle = p.fixed ? COL.fixed : '#fff';
+    ctx.strokeStyle = isSel ? COL.sel : isHov ? COL.hover : p.fixed ? COL.fixed : analysis.freePts.has(id) ? COL.free : COL.full;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(s.x - sz / 2, s.y - sz / 2, sz, sz); ctx.strokeRect(s.x - sz / 2, s.y - sz / 2, sz, sz);
+    if (p.fixed) { ctx.beginPath(); ctx.moveTo(s.x - 6, s.y + 6); ctx.lineTo(s.x + 6, s.y - 6); ctx.stroke(); }
+  }
+  // 原点
+  {
+    const s = toS(doc.pts.O); const k = 'p:O';
+    ctx.beginPath(); ctx.arc(s.x, s.y, sel.has(k) || hoverKey === k ? 6 : 4.5, 0, TAU);
+    ctx.fillStyle = sel.has(k) ? COL.sel : hoverKey === k ? COL.hover : '#f39c12'; ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+
+  if (settings.dims) drawDims(); else dimBoxes = [];
+  if (settings.glyphs) drawGlyphs(); else glyphBoxes = [];
+
+  if (tool && tool.draw) { ctx.save(); tool.draw(); ctx.restore(); }
+  drawSnap();
+}
+
+function drawGrid() {
+  const { step, major } = gridStep();
+  const tl = toW(0, 0), br = toW(W, H);
+  const lines = (st, color) => {
+    if (st * view.s < 6) return;
+    ctx.beginPath();
+    for (let x = Math.ceil(tl.x / st) * st; x <= br.x; x += st) { const sx = Math.round(toS({ x, y: 0 }).x) + 0.5; ctx.moveTo(sx, 0); ctx.lineTo(sx, H); }
+    for (let y = Math.ceil(br.y / st) * st; y <= tl.y; y += st) { const sy = Math.round(toS({ x: 0, y }).y) + 0.5; ctx.moveTo(0, sy); ctx.lineTo(W, sy); }
+    ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke();
+  };
+  lines(step, COL.grid1);
+  lines(major, COL.grid2);
+}
+function drawAxes() {
+  const o = toS({ x: 0, y: 0 });
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = COL.axisX; ctx.beginPath(); ctx.moveTo(0, Math.round(o.y) + 0.5); ctx.lineTo(W, Math.round(o.y) + 0.5); ctx.stroke();
+  ctx.strokeStyle = COL.axisY; ctx.beginPath(); ctx.moveTo(Math.round(o.x) + 0.5, 0); ctx.lineTo(Math.round(o.x) + 0.5, H); ctx.stroke();
+}
+
+function drawArrowS(at, dir, color) {
+  const s = toS(at); const d = { x: dir.x, y: -dir.y };
+  const L = 9, Wd = 3.2; const n = { x: -d.y, y: d.x };
+  ctx.beginPath();
+  ctx.moveTo(s.x, s.y);
+  ctx.lineTo(s.x - d.x * L + n.x * Wd, s.y - d.y * L + n.y * Wd);
+  ctx.lineTo(s.x - d.x * L - n.x * Wd, s.y - d.y * L - n.y * Wd);
+  ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+}
+function drawDimGeom(dg, color, key) {
+  ctx.strokeStyle = color; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (const [a, b] of dg.segs) { const sa = toS(a), sb = toS(b); ctx.moveTo(sa.x, sa.y); ctx.lineTo(sb.x, sb.y); }
+  ctx.stroke();
+  for (const ar of dg.arcs) {
+    const s = toS(ar.c); ctx.beginPath();
+    ctx.arc(s.x, s.y, ar.r * view.s, -ar.a0, -(ar.a0 + ar.sweep), ar.sweep > 0); ctx.stroke();
+  }
+  for (const a of dg.arrows) drawArrowS(a.at, a.dir, color);
+  ctx.font = '12px system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif';
+  const s = toS(dg.text); const tw = ctx.measureText(dg.str).width;
+  const box = { x0: s.x - tw / 2 - 4, y0: s.y - 9, x1: s.x + tw / 2 + 4, y1: s.y + 9 };
+  ctx.fillStyle = 'rgba(251,252,253,.92)'; ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+  ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(dg.str, s.x, s.y + 0.5);
+  if (key) dimBoxes.push({ id: key, ...box });
+}
+function drawDims() {
+  dimBoxes = [];
+  for (const id in doc.cons) {
+    const c = doc.cons[id];
+    if (!isDim(c)) continue;
+    const dg = dimGeom(c, px(1)); if (!dg) continue;
+    const k = 'k:' + id;
+    drawDimGeom(dg, sel.has(k) ? COL.sel : hoverKey === k ? COL.hover : COL.dim, id);
+  }
+}
+
+// ---------- 拘束記号 ----------
+const GLYPH = {
+  hor: 'M4 12h16', ver: 'M12 4v16', par: 'M6 19L13 5M11 19L18 5', perp: 'M12 4v15M4 19h16',
+  equal: 'M5 9h14M5 15h14', tan: 'M12 4a6 6 0 1 0 .01 0M3 16.5h18', coll: 'M3 19l6-6M15 7l6-6M11 11l2-2',
+  mid: 'M3 18h18M12 8l5 7H7z', conc: 'M12 4a8 8 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0', on: 'M3 17h18M12 7a4 4 0 1 0 .01 0',
+  sym: 'M12 3v18M8 7l-5 5 5 5M16 7l5 5-5 5', coin: 'M4 19l8-7 8 7M12 9a3 3 0 1 0 .01 0',
+  fix: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3', hv: 'M3 18h10M17 4v12',
+};
+const glyphPaths = {};
+function glyphPath(t) { return glyphPaths[t] || (glyphPaths[t] = new Path2D(GLYPH[t])); }
+
+function drawGlyphs() {
+  glyphBoxes = [];
+  const count = new Map();
+  const S = 15;
+  const place = (anchorKey, base, step) => {
+    const n = count.get(anchorKey) || 0; count.set(anchorKey, n + 1);
+    return { x: base.x + step.x * n, y: base.y + step.y * n };
+  };
+  const entAnchor = (eid) => {
+    const e = ENT(eid);
+    if (e.type === 'line') {
+      const a = toS(PT(e.a)), b = toS(PT(e.b));
+      const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      let t = { x: b.x - a.x, y: b.y - a.y }; const l = Math.hypot(t.x, t.y) || 1; t = { x: t.x / l, y: t.y / l };
+      let n = { x: -t.y, y: t.x }; if (n.y > 0) n = { x: -n.x, y: -n.y };
+      return { base: { x: m.x + n.x * 13, y: m.y + n.y * 13 }, step: { x: t.x * 17, y: t.y * 17 } };
+    }
+    const { c, r, a0, sweep } = arcInfo(e);
+    const am = e.type === 'circle' ? Math.PI / 4 : a0 + sweep / 2;
+    const s = toS(G.add(c, G.polar(r, am)));
+    const o = { x: Math.cos(am), y: -Math.sin(am) };
+    return { base: { x: s.x + o.x * 13, y: s.y + o.y * 13 }, step: { x: -o.y * 17, y: o.x * 17 } };
+  };
+  const ptAnchor = (pid) => { const s = toS(PT(pid)); return { base: { x: s.x + 12, y: s.y - 13 }, step: { x: 17, y: 0 } }; };
+  for (const id in doc.cons) {
+    const c = doc.cons[id];
+    if (isDim(c)) continue;
+    const at = [];
+    switch (c.type) {
+      case 'hor': case 'ver': if (c.e) at.push(['e', c.e]); else at.push(['p', c.q]); break;
+      case 'par': case 'perp': case 'equal': case 'tan': case 'coll': case 'conc': at.push(['e', c.e], ['e', c.f]); break;
+      case 'on': case 'mid': at.push(['p', c.p]); break;
+      case 'sym': at.push(['p', c.p], ['p', c.q]); break;
+    }
+    const k = 'k:' + id;
+    for (const [t, rid] of at) {
+      const an = t === 'e' ? entAnchor(rid) : ptAnchor(rid);
+      const p = place(t + rid, an.base, an.step);
+      const box = { x0: p.x - S / 2, y0: p.y - S / 2, x1: p.x + S / 2, y1: p.y + S / 2 };
+      if (box.x1 < 0 || box.x0 > W || box.y1 < 0 || box.y0 > H) continue;
+      const isSel = sel.has(k), isHov = hoverKey === k;
+      ctx.fillStyle = isSel ? '#d9f0ff' : isHov ? '#eaf5ff' : 'rgba(255,255,255,.95)';
+      ctx.strokeStyle = isSel || isHov ? COL.sel : '#a9b3be';
+      ctx.lineWidth = 1;
+      roundRect(box.x0, box.y0, S, S, 3); ctx.fill(); ctx.stroke();
+      ctx.save();
+      ctx.translate(box.x0 + 1.5, box.y0 + 1.5); ctx.scale(12 / 24, 12 / 24);
+      ctx.strokeStyle = isSel || isHov ? '#0070c0' : '#3b4754'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.stroke(glyphPath(c.type === 'on' ? 'on' : c.type));
+      ctx.restore();
+      glyphBoxes.push({ id, ...box });
+    }
+  }
+}
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+function drawSnap() {
+  const sn = snapNow; if (!sn) return;
+  const s = toS(sn);
+  ctx.lineWidth = 1.5; ctx.strokeStyle = COL.snap; ctx.setLineDash([]);
+  if (sn.kind === 'pt') { ctx.strokeRect(s.x - 6, s.y - 6, 12, 12); }
+  else if (sn.kind === 'mid') { ctx.beginPath(); ctx.moveTo(s.x, s.y - 7); ctx.lineTo(s.x + 7, s.y + 5); ctx.lineTo(s.x - 7, s.y + 5); ctx.closePath(); ctx.stroke(); }
+  else if (sn.kind === 'on') { ctx.beginPath(); ctx.moveTo(s.x - 5, s.y - 5); ctx.lineTo(s.x + 5, s.y + 5); ctx.moveTo(s.x + 5, s.y - 5); ctx.lineTo(s.x - 5, s.y + 5); ctx.stroke(); }
+  for (const g of sn.guides || []) {
+    const f = toS(g.from);
+    ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(255,138,0,.8)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(s.x, s.y); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+function strokePreview(sh, color = COL.preview, dash = []) {
+  traceShape(sh); ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
+}
+function dotS(p, color = COL.preview) { const s = toS(p); ctx.fillStyle = '#fff'; ctx.strokeStyle = color; ctx.lineWidth = 1.3; ctx.fillRect(s.x - 2.5, s.y - 2.5, 5, 5); ctx.strokeRect(s.x - 2.5, s.y - 2.5, 5, 5); }
+function inferBadge(p, text) {
+  const s = toS(p);
+  ctx.font = '11px system-ui, sans-serif'; const w = ctx.measureText(text).width + 8;
+  ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.strokeStyle = COL.snap; ctx.lineWidth = 1;
+  roundRect(s.x + 10, s.y - 24, w, 15, 3); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#9a5200'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, s.x + 14, s.y - 16);
+}
+
+// ============================================================
+// 数値入力（ヘッドアップ表示）
+// ============================================================
+const hud = {
+  el: $('#hud'), keys: [], inputs: [],
+  open(defs) {
+    const keys = defs.map((d) => d.k).join();
+    if (this.keys.join() === keys && !this.el.hidden) return;
+    this.el.innerHTML = ''; this.keys = defs.map((d) => d.k); this.inputs = [];
+    for (const d of defs) {
+      const lab = document.createElement('label');
+      lab.innerHTML = `<span>${d.label}</span>`;
+      const inp = document.createElement('input');
+      inp.type = 'text'; inp.inputMode = 'decimal'; inp.autocomplete = 'off'; inp.spellcheck = false;
+      inp.dataset.k = d.k;
+      inp.addEventListener('input', () => {
+        inp.dataset.locked = inp.value.trim() !== '' && isFinite(evalExpr(inp.value)) ? '1' : '';
+        lab.classList.toggle('locked', !!inp.dataset.locked);
+        if (tool && tool.move) tool.move(mouse.sx, mouse.sy);
+      });
+      inp.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Tab') {
+          ev.preventDefault();
+          const i = this.inputs.indexOf(inp);
+          const nx = this.inputs[(i + (ev.shiftKey ? -1 : 1) + this.inputs.length) % this.inputs.length];
+          nx.focus(); nx.select();
+        } else if (ev.key === 'Enter') {
+          ev.preventDefault(); inp.blur();
+          if (tool && tool.enter) tool.enter();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault(); ev.stopPropagation();
+          this.unlock(); inp.blur();
+          if (tool && tool.move) tool.move(mouse.sx, mouse.sy);
+        }
+        ev.stopPropagation();
+      });
+      inp.addEventListener('focus', () => inp.select());
+      lab.appendChild(inp); this.el.appendChild(lab); this.inputs.push(inp);
+    }
+    this.el.hidden = false;
+  },
+  close() { this.el.hidden = true; this.el.innerHTML = ''; this.keys = []; this.inputs = []; },
+  isOpen() { return !this.el.hidden && this.inputs.length > 0; },
+  set(vals, sp) {
+    for (const inp of this.inputs) {
+      if (inp.dataset.locked || document.activeElement === inp) continue;
+      const v = vals[inp.dataset.k]; inp.value = v === undefined ? '' : fmtNum(v, 2);
+    }
+    if (sp) {
+      const x = Math.min(sp.x + 18, W - this.el.offsetWidth - 6), y = Math.min(sp.y + 18, H - this.el.offsetHeight - 6);
+      this.el.style.transform = `translate(${Math.max(4, x)}px, ${Math.max(4, y)}px)`;
+    }
+  },
+  get(k) {
+    const inp = this.inputs.find((i) => i.dataset.k === k);
+    if (!inp || !inp.dataset.locked) return null;
+    const v = evalExpr(inp.value); return isFinite(v) ? v : null;
+  },
+  unlock() { for (const inp of this.inputs) { inp.dataset.locked = ''; inp.parentElement.classList.remove('locked'); } },
+  focused() { return this.inputs.includes(document.activeElement); },
+  typeStart(ch) {
+    const inp = this.inputs.find((i) => !i.dataset.locked) || this.inputs[0];
+    if (!inp) return;
+    inp.focus(); inp.value = ch;
+    inp.dispatchEvent(new Event('input'));
+    const n = inp.value.length; inp.setSelectionRange(n, n);
+  },
+};
+
+// 寸法値の編集ボックス
+function editDim(cid) {
+  const c = doc.cons[cid]; if (!c) return;
+  const old = $('#dim-edit'); if (old) old.remove();
+  const s = toS(dimGeom(c, px(1)).text);
+  const inp = document.createElement('input');
+  inp.id = 'dim-edit'; inp.type = 'text'; inp.inputMode = 'decimal'; inp.value = fmtNum(c.v, 4);
+  inp.style.left = (s.x - 45) + 'px'; inp.style.top = (s.y - 13) + 'px';
+  stage.appendChild(inp);
+  let done = false;
+  // クリック直後はキャンバスにフォーカスが戻るので少し待ってから
+  setTimeout(() => { inp.focus(); inp.select(); inp.addEventListener('blur', close); }, 0);
+  const close = () => { if (!done) { done = true; inp.remove(); cv.focus(); } };
+  inp.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key === 'Enter') {
+      const v = evalExpr(inp.value);
+      if (!isFinite(v) || v <= 0 || (c.type === 'ang' && v >= 180)) { toast('正しい値を入力してください'); return; }
+      close(); setDimValue(cid, v);
+    } else if (ev.key === 'Escape') close();
+  });
+}
+function setDimValue(cid, v) {
+  if (commit(() => { doc.cons[cid].v = v; }, { quiet: true })) return true;
+  // 一気に変えると解けないことがあるので少しずつ変える
+  return commit(() => {
+    const c = doc.cons[cid]; const v0 = c.v;
+    for (let i = 1; i <= 12; i++) { c.v = v0 + (v - v0) * i / 12; if (!solveDoc()) return false; }
+  }, { msg: 'この値では形を作れません' });
+}
+
+// ============================================================
+// ツール
+// ============================================================
+const TOOLS = {};
+
+function setTool(name, arg) {
+  if (tool && tool.stop) tool.stop();
+  hud.close(); snapNow = null; hoverKey = null;
+  tool = TOOLS[name](arg);
+  tool.name = name; tool.arg = arg;
+  if (tool.start) tool.start();
+  setHint(tool.hint);
+  updateRibbon();
+  if (mouse.inside && tool.move) tool.move(mouse.sx, mouse.sy);
+  redraw();
+}
+
+// ---------- 選択 ----------
+TOOLS.select = () => {
+  let st = null;
+  const T = {
+    hint: 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法をダブルクリックで値を変更',
+    down(ev, sx, sy) {
+      if (ev.button !== 0) return;
+      const k = pick(sx, sy);
+      const add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
+      if (k) {
+        if (add) { if (sel.has(k)) sel.delete(k); else sel.add(k); }
+        else if (!sel.has(k)) { sel.clear(); sel.add(k); }
+        st = { mode: 'press', k, sx, sy, w: toW(sx, sy), add };
+      } else {
+        if (!add) sel.clear();
+        st = { mode: 'box', sx, sy, ex: sx, ey: sy };
+      }
+      redraw();
+    },
+    move(sx, sy) {
+      if (!st) { hoverKey = pick(sx, sy); redraw(); return; }
+      if (st.mode === 'press' && Math.hypot(sx - st.sx, sy - st.sy) > 4) beginDrag(st);
+      if (st.mode === 'drag') dragTo(st, sx, sy);
+      if (st.mode === 'box') { st.ex = sx; st.ey = sy; }
+      redraw();
+    },
+    up() {
+      if (st && st.mode === 'drag') endDrag(st);
+      else if (st && st.mode === 'box') boxSelect(st);
+      st = null; redraw();
+    },
+    dbl(sx, sy) {
+      const k = pick(sx, sy);
+      if (!k) return;
+      const [t, id] = splitKey(k);
+      if (t === 'k' && isDim(doc.cons[id])) editDim(id);
+      else if (t === 'e') { for (const e of connectedEnts(id)) sel.add('e:' + e); redraw(); }
+    },
+    reset() { st = null; },
+    draw() {
+      if (!st || st.mode !== 'box') return;
+      const x0 = Math.min(st.sx, st.ex), y0 = Math.min(st.sy, st.ey);
+      const w = Math.abs(st.ex - st.sx), h = Math.abs(st.ey - st.sy);
+      const crossing = st.ex < st.sx;
+      ctx.fillStyle = crossing ? 'rgba(69,173,101,.08)' : 'rgba(29,106,214,.08)';
+      ctx.strokeStyle = crossing ? '#45ad65' : '#1d6ad6'; ctx.lineWidth = 1;
+      ctx.setLineDash(crossing ? [5, 3] : []);
+      ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0 + 0.5, y0 + 0.5, w, h); ctx.setLineDash([]);
+    },
+  };
+  return T;
+};
+
+function connectedEnts(eid) {
+  const out = new Set([eid]); const queue = [eid];
+  const byPt = new Map();
+  for (const id in doc.ents) {
+    const e = doc.ents[id]; if (e.type === 'circle') continue;
+    for (const p of [e.a, e.b]) { if (!byPt.has(p)) byPt.set(p, []); byPt.get(p).push(id); }
+  }
+  while (queue.length) {
+    const e = ENT(queue.pop()); if (e.type === 'circle') continue;
+    for (const p of [e.a, e.b]) for (const n of byPt.get(p) || []) if (!out.has(n)) { out.add(n); queue.push(n); }
+  }
+  return out;
+}
+
+function savePositions() {
+  const p = {}, r = {};
+  for (const id in doc.pts) p[id] = [doc.pts[id].x, doc.pts[id].y];
+  for (const id in doc.ents) if (doc.ents[id].type === 'circle') r[id] = doc.ents[id].r;
+  return { p, r };
+}
+function restorePositions(s) {
+  for (const id in s.p) if (doc.pts[id]) { doc.pts[id].x = s.p[id][0]; doc.pts[id].y = s.p[id][1]; }
+  for (const id in s.r) if (doc.ents[id]) doc.ents[id].r = s.r[id];
+}
+function beginDrag(st) {
+  const [t, id] = splitKey(st.k);
+  st.mode = 'drag'; st.before = snapshot(); st.lock = new Set(); st.base = {};
+  if (t === 'k') {
+    if (isDim(doc.cons[id])) { st.kind = 'dim'; st.cid = id; } else st.mode = 'none';
+    return;
+  }
+  if (t === 'e' && ENT(id).type === 'circle' && !(sel.size > 1 && sel.has(st.k))) {
+    st.kind = 'radius'; st.eid = id; st.lock.add(id + '.r'); return;
+  }
+  const keys = sel.has(st.k) && sel.size > 1 ? [...sel] : [st.k];
+  const pts = new Set();
+  for (const k of keys) {
+    const [kt, kid] = splitKey(k);
+    if (kt === 'p') pts.add(kid);
+    else if (kt === 'e' && doc.ents[kid]) entPts(doc.ents[kid]).forEach((p) => pts.add(p));
+  }
+  for (const p of [...pts]) if (doc.pts[p].fixed) pts.delete(p);
+  if (!pts.size) { st.mode = 'none'; toast('固定されているため動かせません'); return; }
+  st.kind = 'move';
+  for (const p of pts) { st.base[p] = { x: PT(p).x, y: PT(p).y }; st.lock.add(p); }
+}
+function dragTo(st, sx, sy) {
+  const w = toW(sx, sy);
+  if (st.kind === 'dim') { setDimLabel(doc.cons[st.cid], w); return; }
+  const prev = savePositions();
+  if (st.kind === 'radius') {
+    ENT(st.eid).r = Math.max(G.dist(w, PT(ENT(st.eid).c)), px(2));
+  } else {
+    const dx = w.x - st.w.x, dy = w.y - st.w.y;
+    for (const p in st.base) { PT(p).x = st.base[p].x + dx; PT(p).y = st.base[p].y + dy; }
+  }
+  if (solveDoc({ lock: st.lock, maxIt: 25 })) return;
+  // 動かせない方向がある → 目標位置から一番近い形へ
+  if (solveDoc({ maxIt: 40 })) return;
+  restorePositions(prev);
+}
+function endDrag(st) {
+  if (st.kind !== 'dim') { solveDoc(); reanalyze(); }
+  pushUndo(st.before);
+}
+function boxSelect(st) {
+  if (Math.abs(st.ex - st.sx) < 3 && Math.abs(st.ey - st.sy) < 3) return;
+  const crossing = st.ex < st.sx;
+  const a = toW(Math.min(st.sx, st.ex), Math.max(st.sy, st.ey)), b = toW(Math.max(st.sx, st.ex), Math.min(st.sy, st.ey));
+  const r = { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+  const inside = (p) => p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1;
+  for (const id in doc.ents) {
+    const e = doc.ents[id];
+    const sm = entSamples(e, 48);
+    let hit;
+    if (crossing) { hit = false; for (let i = 0; i + 1 < sm.length && !hit; i++) hit = G.segRect(sm[i], sm[i + 1], r); }
+    else hit = sm.every(inside);
+    if (hit) sel.add('e:' + id);
+  }
+  for (const id in doc.pts) if (doc.pts[id].user && inside(doc.pts[id])) sel.add('p:' + id);
+  const sr = { x0: Math.min(st.sx, st.ex), x1: Math.max(st.sx, st.ex), y0: Math.min(st.sy, st.ey), y1: Math.max(st.sy, st.ey) };
+  for (const bx of dimBoxes) {
+    const ok = crossing ? !(bx.x1 < sr.x0 || bx.x0 > sr.x1 || bx.y1 < sr.y0 || bx.y0 > sr.y1) : (bx.x0 >= sr.x0 && bx.x1 <= sr.x1 && bx.y0 >= sr.y0 && bx.y1 <= sr.y1);
+    if (ok) sel.add('k:' + bx.id);
+  }
+}
+
+// ---------- 線分（連続線・接線円弧） ----------
+TOOLS.line = () => {
+  let chain = null;   // { startSnap, cur, first, prev }
+  let pv = null;      // { A, B, sn, infer }
+  let arc = null;     // 接線円弧 { sx, sy, active, pv }
+  const exclude = () => new Set(chain && chain.cur ? [chain.cur] : []);
+  const T = {
+    hint: 'クリックで始点 → クリックで連続線。数字キーで長さ入力（Tabで角度）。終点からドラッグで接線円弧。Esc／右クリックで終了',
+    reset() { chain = null; pv = null; arc = null; hud.close(); },
+    curPos() { return chain.cur ? PT(chain.cur) : chain.startSnap; },
+    down(ev, sx, sy) {
+      if (ev.button === 2) { T.reset(); redraw(); return; }
+      if (ev.button !== 0) return;
+      if (!chain) {
+        chain = { startSnap: snapPoint(sx, sy), cur: null, first: null, prev: null };
+        hud.open([{ k: 'len', label: '長さ' }, { k: 'ang', label: '角度' }]);
+        T.move(sx, sy); return;
+      }
+      if (chain.cur && chain.prev) {
+        const s = toS(PT(chain.cur));
+        if (Math.hypot(s.x - sx, s.y - sy) < 9) { arc = { sx, sy, active: false, pv: null }; return; }
+      }
+      T.place();
+    },
+    move(sx, sy) {
+      if (arc) {
+        if (!arc.active && Math.hypot(sx - arc.sx, sy - arc.sy) > 5) arc.active = true;
+        if (arc.active) { T.arcPreview(sx, sy); redraw(); return; }
+      }
+      if (!chain) { snapNow = snapPoint(sx, sy); redraw(); return; }
+      const A = T.curPos();
+      let sn = snapPoint(sx, sy, { exclude: exclude(), extraPts: chain.cur ? [] : [A] });
+      let B = { x: sn.x, y: sn.y }, infer = null;
+      const L = hud.get('len'), ANG = hud.get('ang');
+      if (ANG !== null) {
+        const dir = G.polar(1, ANG * Math.PI / 180);
+        const len = L !== null ? L : G.dot(G.sub(B, A), dir);
+        B = G.add(A, G.mul(dir, len));
+        sn = { kind: 'none', x: B.x, y: B.y, guides: [] };
+        const a = G.wrap2pi(ANG * Math.PI / 180);
+        if (Math.abs(Math.sin(a)) < 1e-9) infer = 'hor'; else if (Math.abs(Math.cos(a)) < 1e-9) infer = 'ver';
+      } else {
+        if (L !== null && sn.kind !== 'none') sn = { kind: 'none', x: B.x, y: B.y, guides: [] };
+        if (settings.infer && sn.kind !== 'pt' && sn.kind !== 'on' && sn.kind !== 'mid') {
+          const d = G.sub(B, A); const sdx = Math.abs(d.x) * view.s, sdy = Math.abs(d.y) * view.s;
+          if (sdy < 7 && sdx > 12) { B.y = A.y; infer = 'hor'; sn.guides = sn.guides.filter((g) => g.axis !== 'y'); }
+          else if (sdx < 7 && sdy > 12) { B.x = A.x; infer = 'ver'; sn.guides = sn.guides.filter((g) => g.axis !== 'x'); }
+          else if (chain.prev && ENT(chain.prev).type === 'line') {
+            const pd = outTangent(chain.prev, chain.cur);
+            const nd = G.norm(d); const pp = G.perp(pd);
+            if (Math.abs(G.dot(nd, pd)) < Math.sin(2 * Math.PI / 180) && G.len(d) * view.s > 12) {
+              B = G.add(A, G.mul(pp, G.dot(d, pp))); infer = 'perp'; sn.guides = [];
+            }
+          }
+        }
+        if (L !== null) { B = G.add(A, G.mul(G.norm(G.sub(B, A)), L)); sn.guides = []; }
+        sn.x = B.x; sn.y = B.y;
+      }
+      pv = { A, B, sn, infer };
+      snapNow = sn;
+      hud.set({ len: G.dist(A, B), ang: G.ang(G.sub(B, A)) * 180 / Math.PI }, toS(B));
+      redraw();
+    },
+    up(ev, sx, sy) {
+      if (!arc) return;
+      const a = arc; arc = null;
+      if (a.active && a.pv) T.placeArc(a.pv);
+      T.move(sx, sy);
+    },
+    place() {
+      if (!pv) return;
+      const { sn, B, infer } = pv;
+      if (sn.kind === 'pt' && sn.pid === chain.cur) return;
+      if (G.dist(pv.A, B) * view.s < 2 && sn.kind !== 'pt') return;
+      const L = hud.get('len');
+      let res = null;
+      const ok = commit(() => {
+        const autos = [];
+        const a = chain.cur || ptFromSnap(chain.startSnap, autos);
+        const b = ptFromSnap(sn, autos, B.x, B.y);
+        if (a === b) return false;
+        const l = addLine(a, b, settings.construction);
+        if (infer === 'hor' || infer === 'ver') autos.push({ type: infer, e: l });
+        if (infer === 'perp') autos.push({ type: 'perp', e: chain.prev, f: l });
+        for (const o of autos) addAutoCon(o);
+        if (L !== null) addCon({ type: 'dist', p: a, q: b, v: L, pos: { t: 0, h: px(22) } });
+        res = { a, b, l };
+      }, { check: L !== null });
+      if (!ok || !res) return;
+      if (!chain.first) chain.first = res.a;
+      hud.unlock();
+      if (res.b === chain.first) { T.reset(); snapNow = null; }
+      else { chain.cur = res.b; chain.prev = res.l; }
+      T.move(mouse.sx, mouse.sy);
+    },
+    arcPreview(sx, sy) {
+      const S = PT(chain.cur); const t = outTangent(chain.prev, chain.cur);
+      const sn = snapPoint(sx, sy, { exclude: exclude() });
+      const E = { x: sn.x, y: sn.y }; const n = G.perp(t);
+      const den = G.dot(n, G.sub(S, E));
+      snapNow = sn;
+      if (Math.abs(den) * view.s < 0.5) { arc.pv = null; return; }
+      const s = -G.dot(G.sub(S, E), G.sub(S, E)) / (2 * den);
+      const C = G.add(S, G.mul(n, s));
+      arc.pv = { S, E, C, r: Math.abs(s), ccw: s > 0, sn };
+    },
+    placeArc(a) {
+      let res = null;
+      commit(() => {
+        const autos = [];
+        const e = ptFromSnap(a.sn, autos);
+        if (e === chain.cur) return false;
+        const c = addPt(a.C.x, a.C.y);
+        const id = a.ccw ? addArc(c, chain.cur, e, settings.construction) : addArc(c, e, chain.cur, settings.construction);
+        addAutoCon(makeTan(chain.prev, id));
+        for (const o of autos) addAutoCon(o);
+        res = { e, id };
+      });
+      if (!res) return;
+      if (res.e === chain.first) T.reset(); else { chain.cur = res.e; chain.prev = res.id; }
+    },
+    enter() { if (chain && pv) T.place(); },
+    esc() { if (chain) { T.reset(); redraw(); return true; } return false; },
+    dbl() { T.reset(); redraw(); },
+    draw() {
+      if (arc && arc.active && arc.pv) {
+        const p = arc.pv;
+        const a0 = G.ang(G.sub(p.ccw ? p.S : p.E, p.C)), a1 = G.ang(G.sub(p.ccw ? p.E : p.S, p.C));
+        strokePreview({ type: 'arc', c: p.C, r: p.r, a0, a1 }); dotS(p.E);
+        return;
+      }
+      if (!chain || !pv) return;
+      strokePreview({ type: 'line', a: pv.A, b: pv.B }, settings.construction ? COL.cons : COL.preview, settings.construction ? [6, 4] : []);
+      dotS(pv.A); dotS(pv.B);
+      if (pv.infer) inferBadge(pv.B, { hor: '水平', ver: '垂直', perp: '直交' }[pv.infer]);
+    },
+  };
+  return T;
+};
+
+// ---------- 長方形 ----------
+TOOLS.rect = (center) => {
+  let p0 = null, pv = null;
+  const T = {
+    hint: center ? '中心をクリック → 角をクリック（数字キーで幅・高さ入力）' : '1つ目の角をクリック → 対角をクリック（数字キーで幅・高さ入力）',
+    reset() { p0 = null; pv = null; hud.close(); },
+    down(ev, sx, sy) {
+      if (ev.button === 2) { T.reset(); redraw(); return; }
+      if (ev.button !== 0) return;
+      if (!p0) { p0 = snapPoint(sx, sy); hud.open([{ k: 'w', label: '幅' }, { k: 'h', label: '高さ' }]); T.move(sx, sy); return; }
+      T.place();
+    },
+    move(sx, sy) {
+      if (!p0) { snapNow = snapPoint(sx, sy); redraw(); return; }
+      let sn = snapPoint(sx, sy, { extraPts: [p0] });
+      const Wv = hud.get('w'), Hv = hud.get('h');
+      let dx = sn.x - p0.x, dy = sn.y - p0.y;
+      const k = center ? 2 : 1;
+      if (Wv !== null) dx = (dx < 0 ? -1 : 1) * Wv / k;
+      if (Hv !== null) dy = (dy < 0 ? -1 : 1) * Hv / k;
+      if (Wv !== null || Hv !== null) sn = { kind: 'none', x: p0.x + dx, y: p0.y + dy, guides: [] };
+      pv = { dx, dy, sn };
+      snapNow = sn;
+      hud.set({ w: Math.abs(dx) * k, h: Math.abs(dy) * k }, toS({ x: p0.x + dx, y: p0.y + dy }));
+      redraw();
+    },
+    corners() {
+      const { dx, dy } = pv;
+      if (center) return [{ x: p0.x - dx, y: p0.y - dy }, { x: p0.x + dx, y: p0.y - dy }, { x: p0.x + dx, y: p0.y + dy }, { x: p0.x - dx, y: p0.y + dy }];
+      return [{ x: p0.x, y: p0.y }, { x: p0.x + dx, y: p0.y }, { x: p0.x + dx, y: p0.y + dy }, { x: p0.x, y: p0.y + dy }];
+    },
+    place() {
+      if (!pv || Math.abs(pv.dx) * view.s < 2 || Math.abs(pv.dy) * view.s < 2) return;
+      const Wv = hud.get('w'), Hv = hud.get('h');
+      const cs = T.corners(), sn = pv.sn, dx = pv.dx, dy = pv.dy;
+      const ok = commit(() => {
+        const autos = [];
+        let ids;
+        if (center) {
+          ids = cs.map((p, i) => (i === 2 ? ptFromSnap(sn, autos, p.x, p.y) : addPt(p.x, p.y)));
+          const cp = ptFromSnap(p0, autos);
+          if (cp !== 'O') PT(cp).user = true;
+          const diag = addLine(ids[0], ids[2], true);
+          autos.push({ type: 'mid', p: cp, e: diag });
+        } else {
+          ids = [ptFromSnap(p0, autos), addPt(cs[1].x, cs[1].y), ptFromSnap(sn, autos, cs[2].x, cs[2].y), addPt(cs[3].x, cs[3].y)];
+        }
+        const ls = [0, 1, 2, 3].map((i) => addLine(ids[i], ids[(i + 1) % 4], settings.construction));
+        for (const o of autos) addAutoCon(o);
+        addAutoCon({ type: 'hor', e: ls[0] }); addAutoCon({ type: 'ver', e: ls[1] });
+        addAutoCon({ type: 'hor', e: ls[2] }); addAutoCon({ type: 'ver', e: ls[3] });
+        const h = -Math.sign(dx || 1) * Math.sign(dy || 1) * px(22);
+        if (Wv !== null) addCon({ type: 'dist', p: ids[0], q: ids[1], v: Wv, pos: { t: 0, h } });
+        if (Hv !== null) addCon({ type: 'dist', p: ids[1], q: ids[2], v: Hv, pos: { t: 0, h } });
+      }, { check: Wv !== null || Hv !== null });
+      if (ok) { T.reset(); snapNow = null; }
+    },
+    enter() { if (p0 && pv) T.place(); },
+    esc() { if (p0) { T.reset(); redraw(); return true; } return false; },
+    draw() {
+      if (!p0 || !pv) return;
+      const cs = T.corners();
+      for (let i = 0; i < 4; i++) strokePreview({ type: 'line', a: cs[i], b: cs[(i + 1) % 4] });
+      if (center) { strokePreview({ type: 'line', a: cs[0], b: cs[2] }, COL.cons, [6, 4]); dotS(p0); }
+      cs.forEach((p) => dotS(p));
+    },
+  };
+  return T;
+};
+
+// ---------- 円（中心と直径） ----------
+TOOLS.circle = () => {
+  let c0 = null, pv = null;
+  const T = {
+    hint: '中心をクリック → 円周上をクリック（数字キーで直径入力）',
+    reset() { c0 = null; pv = null; hud.close(); },
+    down(ev, sx, sy) {
+      if (ev.button === 2) { T.reset(); redraw(); return; }
+      if (ev.button !== 0) return;
+      if (!c0) { c0 = snapPoint(sx, sy); hud.open([{ k: 'd', label: '直径' }]); T.move(sx, sy); return; }
+      T.place();
+    },
+    move(sx, sy) {
+      if (!c0) { snapNow = snapPoint(sx, sy); redraw(); return; }
+      const D = hud.get('d');
+      const sn = snapPoint(sx, sy, { exclude: new Set(c0.kind === 'pt' ? [c0.pid] : []) });
+      let r = G.dist(c0, sn);
+      if (D !== null) r = D / 2;
+      pv = { r, sn: D !== null ? null : sn };
+      snapNow = D !== null ? null : sn;
+      hud.set({ d: r * 2 }, toS({ x: c0.x + r * Math.SQRT1_2, y: c0.y - r * Math.SQRT1_2 }));
+      redraw();
+    },
+    place() {
+      if (!pv || pv.r * view.s < 2) return;
+      const D = hud.get('d'); const r = pv.r, sn = pv.sn;
+      const ok = commit(() => {
+        const autos = [];
+        const c = ptFromSnap(c0, autos);
+        const id = addCircle(c, r, settings.construction);
+        if (sn && sn.kind === 'pt') autos.push({ type: 'on', p: sn.pid, e: id });
+        for (const o of autos) addAutoCon(o);
+        if (D !== null) addCon({ type: 'dia', e: id, v: D, pos: { t: r * 0.8 + px(20), h: r * 0.8 + px(20) } });
+      }, { check: D !== null });
+      if (ok) { T.reset(); snapNow = null; }
+    },
+    enter() { if (c0 && pv) T.place(); },
+    esc() { if (c0) { T.reset(); redraw(); return true; } return false; },
+    draw() {
+      if (!c0 || !pv) return;
+      strokePreview({ type: 'circle', c: c0, r: pv.r }); dotS(c0);
+    },
+  };
+  return T;
+};
+
+// ---------- 3点円弧 ----------
+TOOLS.arc = () => {
+  let s1 = null, s2 = null, pv = null;
+  const T = {
+    hint: '始点をクリック → 終点をクリック → 通過点（ふくらみ）をクリック',
+    reset() { s1 = s2 = pv = null; },
+    down(ev, sx, sy) {
+      if (ev.button === 2) { T.reset(); redraw(); return; }
+      if (ev.button !== 0) return;
+      const sn = snapPoint(sx, sy);
+      if (!s1) { s1 = sn; return; }
+      if (!s2) { if (G.dist(s1, sn) * view.s > 3) s2 = sn; return; }
+      if (pv) T.place();
+    },
+    move(sx, sy) {
+      const sn = snapPoint(sx, sy); snapNow = sn;
+      pv = null;
+      if (s1 && s2) {
+        const ci = G.circle3(s1, s2, sn);
+        if (ci) {
+          const a1 = G.ang(G.sub(s1, ci.c)), a2 = G.ang(G.sub(s2, ci.c)), am = G.ang(G.sub(sn, ci.c));
+          const ccw = G.angIn(am, a1, a2);
+          pv = { c: ci.c, r: ci.r, ccw, a0: ccw ? a1 : a2, a1: ccw ? a2 : a1 };
+        }
+      }
+      redraw();
+    },
+    place() {
+      const p = pv;
+      const ok = commit(() => {
+        const autos = [];
+        const a = ptFromSnap(s1, autos), b = ptFromSnap(s2, autos);
+        if (a === b) return false;
+        const c = addPt(p.c.x, p.c.y);
+        if (p.ccw) addArc(c, a, b, settings.construction); else addArc(c, b, a, settings.construction);
+        for (const o of autos) addAutoCon(o);
+      });
+      if (ok) { T.reset(); snapNow = null; }
+    },
+    esc() { if (s1) { T.reset(); redraw(); return true; } return false; },
+    draw() {
+      if (s1) dotS(s1);
+      if (s1 && !s2 && snapNow) strokePreview({ type: 'line', a: s1, b: snapNow }, '#9fb6d6', [4, 4]);
+      if (s2) dotS(s2);
+      if (pv) strokePreview({ type: 'arc', c: pv.c, r: pv.r, a0: pv.a0, a1: pv.a1 });
+    },
+  };
+  return T;
+};
+
+// ---------- 点 ----------
+TOOLS.point = () => ({
+  hint: 'クリックで点を配置（線上・中点にも置けます）',
+  down(ev, sx, sy) {
+    if (ev.button !== 0) return;
+    const sn = snapPoint(sx, sy);
+    commit(() => {
+      if (sn.kind === 'pt') { doc.pts[sn.pid].user = sn.pid !== 'O'; return; }
+      const autos = [];
+      const id = addPt(sn.x, sn.y, { user: true });
+      if (sn.kind === 'mid') autos.push({ type: 'mid', p: id, e: sn.eid });
+      if (sn.kind === 'on') autos.push({ type: 'on', p: id, e: sn.eid });
+      for (const o of autos) addAutoCon(o);
+    });
+  },
+  move(sx, sy) { snapNow = snapPoint(sx, sy); redraw(); },
+});
+
+// ---------- スケッチ寸法 ----------
+TOOLS.dim = () => {
+  let picks = [];   // { k, w }
+  let temp = null;
+  const T = {
+    hint: '寸法を付ける線・円・点をクリック（2点、点と線、2本の線でも可）→ 配置位置をクリック → 値を入力して Enter',
+    reset() { picks = []; temp = null; sel.clear(); },
+    down(ev, sx, sy) {
+      if (ev.button === 2) { T.reset(); redraw(); return; }
+      if (ev.button !== 0) return;
+      const k = pick(sx, sy, { glyphs: false, dims: false });
+      const w = toW(sx, sy);
+      if (temp) {
+        if (k && T.canExtend(k)) { picks.push({ k, w }); sel.add(k); T.build(w); redraw(); return; }
+        T.create(); return;
+      }
+      if (!k) return;
+      picks.push({ k, w }); sel.add(k);
+      T.build(w); redraw();
+    },
+    canExtend(k) {
+      if (picks.length !== 1) return false;
+      const [t0, id0] = splitKey(picks[0].k), [t, id] = splitKey(k);
+      if (t0 !== 'e' || ENT(id0).type !== 'line') return false;
+      if (t === 'e') return id !== id0 && ENT(id).type === 'line';
+      if (t === 'p') { const e = ENT(id0); return id !== e.a && id !== e.b; }
+      return false;
+    },
+    build(w) {
+      temp = null;
+      const ks = picks.map((p) => splitKey(p.k));
+      const types = ks.map(([t, id]) => (t === 'p' ? 'p' : ENT(id).type));
+      const twoPt = (p, q) => {
+        const P = PT(p), Q = PT(q);
+        const inX = w.x > Math.min(P.x, Q.x) && w.x < Math.max(P.x, Q.x);
+        const inY = w.y > Math.min(P.y, Q.y) && w.y < Math.max(P.y, Q.y);
+        const type = inX && !inY ? 'hdist' : inY && !inX ? 'vdist' : 'dist';
+        return { type, p, q };
+      };
+      if (ks.length === 1) {
+        const [t, id] = ks[0];
+        if (t === 'p') return;
+        const e = ENT(id);
+        if (e.type === 'line') temp = twoPt(e.a, e.b);
+        else temp = { type: e.type === 'circle' ? 'dia' : 'rad', e: id };
+      } else if (ks.length === 2) {
+        const [[t1, i1], [t2, i2]] = ks;
+        if (t1 === 'p' && t2 === 'p') temp = twoPt(i1, i2);
+        else if (t1 === 'p' && types[1] === 'line') temp = { type: 'pldist', p: i1, e: i2 };
+        else if (types[0] === 'line' && t2 === 'p') temp = { type: 'pldist', p: i2, e: i1 };
+        else if (types[0] === 'line' && types[1] === 'line') {
+          const e = ENT(i1), f = ENT(i2);
+          const d1 = G.norm(G.sub(PT(e.b), PT(e.a))), d2 = G.norm(G.sub(PT(f.b), PT(f.a)));
+          if (Math.abs(G.cross(d1, d2)) < 1e-6) temp = { type: 'pldist', p: f.a, e: i1 };
+          else {
+            const V = G.llInter(PT(e.a), PT(e.b), PT(f.a), PT(f.b));
+            temp = { type: 'ang', e: i1, f: i2, f1: G.dot(d1, G.sub(w, V)) < 0 ? -1 : 1, f2: G.dot(d2, G.sub(w, V)) < 0 ? -1 : 1 };
+          }
+        } else { T.reset(); toast('この組み合わせには寸法を付けられません'); return; }
+      } else { T.reset(); return; }
+      measureDim(temp);
+      setDimLabel(temp, w);
+    },
+    move(sx, sy) {
+      const w = toW(sx, sy);
+      if (temp) { T.build(w); }
+      else hoverKey = pick(sx, sy, { glyphs: false, dims: false });
+      redraw();
+    },
+    create() {
+      const c = temp; temp = null;
+      let id = null;
+      const ok = commit(() => { id = addCon(c); }, { check: true });
+      picks = []; sel.clear();
+      if (ok && id) editDim(id);
+      redraw();
+    },
+    esc() { if (picks.length) { T.reset(); redraw(); return true; } return false; },
+    draw() {
+      if (!temp) return;
+      const dg = dimGeom(temp, px(1));
+      if (dg) drawDimGeom(dg, COL.sel, null);
+    },
+  };
+  return T;
+};
+
+// ---------- トリム ----------
+function trimPlan(eid, m) {
+  const e = ENT(eid);
+  const cuts = [];
+  for (const oid in doc.ents) {
+    if (oid === eid) continue;
+    for (const q of entIntersections(e, doc.ents[oid])) cuts.push({ x: q.x, y: q.y, other: oid, t: entParam(e, q) });
+  }
+  const tm = entParam(e, m);
+  if (e.type === 'circle') {
+    const ts = cuts.filter((c, i) => cuts.findIndex((d) => Math.abs(d.t - c.t) < 1e-9) === i);
+    if (ts.length < 2) return { eid, del: true };
+    ts.sort((a, b) => a.t - b.t);
+    let lo = ts.filter((c) => c.t < tm).pop() || ts[ts.length - 1];
+    let hi = ts.find((c) => c.t > tm) || ts[0];
+    return { eid, lo, hi };
+  }
+  const max = e.type === 'line' ? 1 : arcInfo(e).sweep;
+  const eps = e.type === 'line' ? 1e-7 : 1e-7;
+  let lo = null, hi = null;
+  for (const c of cuts) {
+    if (c.t <= eps || c.t >= max - eps) continue;
+    if (c.t < tm && (!lo || c.t > lo.t)) lo = c;
+    if (c.t > tm && (!hi || c.t < hi.t)) hi = c;
+  }
+  if (!lo && !hi) return { eid, del: true };
+  return { eid, lo, hi };
+}
+function trimShape(plan) {
+  // プレビュー用: 消える部分
+  const e = ENT(plan.eid);
+  if (plan.del) return e.type === 'line' ? { type: 'line', a: PT(e.a), b: PT(e.b) } : e.type === 'circle' ? { type: 'circle', c: PT(e.c), r: e.r } : { type: 'arc', ...arcInfo(e) };
+  if (e.type === 'line') return { type: 'line', a: plan.lo || PT(e.a), b: plan.hi || PT(e.b) };
+  const { c, r } = arcInfo(e);
+  const a0 = plan.lo ? G.ang(G.sub(plan.lo, c)) : G.ang(G.sub(PT(e.a), c));
+  const a1 = plan.hi ? G.ang(G.sub(plan.hi, c)) : G.ang(G.sub(PT(e.b), c));
+  return { type: 'arc', c, r, a0, a1 };
+}
+function cutPoint(cut) {
+  for (const id in doc.pts) if (G.dist(doc.pts[id], cut) < 1e-6) return id;
+  const id = addPt(cut.x, cut.y);
+  addCon({ type: 'on', p: id, e: cut.other });
+  return id;
+}
+function applyTrim(plan) {
+  const e = ENT(plan.eid);
+  if (plan.del) { delete doc.ents[plan.eid]; return; }
+  if (e.type === 'circle') {
+    const a = cutPoint(plan.hi), b = cutPoint(plan.lo);
+    e.type = 'arc'; e.a = a; e.b = b; delete e.r;
+    return;
+  }
+  if (!plan.lo) { e.a = cutPoint(plan.hi); return; }
+  if (!plan.hi) { e.b = cutPoint(plan.lo); return; }
+  const oldB = e.b;
+  e.b = cutPoint(plan.lo);
+  const nb = cutPoint(plan.hi);
+  if (e.type === 'line') { const nl = addLine(nb, oldB, e.cons); addCon({ type: 'coll', e: plan.eid, f: nl }); }
+  else { const na = addArc(e.c, nb, oldB, e.cons); addCon({ type: 'equal', e: plan.eid, f: na }); }
+}
+TOOLS.trim = () => {
+  let plan = null;
+  const T = {
+    hint: '消したい部分にマウスを合わせてクリック（交点で区切られた部分が消えます）',
+    move(sx, sy) {
+      const k = pick(sx, sy, { pts: false, glyphs: false, dims: false });
+      plan = k ? trimPlan(k.slice(2), toW(sx, sy)) : null;
+      redraw();
+    },
+    down(ev, sx, sy) {
+      if (ev.button !== 0 || !plan) return;
+      const p = plan; plan = null;
+      commit(() => applyTrim(p));
+      T.move(sx, sy);
+    },
+    reset() { plan = null; },
+    draw() { if (plan) strokePreview(trimShape(plan), COL.trim, [5, 4]); },
+  };
+  return T;
+};
+
+// ---------- オフセット ----------
+function orderChains(eids) {
+  const set = new Set(eids);
+  const chains = [];
+  for (const id of eids) if (ENT(id).type === 'circle') { chains.push({ items: [{ eid: id, rev: false }], closed: true }); set.delete(id); }
+  const byPt = new Map();
+  for (const id of set) { const e = ENT(id); for (const p of [e.a, e.b]) { if (!byPt.has(p)) byPt.set(p, []); byPt.get(p).push(id); } }
+  if ([...byPt.values()].some((l) => l.length > 2)) {
+    for (const id of set) chains.push({ items: [{ eid: id, rev: false }], closed: false });
+    return chains;
+  }
+  const done = new Set();
+  const walk = (startId, startPt) => {
+    const items = []; let id = startId, p = startPt;
+    while (id && !done.has(id)) {
+      done.add(id); const e = ENT(id);
+      const rev = e.a !== p; items.push({ eid: id, rev });
+      p = rev ? e.a : e.b;
+      id = (byPt.get(p) || []).find((n) => !done.has(n));
+    }
+    return { items, end: p };
+  };
+  for (const [p, l] of byPt) if (l.length === 1 && !done.has(l[0])) chains.push({ ...walk(l[0], p), closed: false });
+  for (const id of set) if (!done.has(id)) { const w = walk(id, ENT(id).a); chains.push({ items: w.items, closed: true }); }
+  return chains;
+}
+function offsetSegs(ch, delta) {
+  const segs = [];
+  for (const it of ch.items) {
+    const e = ENT(it.eid);
+    if (e.type === 'line') {
+      let P = PT(e.a), Q = PT(e.b); if (it.rev) [P, Q] = [Q, P];
+      const n = G.perp(G.norm(G.sub(Q, P)));
+      segs.push({ type: 'line', src: e, P: G.add(P, G.mul(n, delta)), Q: G.add(Q, G.mul(n, delta)) });
+    } else if (e.type === 'circle') {
+      const r = e.r - delta; if (r <= 1e-9) return null;
+      segs.push({ type: 'circle', src: e, c: PT(e.c), r });
+    } else {
+      const { c, r: r0 } = arcInfo(e);
+      const r = it.rev ? r0 + delta : r0 - delta; if (r <= 1e-9) return null;
+      let P = PT(e.a), Q = PT(e.b); if (it.rev) [P, Q] = [Q, P];
+      segs.push({ type: 'arc', src: e, c, r, rev: it.rev, P: G.add(c, G.mul(G.norm(G.sub(P, c)), r)), Q: G.add(c, G.mul(G.norm(G.sub(Q, c)), r)) });
+    }
+  }
+  const join = (s1, s2) => {
+    const q1 = s1.Q, q2 = s2.P;
+    if (G.dist(q1, q2) < 1e-9) return q1;
+    let cands = [];
+    if (s1.type === 'line' && s2.type === 'line') { const x = G.llInter(s1.P, s1.Q, s2.P, s2.Q); if (x) cands = [x]; }
+    else if (s1.type === 'line') cands = G.lcInter(s1.P, s1.Q, s2.c, s2.r);
+    else if (s2.type === 'line') cands = G.lcInter(s2.P, s2.Q, s1.c, s1.r);
+    else cands = G.ccInter(s1.c, s1.r, s2.c, s2.r);
+    const m = G.mid(q1, q2);
+    if (!cands.length) return m;
+    cands.sort((a, b) => G.dist(a, m) - G.dist(b, m));
+    return { x: cands[0].x, y: cands[0].y };
+  };
+  const n = segs.length;
+  if (segs[0].type !== 'circle') {
+    for (let i = 0; i + 1 < n; i++) { const j = join(segs[i], segs[i + 1]); segs[i].Q = j; segs[i + 1].P = j; }
+    if (ch.closed && n > 1) { const j = join(segs[n - 1], segs[0]); segs[n - 1].Q = j; segs[0].P = j; }
+  }
+  return segs;
+}
+function segShape(s) {
+  if (s.type === 'line') return { type: 'line', a: s.P, b: s.Q };
+  if (s.type === 'circle') return { type: 'circle', c: s.c, r: s.r };
+  const [A, B] = s.rev ? [s.Q, s.P] : [s.P, s.Q];
+  return { type: 'arc', c: s.c, r: s.r, a0: G.ang(G.sub(A, s.c)), a1: G.ang(G.sub(B, s.c)) };
+}
+TOOLS.offset = () => {
+  let chains = null, pv = null;
+  const T = {
+    hint: 'オフセットする線をクリック（つながった線はまとめて）→ マウスで方向、数字キーで距離 → クリック／Enter',
+    start() {
+      const ents = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
+      if (ents.length) { chains = orderChains(ents); hud.open([{ k: 'd', label: '距離' }]); }
+    },
+    reset() { chains = null; pv = null; hud.close(); },
+    down(ev, sx, sy) {
+      if (ev.button === 2) { T.reset(); redraw(); return; }
+      if (ev.button !== 0) return;
+      if (!chains) {
+        const k = pick(sx, sy, { pts: false, glyphs: false, dims: false });
+        if (!k) return;
+        const id = k.slice(2);
+        chains = orderChains([...connectedEnts(id)]);
+        for (const c of chains) for (const it of c.items) sel.add('e:' + it.eid);
+        hud.open([{ k: 'd', label: '距離' }]);
+        T.move(sx, sy); return;
+      }
+      T.place();
+    },
+    move(sx, sy) {
+      if (!chains) { hoverKey = pick(sx, sy, { pts: false, glyphs: false, dims: false }); redraw(); return; }
+      const m = toW(sx, sy);
+      let best = null;
+      for (const ch of chains) for (const it of ch.items) {
+        const e = ENT(it.eid); const n = nearestOnEnt(e, m);
+        if (!best || n.d < best.d) best = { d: n.d, e, it };
+      }
+      if (!best) return;
+      let side;
+      const { e, it } = best;
+      if (e.type === 'line') { let P = PT(e.a), Q = PT(e.b); if (it.rev) [P, Q] = [Q, P]; side = G.cross(G.sub(Q, P), G.sub(m, P)) >= 0 ? 1 : -1; }
+      else { const inside = G.dist(m, PT(e.c)) < radius(e); side = (inside ? 1 : -1) * (it.rev ? -1 : 1); }
+      const D = hud.get('d');
+      const dist = D !== null ? D : best.d;
+      pv = { segsList: chains.map((ch) => offsetSegs(ch, side * dist)), dist, side };
+      hud.set({ d: dist }, { x: sx, y: sy });
+      redraw();
+    },
+    place() {
+      if (!pv || pv.segsList.some((s) => !s) || pv.dist * view.s < 0.5) return;
+      const list = pv.segsList;
+      const ok = commit(() => {
+        const made = [];
+        list.forEach((segs, ci) => {
+          const ch = chains[ci];
+          if (segs[0].type === 'circle') { const s = segs[0]; made.push(addCircle(s.src.c, s.r, s.src.cons)); return; }
+          const ids = [addPt(segs[0].P.x, segs[0].P.y)];
+          segs.forEach((s, i) => {
+            const last = i === segs.length - 1;
+            ids.push(last && ch.closed ? ids[0] : addPt(s.Q.x, s.Q.y));
+          });
+          segs.forEach((s, i) => {
+            const P = ids[i], Q = ids[i + 1];
+            if (s.type === 'line') {
+              const id = addLine(P, Q, s.src.cons); made.push(id);
+              addAutoCon({ type: 'par', e: s.src.id, f: id });
+            } else made.push(s.rev ? addArc(s.src.c, Q, P, s.src.cons) : addArc(s.src.c, P, Q, s.src.cons));
+          });
+        });
+        sel.clear();
+      });
+      if (ok) { T.reset(); setTool('select'); }
+    },
+    enter() { T.place(); },
+    esc() { if (chains) { T.reset(); sel.clear(); redraw(); return true; } return false; },
+    draw() {
+      if (!pv) return;
+      for (const segs of pv.segsList) if (segs) for (const s of segs) strokePreview(segShape(s));
+    },
+  };
+  return T;
+};
+
+// ---------- フィレット ----------
+let lastFilletR = null;
+function filletPlan(i1, i2, r) {
+  const e1 = ENT(i1), e2 = ENT(i2);
+  if (!e1 || !e2 || e1.type !== 'line' || e2.type !== 'line') return null;
+  const shared = [e1.a, e1.b].find((p) => p === e2.a || p === e2.b);
+  let V, n1, n2;
+  if (shared) { V = PT(shared); n1 = e1.a === shared ? 'a' : 'b'; n2 = e2.a === shared ? 'a' : 'b'; }
+  else {
+    const x = G.llInter(PT(e1.a), PT(e1.b), PT(e2.a), PT(e2.b)); if (!x) return null;
+    V = { x: x.x, y: x.y };
+    n1 = G.dist(PT(e1.a), V) < G.dist(PT(e1.b), V) ? 'a' : 'b';
+    n2 = G.dist(PT(e2.a), V) < G.dist(PT(e2.b), V) ? 'a' : 'b';
+  }
+  const far1 = PT(e1[n1 === 'a' ? 'b' : 'a']), far2 = PT(e2[n2 === 'a' ? 'b' : 'a']);
+  const u1 = G.norm(G.sub(far1, V)), u2 = G.norm(G.sub(far2, V));
+  const th = Math.acos(Math.max(-1, Math.min(1, G.dot(u1, u2))));
+  if (th < 1e-3 || th > Math.PI - 1e-3) return null;
+  const d = r / Math.tan(th / 2);
+  if (d > G.dist(far1, V) + 1e-9 || d > G.dist(far2, V) + 1e-9) return { tooBig: true };
+  const T1 = G.add(V, G.mul(u1, d)), T2 = G.add(V, G.mul(u2, d));
+  const C = G.add(V, G.mul(G.norm(G.add(u1, u2)), r / Math.sin(th / 2)));
+  const ccw = G.cross(G.sub(T1, C), G.sub(T2, C)) > 0;
+  return { i1, i2, n1, n2, shared, V, T1, T2, C, r, ccw };
+}
+TOOLS.fillet = () => {
+  let l1 = null, l2 = null, pv = null;
+  const lineOnly = { pts: false, glyphs: false, dims: false, entFilter: (e) => e.type === 'line' };
+  const T = {
+    hint: '角をつくる2本の線分をクリック → 半径を入力して Enter（またはクリック）',
+    reset() { l1 = l2 = pv = null; hud.close(); sel.clear(); },
+    down(ev, sx, sy) {
+      if (ev.button === 2) { T.reset(); redraw(); return; }
+      if (ev.button !== 0) return;
+      const k = pick(sx, sy, lineOnly);
+      if (!l1) { if (k) { l1 = k.slice(2); sel.add(k); } redraw(); return; }
+      if (!l2) {
+        if (k && k.slice(2) !== l1) {
+          l2 = k.slice(2); sel.add(k);
+          hud.open([{ k: 'r', label: '半径' }]);
+          T.move(sx, sy);
+        }
+        return;
+      }
+      T.place();
+    },
+    defaultR() {
+      if (lastFilletR) return lastFilletR;
+      const L = Math.min(G.dist(PT(ENT(l1).a), PT(ENT(l1).b)), G.dist(PT(ENT(l2).a), PT(ENT(l2).b)));
+      const v = L * 0.2; const p = 10 ** Math.floor(Math.log10(v));
+      return Math.max(p, Math.round(v / p) * p);
+    },
+    move(sx, sy) {
+      if (!l2) { hoverKey = pick(sx, sy, lineOnly); redraw(); return; }
+      const r = hud.get('r') ?? T.defaultR();
+      pv = filletPlan(l1, l2, r);
+      const anchor = pv && pv.C ? toS(pv.C) : { x: sx, y: sy };
+      hud.set({ r }, anchor);
+      redraw();
+    },
+    place() {
+      if (!pv || pv.tooBig) { toast(pv && pv.tooBig ? '半径が大きすぎます' : 'この2本にはフィレットを付けられません'); return; }
+      const p = pv;
+      const ok = commit(() => {
+        const e1 = ENT(p.i1), e2 = ENT(p.i2);
+        const t1 = addPt(p.T1.x, p.T1.y), t2 = addPt(p.T2.x, p.T2.y), c = addPt(p.C.x, p.C.y);
+        const keepSharp = p.shared && Object.values(doc.cons).some((k) => conPts(k).includes(p.shared));
+        e1[p.n1] = t1; e2[p.n2] = t2;
+        const arc = p.ccw ? addArc(c, t1, t2, e1.cons) : addArc(c, t2, t1, e1.cons);
+        addCon(makeTan(p.i1, arc)); addCon(makeTan(p.i2, arc));
+        addCon({ type: 'rad', e: arc, v: p.r, pos: { t: (p.V.x - p.C.x) * 1.6, h: (p.V.y - p.C.y) * 1.6 } });
+        if (keepSharp) {
+          PT(p.shared).user = true;
+          addCon({ type: 'on', p: p.shared, e: p.i1 }); addCon({ type: 'on', p: p.shared, e: p.i2 });
+        }
+      });
+      if (ok) { lastFilletR = p.r; T.reset(); }
+    },
+    enter() { if (l2) T.place(); },
+    esc() { if (l1) { T.reset(); redraw(); return true; } return false; },
+    draw() {
+      if (!pv || pv.tooBig) return;
+      const a0 = G.ang(G.sub(pv.ccw ? pv.T1 : pv.T2, pv.C)), a1 = G.ang(G.sub(pv.ccw ? pv.T2 : pv.T1, pv.C));
+      strokePreview({ type: 'arc', c: pv.C, r: pv.r, a0, a1 });
+      dotS(pv.T1); dotS(pv.T2);
+    },
+  };
+  return T;
+};
+
+// ---------- ミラー ----------
+TOOLS.mirror = () => {
+  let objs = new Set([...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2)));
+  let stage2 = objs.size > 0;
+  const T = {
+    get hint() { return stage2 ? '対称軸にする線分をクリック' : 'ミラーする図形をクリックで選択 → Enter（または右クリック）で対称軸の選択へ'; },
+    start() { setHint(T.hint); },
+    down(ev, sx, sy) {
+      if (ev.button === 2) { if (!stage2 && objs.size) { stage2 = true; setHint(T.hint); } return; }
+      if (ev.button !== 0) return;
+      const k = pick(sx, sy, { pts: false, glyphs: false, dims: false });
+      if (!k) return;
+      const id = k.slice(2);
+      if (!stage2) { if (objs.has(id)) { objs.delete(id); sel.delete(k); } else { objs.add(id); sel.add(k); } redraw(); return; }
+      if (ENT(id).type !== 'line') { toast('対称軸には線分を選んでください'); return; }
+      T.place(id);
+    },
+    move(sx, sy) { hoverKey = pick(sx, sy, { pts: false, glyphs: false, dims: false }); redraw(); },
+    enter() { if (!stage2 && objs.size) { stage2 = true; setHint(T.hint); } },
+    place(mid) {
+      const ok = commit(() => {
+        const ml = ENT(mid); const A = PT(ml.a), B = PT(ml.b); const u = G.norm(G.sub(B, A));
+        const refl = (p) => { const r = G.sub(p, A); const pr = G.mul(u, G.dot(r, u)); return G.add(A, G.sub(G.mul(pr, 2), r)); };
+        const map = {};
+        const onAxis = (pid) => Math.abs(G.cross(u, G.sub(PT(pid), A))) < 1e-7;
+        const mp = (pid, half) => {
+          if (map[pid]) return map[pid];
+          const p = PT(pid);
+          if (onAxis(pid)) return (map[pid] = pid);
+          const q = refl(p); const id = addPt(q.x, q.y);
+          addCon(Object.assign({ type: 'sym', p: pid, q: id, g: mid }, half ? { half: true } : {}));
+          return (map[pid] = id);
+        };
+        const list = [...objs].filter((id) => id !== mid && doc.ents[id]);
+        // 円弧を先に: 円弧の端点の1つは「中点が軸上」だけにする（残りは円弧の条件で決まる）
+        list.sort((x, y) => (ENT(x).type === 'arc' ? 0 : 1) - (ENT(y).type === 'arc' ? 0 : 1));
+        for (const id of list) {
+          const e = ENT(id);
+          if (e.type === 'line') addLine(mp(e.a), mp(e.b), e.cons);
+          else if (e.type === 'circle') { const n = addCircle(mp(e.c), e.r, e.cons); addCon({ type: 'equal', e: id, f: n }); }
+          else {
+            mp(e.c);
+            if (!map[e.b] && !onAxis(e.b)) { mp(e.a); mp(e.b, true); }
+            else if (!map[e.a] && !onAxis(e.a)) { mp(e.b); mp(e.a, true); }
+            addArc(mp(e.c), mp(e.b), mp(e.a), e.cons);
+          }
+        }
+        sel.clear();
+      });
+      if (ok) setTool('select');
+    },
+    esc() { return false; },
+  };
+  return T;
+};
+
+// ---------- 貼り付け ----------
+TOOLS.paste = () => {
+  const bb = (() => { let x0 = Infinity, y0 = Infinity; for (const id in clipboard.pts) { x0 = Math.min(x0, clipboard.pts[id].x); y0 = Math.min(y0, clipboard.pts[id].y); } return { x: x0, y: y0 }; })();
+  let off = null;
+  return {
+    hint: 'クリックで貼り付け位置を指定（左下の基準点がマウス位置になります）',
+    move(sx, sy) { const sn = snapPoint(sx, sy); snapNow = sn; off = { x: sn.x - bb.x, y: sn.y - bb.y }; redraw(); },
+    down(ev) {
+      if (ev.button !== 0 || !off) return;
+      const o = off; let ids = [];
+      const ok = commit(() => { ids = insertClip(clipboard, o.x, o.y); });
+      if (ok) { setTool('select'); sel = new Set(ids.map((i) => 'e:' + i)); redraw(); }
+    },
+    draw() {
+      if (!off) return;
+      for (const id in clipboard.ents) {
+        const e = clipboard.ents[id]; const P = (pid) => ({ x: clipboard.pts[pid].x + off.x, y: clipboard.pts[pid].y + off.y });
+        if (e.type === 'line') strokePreview({ type: 'line', a: P(e.a), b: P(e.b) });
+        else if (e.type === 'circle') strokePreview({ type: 'circle', c: P(e.c), r: e.r });
+        else { const c = P(e.c), a = P(e.a), b = P(e.b); strokePreview({ type: 'arc', c, r: G.dist(a, c), a0: G.ang(G.sub(a, c)), a1: G.ang(G.sub(b, c)) }); }
+      }
+    },
+  };
+};
+
+// ---------- 拘束 ----------
+const CON_INFO = {
+  hv: { label: '水平／垂直', hint: '線分、または2点をクリック' },
+  coin: { label: '一致', hint: '点と点、または点と線・円をクリック' },
+  tan: { label: '正接', hint: '線と円（円弧）、または円どうしをクリック' },
+  par: { label: '平行', hint: '2本の線分をクリック' },
+  perp: { label: '直交', hint: '2本の線分をクリック' },
+  equal: { label: '等しい', hint: '2本の線分、または2つの円・円弧をクリック' },
+  mid: { label: '中点', hint: '点と線分をクリック' },
+  conc: { label: '同心', hint: '2つの円・円弧をクリック' },
+  coll: { label: '同一直線', hint: '2本の線分をクリック' },
+  sym: { label: '対称', hint: '2点（または2本の線・2つの円）→ 対称軸の線分をクリック' },
+  fix: { label: '固定', hint: '点・線・円をクリックで固定／固定解除' },
+};
+// picks から拘束を作る。{ok, apply} / {more} / {bad}
+function conFromPicks(type, keys) {
+  const it = keys.map((k) => { const [t, id] = splitKey(k); return t === 'p' ? { t: 'p', id } : { t: ENT(id).type, id }; });
+  const n = it.length;
+  const isLine = (x) => x.t === 'line', isC = (x) => x.t === 'circle' || x.t === 'arc', isP = (x) => x.t === 'p';
+  const more = { more: true }, bad = { bad: true };
+  switch (type) {
+    case 'hv':
+      if (n >= 1 && it.every(isLine)) return { ok: true, apply: () => it.forEach((x) => { const e = ENT(x.id); const d = G.sub(PT(e.b), PT(e.a)); addCon({ type: Math.abs(d.x) >= Math.abs(d.y) ? 'hor' : 'ver', e: x.id }); }) };
+      if (n === 1 && isP(it[0])) return more;
+      if (n === 2 && it.every(isP)) return { ok: true, apply: () => { const d = G.sub(PT(it[1].id), PT(it[0].id)); addCon({ type: Math.abs(d.x) >= Math.abs(d.y) ? 'hor' : 'ver', p: it[0].id, q: it[1].id }); } };
+      return bad;
+    case 'coin':
+      if (n === 1) return isP(it[0]) || it[0].t ? more : bad;
+      if (n === 2) {
+        if (isP(it[0]) && isP(it[1])) return { ok: true, apply: () => mergePts(it[0].id, it[1].id) };
+        const p = it.find(isP), e = it.find((x) => !isP(x));
+        if (p && e) return { ok: true, apply: () => addCon({ type: 'on', p: p.id, e: e.id }) };
+      }
+      return bad;
+    case 'tan':
+      if (n === 1) return isP(it[0]) ? bad : more;
+      if (n === 2 && !isP(it[0]) && !isP(it[1]) && (isC(it[0]) || isC(it[1]))) return { ok: true, apply: () => addCon(makeTan(it[0].id, it[1].id)) };
+      return bad;
+    case 'par': case 'perp': case 'coll':
+      if (n === 1) return isLine(it[0]) ? more : bad;
+      if (n === 2 && it.every(isLine)) return { ok: true, apply: () => addCon({ type, e: it[0].id, f: it[1].id }) };
+      return bad;
+    case 'equal':
+      if (n === 1) return isP(it[0]) ? bad : more;
+      if (n === 2 && (it.every(isLine) || it.every(isC))) return { ok: true, apply: () => addCon({ type, e: it[0].id, f: it[1].id }) };
+      return bad;
+    case 'conc':
+      if (n === 1) return isC(it[0]) ? more : bad;
+      if (n === 2 && it.every(isC)) return { ok: true, apply: () => addCon({ type, e: it[0].id, f: it[1].id }) };
+      return bad;
+    case 'mid':
+      if (n === 1) return isP(it[0]) || isLine(it[0]) ? more : bad;
+      if (n === 2) { const p = it.find(isP), l = it.find(isLine); if (p && l) return { ok: true, apply: () => addCon({ type, p: p.id, e: l.id }) }; }
+      return bad;
+    case 'sym':
+      if (n < 3) return n === 2 && it[0].t !== it[1].t && !(isC(it[0]) && isC(it[1])) ? bad : more;
+      if (n === 3 && isLine(it[2])) {
+        const g = it[2].id;
+        if (isP(it[0]) && isP(it[1])) return { ok: true, apply: () => addCon({ type, p: it[0].id, q: it[1].id, g }) };
+        if (isLine(it[0]) && isLine(it[1])) return { ok: true, apply: () => {
+          const e = ENT(it[0].id), f = ENT(it[1].id); const ml = ENT(g); const A = PT(ml.a), u = G.norm(G.sub(PT(ml.b), A));
+          const refl = (p) => { const r = G.sub(p, A); return G.add(A, G.sub(G.mul(u, 2 * G.dot(r, u)), r)); };
+          const ra = refl(PT(e.a));
+          const [fa, fb] = G.dist(ra, PT(f.a)) <= G.dist(ra, PT(f.b)) ? [f.a, f.b] : [f.b, f.a];
+          addCon({ type, p: e.a, q: fa, g }); addCon({ type, p: e.b, q: fb, g });
+        } };
+        if (isC(it[0]) && isC(it[1])) return { ok: true, apply: () => { addCon({ type, p: ENT(it[0].id).c, q: ENT(it[1].id).c, g }); addCon({ type: 'equal', e: it[0].id, f: it[1].id }); } };
+      }
+      return bad;
+    case 'fix':
+      if (n >= 1) return { ok: true, apply: () => {
+        const pts = new Set();
+        for (const x of it) { if (isP(x)) pts.add(x.id); else entPts(ENT(x.id)).forEach((p) => pts.add(p)); }
+        pts.delete('O');
+        const all = [...pts].every((p) => PT(p).fixed);
+        for (const p of pts) { if (all) delete PT(p).fixed; else PT(p).fixed = true; }
+      } };
+      return bad;
+  }
+  return bad;
+}
+function applyCon(type, keys) {
+  const r = conFromPicks(type, keys);
+  if (!r.ok) return r;
+  const ok = commit(() => { r.apply(); }, { check: type !== 'fix' });
+  return { ok, done: true };
+}
+TOOLS.con = (type) => {
+  let picks = [];
+  const T = {
+    hint: `${CON_INFO[type].label}: ${CON_INFO[type].hint}`,
+    start() {
+      const keys = [...sel].filter((k) => k[0] === 'p' || k[0] === 'e');
+      if (keys.length) {
+        const r = applyCon(type, keys);
+        if (r.done) { sel.clear(); setTimeout(() => setTool('select')); return; }
+        if (r.more) { picks = keys; return; }
+      }
+      sel.clear();
+    },
+    reset() { picks = []; sel.clear(); },
+    down(ev, sx, sy) {
+      if (ev.button === 2) { T.reset(); redraw(); return; }
+      if (ev.button !== 0) return;
+      const k = pick(sx, sy, { glyphs: false, dims: false });
+      if (!k) return;
+      if (picks.includes(k)) { picks = picks.filter((x) => x !== k); sel.delete(k); redraw(); return; }
+      picks.push(k); sel.add(k);
+      const r = applyCon(type, picks);
+      if (r.done || r.bad) {
+        if (r.bad) toast('この組み合わせには「' + CON_INFO[type].label + '」を付けられません');
+        T.reset();
+      }
+      redraw();
+    },
+    move(sx, sy) { hoverKey = pick(sx, sy, { glyphs: false, dims: false }); redraw(); },
+    esc() { if (picks.length) { T.reset(); redraw(); return true; } return false; },
+  };
+  return T;
+};
+
+// ============================================================
+// 編集コマンド
+// ============================================================
+function deleteSelection() {
+  if (!sel.size) return;
+  const keys = [...sel].filter((k) => k !== 'p:O');
+  commit(() => { deleteItems(keys); });
+  sel.clear(); redraw();
+}
+function toggleConstruction() {
+  const ents = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
+  if (!ents.length) {
+    settings.construction = !settings.construction; saveSettings(); updateRibbon();
+    toast(settings.construction ? '作図線モード: 新しい線は作図線になります' : '作図線モードを終了');
+    return;
+  }
+  const to = !ents.every((id) => ENT(id).cons);
+  commit(() => { for (const id of ents) ENT(id).cons = to; });
+}
+function selectAll() { sel = new Set(Object.keys(doc.ents).map((id) => 'e:' + id)); redraw(); }
+function copySel() {
+  const ents = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
+  if (!ents.length) return false;
+  clipboard = extract(ents); toast(`${ents.length} 個の図形をコピーしました`);
+  return true;
+}
+function pasteClip() { if (clipboard) setTool('paste'); }
+
+function fitView() {
+  const bb = docBBox(true);
+  if (!bb) { view.cx = 0; view.cy = 0; view.s = 3; redraw(); return; }
+  const w = Math.max(bb.x1 - bb.x0, 1e-3), h = Math.max(bb.y1 - bb.y0, 1e-3);
+  view.s = Math.min((W - 120) / w, (H - 120) / h);
+  if (!isFinite(view.s) || view.s <= 0) view.s = 3;
+  view.s = Math.min(view.s, 200);
+  view.cx = (bb.x0 + bb.x1) / 2; view.cy = (bb.y0 + bb.y1) / 2;
+  redraw();
+}
+function zoomAt(sx, sy, f) {
+  const w = toW(sx, sy);
+  view.s = Math.max(1e-4, Math.min(1e4, view.s * f));
+  view.cx = w.x - (sx - W / 2) / view.s;
+  view.cy = w.y + (sy - H / 2) / view.s;
+  redraw();
+}
+
+// ============================================================
+// ファイル
+// ============================================================
+function download(name, data, type) {
+  const blob = data instanceof Blob ? data : new Blob([data], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function newFile() {
+  if (Object.keys(doc.ents).length && !confirm('現在のスケッチを破棄して新規作成しますか？\n（保存していない変更は失われます）')) return;
+  const before = snapshot();
+  doc = newDoc(); sel.clear(); pushUndo(before); reanalyze();
+  fileName = 'スケッチ'; view.cx = 0; view.cy = 0; view.s = 3;
+  setTool('select');
+}
+function saveFile() {
+  download(fileName + '.json', JSON.stringify(doc, null, 1), 'application/json');
+  toast('保存しました（' + fileName + '.json）');
+}
+function exportDxfFile() {
+  const bytes = exportDXF({ dims: settings.dxfDims, construction: settings.dxfCons, textH: settings.textH * settings.scale });
+  download(fileName + '.dxf', new Blob([bytes], { type: 'application/dxf' }));
+  toast('DXF を書き出しました（' + fileName + '.dxf）');
+}
+function openFile() { $('#file-open').value = ''; $('#file-open').click(); }
+async function onFileChosen(file) {
+  if (!file) return;
+  const name = file.name.replace(/\.[^.]+$/, '');
+  const buf = await file.arrayBuffer();
+  if (/\.dxf$/i.test(file.name)) {
+    const shapes = importDXF(decodeDXF(buf));
+    if (!shapes.length) { toast('読み込める図形がありませんでした'); return; }
+    const replace = !Object.keys(doc.ents).length || confirm('DXF を新しいスケッチとして開きますか？\n［キャンセル］で現在のスケッチに追加します');
+    let n = 0;
+    commit(() => { if (replace) doc = newDoc(); n = addShapes(shapes); });
+    if (replace) fileName = name;
+    toast(`DXF から ${n} 個の図形を読み込みました`);
+    sel.clear(); fitView();
+  } else {
+    const d = safeJSON(new TextDecoder().decode(buf));
+    if (!d || !d.pts || !d.ents || !d.cons) { toast('スケッチCAD のファイルではありません'); return; }
+    const before = snapshot();
+    doc = d; if (!doc.pts.O) doc.pts.O = { id: 'O', x: 0, y: 0, fixed: true };
+    pushUndo(before); sel.clear(); reanalyze(); fileName = name; fitView();
+    toast('開きました: ' + file.name);
+  }
+}
+
+// ============================================================
+// 画面の部品
+// ============================================================
+let toastTimer = 0;
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+function setHint(t) { $('#hint').textContent = t || ''; }
+function updateStatus() {
+  const n = Object.keys(doc.ents).length;
+  const el = $('#st-dof');
+  if (!n) { el.textContent = '図形なし'; el.className = ''; return; }
+  if (analysis.dof === 0) { el.textContent = '完全拘束'; el.className = 'full'; }
+  else { el.textContent = `未拘束（自由度 ${analysis.dof}）`; el.className = 'free'; }
+  if (analysis.redundant > 0) el.textContent += `／冗長 ${analysis.redundant}`;
+}
+
+const SVG = {
+  new: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  open: '<path d="M3 6h6l2 2h10v11H3z"/>',
+  save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+  dxf: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>',
+  line: '<path d="M6 18L18 6"/><rect x="3.5" y="15.5" width="5" height="5" fill="#fff"/><rect x="15.5" y="3.5" width="5" height="5" fill="#fff"/>',
+  rect: '<rect x="4" y="6" width="16" height="12"/>',
+  rectc: '<rect x="4" y="6" width="16" height="12"/><path d="M12 10v4M10 12h4"/>',
+  circle: '<circle cx="12" cy="12" r="8"/><path d="M12 12h8" stroke-dasharray="2 2"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/>',
+  arc: '<path d="M4 18a9 9 0 0 1 16 0"/><rect x="2" y="16" width="4" height="4" fill="#fff"/><rect x="18" y="16" width="4" height="4" fill="#fff"/>',
+  point: '<path d="M12 5v14M5 12h14"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/>',
+  trim: '<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M7.7 16L17 4M16.3 16L7 4"/>',
+  offset: '<path d="M4 19V9a5 5 0 0 1 5-5h11"/><path d="M8.5 20v-9a3 3 0 0 1 3-3H20" stroke-dasharray="2.5 2"/>',
+  fillet: '<path d="M4 4v6a10 10 0 0 0 10 10h6"/><path d="M4 12v8h8" stroke-dasharray="2 2"/>',
+  mirror: '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L4 17h5z"/><path d="M15 7l5 10h-5z"/>',
+  cons: '<path d="M4 20L20 4" stroke-dasharray="4 3"/>',
+  dim: '<path d="M4 6v12M20 6v12M4 12h16M4 12l3-2.5M4 12l3 2.5M20 12l-3-2.5M20 12l-3 2.5"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
+  del: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+  fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+};
+const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${SVG[k] || `<path d="${GLYPH[k]}"/>`}</svg>`;
+
+const RIBBON = [
+  { group: 'ファイル', items: [
+    { id: 'new', label: '新規', icon: 'new', act: newFile },
+    { id: 'open', label: '開く', icon: 'open', act: openFile, key: 'Ctrl+O', tip: 'スケッチ(.json) または DXF を開く' },
+    { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S' },
+    { id: 'dxf', label: 'DXF出力', icon: 'dxf', act: exportDxfFile, tip: 'JWCAD などで開ける DXF に書き出し' },
+  ] },
+  { group: '作成', items: [
+    { id: 'line', label: '線分', icon: 'line', tool: 'line', key: 'L' },
+    { id: 'rect', label: '長方形', icon: 'rect', tool: 'rect', key: 'R' },
+    { id: 'rectc', label: '中心長方形', icon: 'rectc', tool: 'rect', arg: true, key: 'Shift+R' },
+    { id: 'circle', label: '円', icon: 'circle', tool: 'circle', key: 'C' },
+    { id: 'arc', label: '3点円弧', icon: 'arc', tool: 'arc', key: 'A' },
+    { id: 'point', label: '点', icon: 'point', tool: 'point', key: 'P' },
+  ] },
+  { group: '修正', items: [
+    { id: 'trim', label: 'トリム', icon: 'trim', tool: 'trim', key: 'T' },
+    { id: 'offset', label: 'オフセット', icon: 'offset', tool: 'offset', key: 'O' },
+    { id: 'fillet', label: 'フィレット', icon: 'fillet', tool: 'fillet', key: 'F' },
+    { id: 'mirror', label: 'ミラー', icon: 'mirror', tool: 'mirror', key: 'M' },
+    { id: 'cons', label: '作図線', icon: 'cons', act: toggleConstruction, key: 'X', tip: '選択した線を作図線に切替（未選択なら作図線モード）' },
+  ] },
+  { group: '拘束', compact: true, items: Object.keys(CON_INFO).map((t) => ({ id: 'con-' + t, label: CON_INFO[t].label, icon: t, tool: 'con', arg: t, key: t === 'hv' ? 'H' : undefined })) },
+  { group: '寸法', items: [{ id: 'dim', label: 'スケッチ寸法', icon: 'dim', tool: 'dim', key: 'D' }] },
+  { group: '編集', items: [
+    { id: 'undo', label: '元に戻す', icon: 'undo', act: undo, key: 'Ctrl+Z' },
+    { id: 'redo', label: 'やり直し', icon: 'redo', act: redo, key: 'Ctrl+Y' },
+    { id: 'del', label: '削除', icon: 'del', act: deleteSelection, key: 'Delete' },
+    { id: 'fit', label: '全体表示', icon: 'fit', act: fitView, key: 'F6' },
+  ] },
+];
+function buildRibbon() {
+  const root = $('#ribbon-groups');
+  for (const g of RIBBON) {
+    const gEl = document.createElement('div'); gEl.className = 'rgroup' + (g.compact ? ' compact' : '');
+    const items = document.createElement('div'); items.className = 'ritems';
+    for (const it of g.items) {
+      const b = document.createElement('button');
+      b.className = 'rbtn'; b.dataset.id = it.id;
+      b.innerHTML = icon(it.icon) + (g.compact ? '' : `<span>${it.label}</span>`);
+      b.title = it.label + (it.key ? `（${it.key}）` : '') + (it.tip ? '\n' + it.tip : '');
+      b.addEventListener('click', () => {
+        if (it.tool) setTool(it.tool, it.arg); else it.act();
+        cv.focus();
+      });
+      items.appendChild(b);
+    }
+    const lab = document.createElement('div'); lab.className = 'rlabel'; lab.textContent = g.group;
+    gEl.append(items, lab); root.appendChild(gEl);
+  }
+}
+function updateRibbon() {
+  for (const b of document.querySelectorAll('.rbtn')) {
+    const it = RIBBON.flatMap((g) => g.items).find((x) => x.id === b.dataset.id);
+    const active = it.tool && tool && tool.name === it.tool && (tool.arg ?? null) === (it.arg ?? null);
+    b.classList.toggle('active', !!active || (it.id === 'cons' && settings.construction));
+  }
+  const cb = document.querySelector('[data-setting="construction"]');
+  if (cb) cb.checked = !!settings.construction;
+}
+function buildPalette() {
+  for (const inp of document.querySelectorAll('[data-setting]')) {
+    const k = inp.dataset.setting;
+    if (inp.type === 'checkbox') inp.checked = !!settings[k]; else inp.value = settings[k];
+    inp.addEventListener('change', () => {
+      settings[k] = inp.type === 'checkbox' ? inp.checked : parseFloat(inp.value) || settings[k];
+      saveSettings(); updateRibbon(); redraw();
+    });
+  }
+  $('#pal-toggle').addEventListener('click', () => { $('#palette').classList.toggle('collapsed'); });
+}
+
+// ============================================================
+// 入力イベント
+// ============================================================
+let pan = null, spaceDown = false;
+function evPos(ev) { const r = cv.getBoundingClientRect(); return { sx: ev.clientX - r.left, sy: ev.clientY - r.top }; }
+cv.addEventListener('pointerdown', (ev) => {
+  cv.focus();
+  const { sx, sy } = evPos(ev);
+  mouse.sx = sx; mouse.sy = sy;
+  if (ev.button === 1 || (ev.button === 0 && spaceDown)) {
+    ev.preventDefault();
+    pan = { sx, sy, cx: view.cx, cy: view.cy };
+    cv.setPointerCapture(ev.pointerId); cv.style.cursor = 'grabbing';
+    return;
+  }
+  cv.setPointerCapture(ev.pointerId);
+  if (tool && tool.down) tool.down(ev, sx, sy);
+});
+cv.addEventListener('pointermove', (ev) => {
+  const { sx, sy } = evPos(ev);
+  mouse.sx = sx; mouse.sy = sy; mouse.inside = true;
+  const w = toW(sx, sy);
+  $('#st-xy').textContent = `X ${fmtNum(w.x, 2)}  Y ${fmtNum(w.y, 2)}`;
+  if (pan) {
+    view.cx = pan.cx - (sx - pan.sx) / view.s; view.cy = pan.cy + (sy - pan.sy) / view.s;
+    redraw(); return;
+  }
+  if (tool && tool.move) tool.move(sx, sy, ev);
+});
+cv.addEventListener('pointerup', (ev) => {
+  const { sx, sy } = evPos(ev);
+  if (pan) { pan = null; cv.style.cursor = ''; return; }
+  if (tool && tool.up) tool.up(ev, sx, sy);
+});
+cv.addEventListener('pointerleave', () => { mouse.inside = false; });
+cv.addEventListener('dblclick', (ev) => { const { sx, sy } = evPos(ev); if (tool && tool.dbl) tool.dbl(sx, sy); });
+cv.addEventListener('contextmenu', (ev) => ev.preventDefault());
+cv.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  const { sx, sy } = evPos(ev);
+  let dy = ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1);
+  if (ev.ctrlKey) dy *= 4;   // トラックパッドのピンチ
+  zoomAt(sx, sy, Math.exp(-dy * 0.0015));
+  if (tool && tool.move) tool.move(sx, sy);
+}, { passive: false });
+
+const KEYS = {
+  l: () => setTool('line'), r: () => setTool('rect'), R: () => setTool('rect', true), c: () => setTool('circle'),
+  a: () => setTool('arc'), p: () => setTool('point'), d: () => setTool('dim'), t: () => setTool('trim'),
+  o: () => setTool('offset'), f: () => setTool('fillet'), m: () => setTool('mirror'), x: toggleConstruction,
+  h: () => setTool('con', 'hv'), s: () => setTool('select'),
+};
+window.addEventListener('keydown', (ev) => {
+  const tg = ev.target;
+  if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'SELECT' || tg.tagName === 'TEXTAREA')) return;
+  const mod = ev.ctrlKey || ev.metaKey;
+  const k = ev.key;
+  if (mod) {
+    const kl = k.toLowerCase();
+    if (kl === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
+    else if (kl === 'y') { ev.preventDefault(); redo(); }
+    else if (kl === 's') { ev.preventDefault(); saveFile(); }
+    else if (kl === 'o') { ev.preventDefault(); openFile(); }
+    else if (kl === 'a') { ev.preventDefault(); selectAll(); }
+    else if (kl === 'c') { if (copySel()) ev.preventDefault(); }
+    else if (kl === 'x') { if (copySel()) { ev.preventDefault(); deleteSelection(); } }
+    else if (kl === 'v') { ev.preventDefault(); pasteClip(); }
+    return;
+  }
+  if (k === ' ') { spaceDown = true; ev.preventDefault(); return; }
+  if (hud.isOpen() && /^[0-9.\-(]$/.test(k)) { ev.preventDefault(); hud.typeStart(k); return; }
+  if (k === 'Tab' && hud.isOpen()) { ev.preventDefault(); hud.inputs[0].focus(); return; }
+  if (k === 'Escape') {
+    if (tool && tool.esc && tool.esc()) return;
+    if (tool && tool.name !== 'select') setTool('select');
+    else { sel.clear(); redraw(); }
+    return;
+  }
+  if (k === 'Enter') { if (tool && tool.enter) tool.enter(); return; }
+  if (k === 'Delete' || k === 'Backspace') { ev.preventDefault(); deleteSelection(); return; }
+  if (k === 'F6' || k === 'Home') { ev.preventDefault(); fitView(); return; }
+  const fn = KEYS[ev.shiftKey ? k.toUpperCase() : k.toLowerCase()] || KEYS[k.toLowerCase()];
+  if (fn && !ev.altKey) { ev.preventDefault(); fn(); }
+});
+window.addEventListener('keyup', (ev) => { if (ev.key === ' ') spaceDown = false; });
+window.addEventListener('resize', resize);
+$('#file-open').addEventListener('change', (ev) => onFileChosen(ev.target.files[0]));
+// ドラッグ＆ドロップで開く
+stage.addEventListener('dragover', (ev) => { ev.preventDefault(); });
+stage.addEventListener('drop', (ev) => { ev.preventDefault(); onFileChosen(ev.dataTransfer.files[0]); });
+
+// ============================================================
+// 起動
+// ============================================================
+(function init() {
+  const saved = safeJSON(localStorage.getItem(DOC_KEY));
+  if (saved && saved.pts && saved.ents && saved.cons) doc = saved;
+  buildRibbon(); buildPalette();
+  resize();
+  reanalyze();
+  setTool('select');
+  if (Object.keys(doc.ents).length) fitView();
+  cv.focus();
+})();

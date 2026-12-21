@@ -1,5 +1,5 @@
 // オフライン対応（アプリ本体をキャッシュ）
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = `genba-pin-${VERSION}`;
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './db.js', './cloud.js', './report-pdf.js', './manifest.webmanifest',
@@ -25,6 +25,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
 
   if (url.origin !== location.origin) return;
+  // スケッチCAD（/cad/）は別アプリなので対象外
+  if (url.pathname.includes('/cad/')) return;
 
   // アプリ本体: キャッシュを即返しつつ裏で更新（stale-while-revalidate）
   e.respondWith(

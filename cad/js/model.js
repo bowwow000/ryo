@@ -1,0 +1,197 @@
+'use strict';
+// ============================================================
+// スケッチのデータ（点・図形・拘束）
+//   pts : { id: {id, x, y, fixed?, user?} }      原点は 'O'
+//   ents: { id: {id, type:'line', a, b, cons} | {type:'circle', c, r} | {type:'arc', c, a, b} }
+//         円弧は中心 c から a → b へ反時計回り
+//   cons: { id: {id, type, p?, q?, e?, f?, g?, v?, pos?, ...} }
+//         p,q = 点の参照 / e,f,g = 図形の参照 / v = 寸法値
+// ============================================================
+let doc = newDoc();
+
+function newDoc() {
+  return { app: 'sketch-cad', version: 1, nid: 1, pts: { O: { id: 'O', x: 0, y: 0, fixed: true } }, ents: {}, cons: {} };
+}
+function nid(pfx) { return pfx + (doc.nid++); }
+const PT = (id) => doc.pts[id];
+const ENT = (id) => doc.ents[id];
+
+function addPt(x, y, extra) { const id = nid('p'); doc.pts[id] = Object.assign({ id, x, y }, extra); return id; }
+function addLine(a, b, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'line', a, b, cons }; return id; }
+function addCircle(c, r, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'circle', c, r, cons }; return id; }
+function addArc(c, a, b, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'arc', c, a, b, cons }; return id; }
+function addCon(o) { const id = nid('k'); doc.cons[id] = Object.assign({ id }, o); return id; }
+
+const PT_FIELDS = ['p', 'q'];
+const ENT_FIELDS = ['e', 'f', 'g'];
+const DIM_TYPES = new Set(['dist', 'hdist', 'vdist', 'pldist', 'rad', 'dia', 'ang']);
+const isDim = (c) => DIM_TYPES.has(c.type);
+const isCirc = (e) => e && (e.type === 'circle' || e.type === 'arc');
+
+function entPts(e) { return e.type === 'line' ? [e.a, e.b] : e.type === 'circle' ? [e.c] : [e.c, e.a, e.b]; }
+function radius(e) { return e.type === 'circle' ? e.r : G.dist(PT(e.a), PT(e.c)); }
+function arcInfo(e) {
+  if (e.type === 'circle') return { c: PT(e.c), r: e.r, a0: 0, a1: TAU, sweep: TAU };
+  const c = PT(e.c), r = radius(e);
+  const a0 = G.ang(G.sub(PT(e.a), c)), a1 = G.ang(G.sub(PT(e.b), c));
+  return { c, r, a0, a1, sweep: G.wrap2pi(a1 - a0) || TAU };
+}
+function conPts(c) { const r = []; for (const k of PT_FIELDS) if (c[k]) r.push(c[k]); return r; }
+function conEnts(c) { const r = []; for (const k of ENT_FIELDS) if (c[k]) r.push(c[k]); return r; }
+
+// ---------- 図形上の最近点・交点 ----------
+function nearestOnEnt(e, p) {
+  if (e.type === 'line') {
+    const { p: q, t } = G.segNearest(p, PT(e.a), PT(e.b));
+    return { p: q, d: G.dist(p, q), t };
+  }
+  const c = PT(e.c), r = radius(e);
+  let t = G.ang(G.sub(p, c));
+  if (e.type === 'arc') {
+    const { a0, a1 } = arcInfo(e);
+    if (!G.angIn(t, a0, a1)) {
+      const pa = PT(e.a), pb = PT(e.b);
+      const q = G.dist(p, pa) < G.dist(p, pb) ? pa : pb;
+      return { p: { x: q.x, y: q.y }, d: G.dist(p, q), t: G.ang(G.sub(q, c)) };
+    }
+  }
+  const q = G.add(c, G.polar(r, t));
+  return { p: q, d: G.dist(p, q), t };
+}
+
+// 図形の「曲線パラメータ」: 線分は t(0〜1)、円弧は a0 からの角度、円は角度
+function entParam(e, p) {
+  if (e.type === 'line') return G.projT(p, PT(e.a), PT(e.b));
+  const ang = G.ang(G.sub(p, PT(e.c)));
+  if (e.type === 'arc') return G.wrap2pi(ang - arcInfo(e).a0);
+  return G.wrap2pi(ang);
+}
+function onEntExtent(e, p, eps = 1e-7) {
+  if (e.type === 'line') { const t = G.projT(p, PT(e.a), PT(e.b)); return t >= -eps && t <= 1 + eps; }
+  if (e.type === 'arc') { const { a0, a1 } = arcInfo(e); return G.angIn(G.ang(G.sub(p, PT(e.c))), a0, a1, 1e-7); }
+  return true;
+}
+function rawInter(e1, e2) {
+  if (e1.type === 'line' && e2.type === 'line') {
+    const q = G.llInter(PT(e1.a), PT(e1.b), PT(e2.a), PT(e2.b));
+    return q ? [q] : [];
+  }
+  if (e1.type === 'line') return G.lcInter(PT(e1.a), PT(e1.b), PT(e2.c), radius(e2));
+  if (e2.type === 'line') return G.lcInter(PT(e2.a), PT(e2.b), PT(e1.c), radius(e1));
+  return G.ccInter(PT(e1.c), radius(e1), PT(e2.c), radius(e2));
+}
+function entIntersections(e1, e2) {
+  return rawInter(e1, e2).filter((q) => onEntExtent(e1, q) && onEntExtent(e2, q)).map((q) => ({ x: q.x, y: q.y }));
+}
+
+// 図形上のサンプル点（範囲選択・描画用）
+function entSamples(e, n = 32) {
+  if (e.type === 'line') return [PT(e.a), PT(e.b)];
+  const { c, r, a0, sweep } = arcInfo(e);
+  const out = [];
+  for (let i = 0; i <= n; i++) out.push(G.add(c, G.polar(r, a0 + sweep * i / n)));
+  return out;
+}
+// ---------- 整理（不要な点・壊れた拘束を消す） ----------
+function cleanup() {
+  for (const id in doc.ents) {
+    const e = doc.ents[id];
+    if (entPts(e).some((p) => !doc.pts[p])) { delete doc.ents[id]; continue; }
+    if ((e.type === 'line' || e.type === 'arc') && e.a === e.b) delete doc.ents[id];
+    else if (e.type === 'arc' && (e.c === e.a || e.c === e.b)) delete doc.ents[id];
+  }
+  // 図形・ユーザー点に使われていない点を消す
+  const used = new Set(['O']);
+  for (const id in doc.ents) for (const p of entPts(doc.ents[id])) used.add(p);
+  for (const id in doc.pts) if (doc.pts[id].user) used.add(id);
+  for (const id in doc.pts) if (!used.has(id)) delete doc.pts[id];
+  for (const id in doc.cons) {
+    const c = doc.cons[id];
+    if (conPts(c).some((p) => !doc.pts[p]) || conEnts(c).some((e) => !doc.ents[e])) { delete doc.cons[id]; continue; }
+    // 意味のない拘束
+    if (c.p && c.q && c.p === c.q) { delete doc.cons[id]; continue; }
+    if (c.e && c.f && c.e === c.f) { delete doc.cons[id]; continue; }
+    if ((c.type === 'on' || c.type === 'mid') && c.e) {
+      const e = doc.ents[c.e];
+      if (e.type !== 'circle' && (e.a === c.p || e.b === c.p)) { delete doc.cons[id]; continue; }
+      if (e.c === c.p && c.type === 'on') { delete doc.cons[id]; continue; }
+    }
+    if (c.type === 'hor' || c.type === 'ver') { if (c.e && doc.ents[c.e].type !== 'line') delete doc.cons[id]; }
+  }
+}
+
+// 点 drop を keep に統合（一致拘束）
+function mergePts(keep, drop) {
+  if (keep === drop) return;
+  if (drop === 'O') { [keep, drop] = [drop, keep]; }
+  const kp = doc.pts[keep], dp = doc.pts[drop];
+  if (dp.fixed) kp.fixed = true;
+  if (dp.user) kp.user = kp.user || (kp.id !== 'O');
+  for (const id in doc.ents) {
+    const e = doc.ents[id];
+    for (const k of ['a', 'b', 'c']) if (e[k] === drop) e[k] = keep;
+  }
+  for (const id in doc.cons) {
+    const c = doc.cons[id];
+    for (const k of PT_FIELDS) if (c[k] === drop) c[k] = keep;
+  }
+  delete doc.pts[drop];
+  cleanup();
+}
+
+// 選択した項目を削除
+function deleteItems(keys) {
+  for (const k of keys) {
+    const [t, id] = splitKey(k);
+    if (t === 'e') delete doc.ents[id];
+    else if (t === 'k') delete doc.cons[id];
+    else if (t === 'p' && id !== 'O' && doc.pts[id]) {
+      for (const eid in doc.ents) if (entPts(doc.ents[eid]).includes(id)) delete doc.ents[eid];
+      delete doc.pts[id];
+    }
+  }
+  cleanup();
+}
+const splitKey = (k) => [k[0], k.slice(2)];
+
+// ---------- コピー＆貼り付け ----------
+function extract(entIds) {
+  const ents = {}, pts = {}, cons = {};
+  for (const id of entIds) { const e = doc.ents[id]; if (!e) continue; ents[id] = { ...e }; for (const p of entPts(e)) pts[p] = { ...doc.pts[p] }; }
+  for (const id in doc.cons) {
+    const c = doc.cons[id];
+    if (conEnts(c).every((e) => ents[e]) && conPts(c).every((p) => pts[p]) && (conEnts(c).length || conPts(c).length)) cons[id] = JSON.parse(JSON.stringify(c));
+  }
+  for (const id in pts) { delete pts[id].fixed; if (id === 'O') pts[id].id = 'O'; }
+  return { pts, ents, cons };
+}
+function insertClip(clip, dx, dy) {
+  const map = {};
+  for (const id in clip.pts) { const p = clip.pts[id]; map[id] = addPt(p.x + dx, p.y + dy); }
+  const emap = {}, newIds = [];
+  for (const id in clip.ents) {
+    const e = { ...clip.ents[id] };
+    for (const k of ['a', 'b', 'c']) if (e[k]) e[k] = map[e[k]];
+    const nidv = nid('e'); e.id = nidv; doc.ents[nidv] = e; emap[id] = nidv; newIds.push(nidv);
+  }
+  for (const id in clip.cons) {
+    const c = JSON.parse(JSON.stringify(clip.cons[id])); delete c.id;
+    for (const k of PT_FIELDS) if (c[k]) c[k] = map[c[k]];
+    for (const k of ENT_FIELDS) if (c[k]) c[k] = emap[c[k]];
+    addCon(c);
+  }
+  return newIds;
+}
+
+function docBBox(includeOrigin = true) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const addP = (p) => { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); };
+  for (const id in doc.ents) {
+    const e = doc.ents[id];
+    if (e.type === 'circle') { const c = PT(e.c); addP({ x: c.x - e.r, y: c.y - e.r }); addP({ x: c.x + e.r, y: c.y + e.r }); }
+    else for (const p of entSamples(e, 16)) addP(p);
+  }
+  for (const id in doc.pts) if (doc.pts[id].user || (includeOrigin && id === 'O')) addP(doc.pts[id]);
+  if (!isFinite(x0)) return null;
+  return { x0, y0, x1, y1 };
+}

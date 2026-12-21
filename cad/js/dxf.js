@@ -1,0 +1,206 @@
+'use strict';
+// ============================================================
+// DXF 入出力（JWCAD との受け渡し用）
+//   出力: R12 形式 (AC1009)、文字は Shift_JIS
+//   入力: LINE / CIRCLE / ARC / LWPOLYLINE / POLYLINE / POINT
+// ============================================================
+
+// ---------- 出力 ----------
+function exportDXF(opts) {
+  const out = [];
+  const g = (code, val) => { out.push(String(code), String(val)); };
+  const num = (v) => (Math.round(v * 1e6) / 1e6).toString();
+  const layers = ['0', 'CONSTRUCTION', 'DIM'];
+
+  g(0, 'SECTION'); g(2, 'HEADER');
+  g(9, '$ACADVER'); g(1, 'AC1009');
+  g(9, '$INSUNITS'); g(70, 4);
+  const bb = docBBox(false) || { x0: 0, y0: 0, x1: 100, y1: 100 };
+  g(9, '$EXTMIN'); g(10, num(bb.x0)); g(20, num(bb.y0));
+  g(9, '$EXTMAX'); g(10, num(bb.x1)); g(20, num(bb.y1));
+  g(0, 'ENDSEC');
+
+  g(0, 'SECTION'); g(2, 'TABLES');
+  g(0, 'TABLE'); g(2, 'LTYPE'); g(70, 2);
+  g(0, 'LTYPE'); g(2, 'CONTINUOUS'); g(70, 0); g(3, 'Solid line'); g(72, 65); g(73, 0); g(40, 0);
+  g(0, 'LTYPE'); g(2, 'DASHED'); g(70, 0); g(3, '__ __ __'); g(72, 65); g(73, 2); g(40, 9); g(49, 6); g(49, -3);
+  g(0, 'ENDTAB');
+  g(0, 'TABLE'); g(2, 'LAYER'); g(70, layers.length);
+  const lcolor = { '0': 7, CONSTRUCTION: 30, DIM: 3 };
+  for (const l of layers) { g(0, 'LAYER'); g(2, l); g(70, 0); g(62, lcolor[l]); g(6, l === 'CONSTRUCTION' ? 'DASHED' : 'CONTINUOUS'); }
+  g(0, 'ENDTAB');
+  g(0, 'ENDSEC');
+
+  g(0, 'SECTION'); g(2, 'ENTITIES');
+  const line = (a, b, layer) => { g(0, 'LINE'); g(8, layer); g(10, num(a.x)); g(20, num(a.y)); g(30, 0); g(11, num(b.x)); g(21, num(b.y)); g(31, 0); };
+  for (const id in doc.ents) {
+    const e = doc.ents[id];
+    if (e.cons && !opts.construction) continue;
+    const layer = e.cons ? 'CONSTRUCTION' : '0';
+    if (e.type === 'line') line(PT(e.a), PT(e.b), layer);
+    else if (e.type === 'circle') { const c = PT(e.c); g(0, 'CIRCLE'); g(8, layer); g(10, num(c.x)); g(20, num(c.y)); g(30, 0); g(40, num(e.r)); }
+    else {
+      const { c, r, a0, a1 } = arcInfo(e);
+      g(0, 'ARC'); g(8, layer); g(10, num(c.x)); g(20, num(c.y)); g(30, 0); g(40, num(r));
+      g(50, num(G.wrap2pi(a0) * 180 / Math.PI)); g(51, num(G.wrap2pi(a1) * 180 / Math.PI));
+    }
+  }
+  for (const id in doc.pts) {
+    const p = doc.pts[id];
+    if (!p.user) continue;
+    g(0, 'POINT'); g(8, '0'); g(10, num(p.x)); g(20, num(p.y)); g(30, 0);
+  }
+  if (opts.dims) {
+    const th = opts.textH;   // 文字高さ（図面上の mm）
+    for (const id in doc.cons) {
+      const c = doc.cons[id];
+      if (!isDim(c)) continue;
+      const dg = dimGeom(c, th / 3);
+      if (!dg) continue;
+      for (const [a, b] of dg.segs) line(a, b, 'DIM');
+      for (const ar of dg.arcs) {
+        const s0 = ar.sweep >= 0 ? ar.a0 : ar.a0 + ar.sweep, s1 = ar.sweep >= 0 ? ar.a0 + ar.sweep : ar.a0;
+        g(0, 'ARC'); g(8, 'DIM'); g(10, num(ar.c.x)); g(20, num(ar.c.y)); g(30, 0); g(40, num(ar.r));
+        g(50, num(G.wrap2pi(s0) * 180 / Math.PI)); g(51, num(G.wrap2pi(s1) * 180 / Math.PI));
+      }
+      for (const a of dg.arrows) {
+        const L = th * 0.9, W = th * 0.3;
+        const back = G.sub(a.at, G.mul(a.dir, L)), n = G.perp(a.dir);
+        line(a.at, G.add(back, G.mul(n, W)), 'DIM');
+        line(a.at, G.sub(back, G.mul(n, W)), 'DIM');
+      }
+      // 文字（寸法線に沿わせ、中央下揃え）
+      let rot = dg.textAng * 180 / Math.PI;
+      const tp = G.add(dg.text, G.mul(G.perp(G.polar(1, dg.textAng)), th * 0.3));
+      g(0, 'TEXT'); g(8, 'DIM'); g(10, num(tp.x)); g(20, num(tp.y)); g(30, 0); g(40, num(th));
+      g(1, dg.str); if (rot) g(50, num(rot));
+      g(72, 1); g(11, num(tp.x)); g(21, num(tp.y)); g(31, 0);
+    }
+  }
+  g(0, 'ENDSEC');
+  g(0, 'EOF');
+  return encodeSJIS(out.join('\r\n') + '\r\n');
+}
+
+// ASCII 以外は寸法記号程度なので必要な文字だけ Shift_JIS に変換
+function encodeSJIS(str) {
+  const map = { 'φ': [0x83, 0xd3], '°': [0x81, 0x8b], 'Ø': [0x83, 0xd3], '∠': [0x81, 0xda] };
+  const bytes = [];
+  for (const ch of str) {
+    const code = ch.charCodeAt(0);
+    if (code < 0x80) bytes.push(code);
+    else if (map[ch]) bytes.push(...map[ch]);
+    else bytes.push(0x3f);
+  }
+  return new Uint8Array(bytes);
+}
+
+// ---------- 入力 ----------
+function decodeDXF(buf) {
+  const u8 = new Uint8Array(buf);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch { /* Shift_JIS とみなす */ }
+  try { return new TextDecoder('shift_jis').decode(u8); } catch { return new TextDecoder().decode(u8); }
+}
+
+function parseDXF(text) {
+  const lines = text.split(/\r\n|\r|\n/);
+  const pairs = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([parseInt(lines[i].trim(), 10), lines[i + 1].trim()]);
+  // ENTITIES セクションを探す
+  const ents = [];
+  let i = 0;
+  while (i < pairs.length && !(pairs[i][0] === 2 && pairs[i][1] === 'ENTITIES' && pairs[i - 1] && pairs[i - 1][1] === 'SECTION')) i++;
+  if (i >= pairs.length) i = 0;
+  let cur = null;
+  for (; i < pairs.length; i++) {
+    const [code, val] = pairs[i];
+    if (code === 0) {
+      if (cur) ents.push(cur);
+      if (val === 'ENDSEC' || val === 'EOF') { cur = null; break; }
+      cur = { type: val, g: [] };
+    } else if (cur) cur.g.push([code, val]);
+  }
+  if (cur) ents.push(cur);
+  return ents;
+}
+
+function importDXF(text) {
+  const raw = parseDXF(text);
+  const shapes = []; // {type:'line',a,b} {type:'circle',c,r} {type:'arc',c,r,a0,a1} {type:'point',p}
+  const first = (e, code, def = 0) => { const f = e.g.find((p) => p[0] === code); return f ? parseFloat(f[1]) : def; };
+  const bulgeSeg = (p1, p2, b) => {
+    if (!b || Math.abs(b) < 1e-9) { shapes.push({ type: 'line', a: p1, b: p2 }); return; }
+    const th = 4 * Math.atan(Math.abs(b));
+    const chord = G.dist(p1, p2); if (chord < 1e-12) return;
+    const s = chord / 2;
+    const r = s / Math.sin(th / 2);
+    const d = s / Math.tan(th / 2) * Math.sign(b);
+    const nL = G.perp(G.norm(G.sub(p2, p1)));
+    const c = G.add(G.mid(p1, p2), G.mul(nL, d));
+    const [sa, sb] = b > 0 ? [p1, p2] : [p2, p1];
+    shapes.push({ type: 'arc', c, r, a0: G.ang(G.sub(sa, c)), a1: G.ang(G.sub(sb, c)) });
+  };
+  for (let k = 0; k < raw.length; k++) {
+    const e = raw[k];
+    switch (e.type) {
+      case 'LINE':
+        shapes.push({ type: 'line', a: { x: first(e, 10), y: first(e, 20) }, b: { x: first(e, 11), y: first(e, 21) } });
+        break;
+      case 'CIRCLE':
+        shapes.push({ type: 'circle', c: { x: first(e, 10), y: first(e, 20) }, r: first(e, 40) });
+        break;
+      case 'ARC': {
+        const a0 = first(e, 50) * Math.PI / 180, a1 = first(e, 51) * Math.PI / 180;
+        shapes.push({ type: 'arc', c: { x: first(e, 10), y: first(e, 20) }, r: first(e, 40), a0, a1 });
+        break;
+      }
+      case 'POINT':
+        shapes.push({ type: 'point', p: { x: first(e, 10), y: first(e, 20) } });
+        break;
+      case 'LWPOLYLINE': {
+        const closed = (first(e, 70) & 1) === 1;
+        const vs = [];
+        for (const [code, val] of e.g) {
+          if (code === 10) vs.push({ x: parseFloat(val), y: 0, b: 0 });
+          else if (code === 20 && vs.length) vs[vs.length - 1].y = parseFloat(val);
+          else if (code === 42 && vs.length) vs[vs.length - 1].b = parseFloat(val);
+        }
+        for (let j = 0; j + 1 < vs.length; j++) bulgeSeg(vs[j], vs[j + 1], vs[j].b);
+        if (closed && vs.length > 2) bulgeSeg(vs[vs.length - 1], vs[0], vs[vs.length - 1].b);
+        break;
+      }
+      case 'POLYLINE': {
+        const closed = (first(e, 70) & 1) === 1;
+        const vs = [];
+        while (k + 1 < raw.length && raw[k + 1].type === 'VERTEX') { k++; const v = raw[k]; vs.push({ x: first(v, 10), y: first(v, 20), b: first(v, 42) }); }
+        if (k + 1 < raw.length && raw[k + 1].type === 'SEQEND') k++;
+        for (let j = 0; j + 1 < vs.length; j++) bulgeSeg(vs[j], vs[j + 1], vs[j].b);
+        if (closed && vs.length > 2) bulgeSeg(vs[vs.length - 1], vs[0], vs[vs.length - 1].b);
+        break;
+      }
+    }
+  }
+  return shapes;
+}
+
+// 読み込んだ図形をスケッチに追加（同じ位置の端点は共有）
+function addShapes(shapes) {
+  const grid = new Map();
+  const key = (p) => Math.round(p.x * 1e4) + ',' + Math.round(p.y * 1e4);
+  const ptAt = (p) => {
+    const k = key(p);
+    if (grid.has(k)) return grid.get(k);
+    const id = addPt(p.x, p.y); grid.set(k, id); return id;
+  };
+  let n = 0;
+  for (const s of shapes) {
+    if (s.type === 'line') { if (G.dist(s.a, s.b) < 1e-9) continue; addLine(ptAt(s.a), ptAt(s.b)); n++; }
+    else if (s.type === 'circle') { if (s.r <= 0) continue; addCircle(addPt(s.c.x, s.c.y), s.r); n++; }
+    else if (s.type === 'arc') {
+      if (s.r <= 0) continue;
+      const pa = G.add(s.c, G.polar(s.r, s.a0)), pb = G.add(s.c, G.polar(s.r, s.a1));
+      addArc(addPt(s.c.x, s.c.y), ptAt(pa), ptAt(pb)); n++;
+    } else if (s.type === 'point') { addPt(s.p.x, s.p.y, { user: true }); n++; }
+  }
+  return n;
+}
