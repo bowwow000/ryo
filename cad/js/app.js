@@ -805,17 +805,17 @@ const hud = {
   },
 };
 
-// 寸法をダブルクリック: 参照寸法なら駆動寸法にできるか試してから値を編集
+// 寸法をダブルクリック: 値を編集（参照寸法は測った値なので変えられない）
 function openDim(cid) {
   const c = doc.cons[cid];
-  if (c.ref && !setDimRef([cid], false, true)) { toast('形が決まっているので値は変えられません（参照寸法）'); return; }
+  if (c.ref) { toast('参照寸法は値を変えられません（右クリック →「形を決める」をオンにすると変更できます）'); return; }
   editDim(cid);
 }
 // 駆動寸法 ⇔ 参照寸法
 function setDimRef(ids, ref, quiet) {
   return commit(() => {
     for (const id of ids) { const c = doc.cons[id]; if (ref) c.ref = true; else { measureDim(c); delete c.ref; } }
-  }, ref ? {} : { check: true, quiet });
+  }, ref ? {} : { check: true, quiet: true });
 }
 function dimMenu(cid, x, y) {
   const k = 'k:' + cid;
@@ -823,14 +823,12 @@ function dimMenu(cid, x, y) {
   const ids = [...sel].filter((s) => s[0] === 'k' && doc.cons[s.slice(2)] && isDim(doc.cons[s.slice(2)])).map((s) => s.slice(2));
   const c = doc.cons[cid];
   redraw();
+  const chk = (on) => (on ? '✓ ' : '\u3000 ');
   popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [
-    { label: '値を変更', act: () => openDim(cid) },
-    c.ref
-      ? { label: '駆動寸法にする（形を決める）', act: () => setDimRef(ids, false) }
-      : { label: '参照寸法にする（測って表示するだけ）', act: () => setDimRef(ids, true) },
-    c.noPrint
-      ? { label: '図面に表示する', act: () => commit(() => { for (const id of ids) delete doc.cons[id].noPrint; }) }
-      : { label: '図面に表示しない（DXFに出さない）', act: () => commit(() => { for (const id of ids) doc.cons[id].noPrint = true; }) },
+    { label: c.ref ? '値を変更（参照寸法は不可）' : '値を変更', disabled: !!c.ref, act: () => openDim(cid) },
+    { sep: true },
+    { label: chk(!c.ref) + '形を決める（オフ: 参照寸法＝測って表示するだけ）', act: () => { if (!setDimRef(ids, !c.ref)) toast('形がもう決まっているので、形を決める寸法にはできません'); } },
+    { label: chk(!c.noPrint) + '図面に出す（オフ: 画面だけ・DXFに出さない）', act: () => commit(() => { for (const id of ids) { if (c.noPrint) delete doc.cons[id].noPrint; else doc.cons[id].noPrint = true; } }) },
     { sep: true },
     { label: '削除', danger: true, act: () => { commit(() => deleteItems(ids.map((i) => 'k:' + i))); sel.clear(); } },
   ]);
