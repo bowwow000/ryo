@@ -13,7 +13,7 @@ function buildSystem(lock) {
   const X = [];
   for (const id in doc.pts) {
     const p = doc.pts[id];
-    if (p.fixed || lock.has(id)) continue;
+    if (p.fixed || p.anno || lock.has(id)) continue;   // anno = 文字の基準点（拘束の対象外）
     idx[id] = X.length; X.push(p.x, p.y);
   }
   for (const id in doc.ents) {

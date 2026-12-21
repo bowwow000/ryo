@@ -22,7 +22,7 @@ function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringif
 const COL = {
   bg: '#fbfcfd', grid1: '#eef1f5', grid2: '#dde3ea', axisX: '#e46a6a', axisY: '#45ad65',
   free: '#1d6ad6', full: '#16191d', cons: '#e0861b', sel: '#00a2ff', hover: '#6fb8ff',
-  dim: '#30363d', preview: '#1d6ad6', fixed: '#c0392b', trim: '#e5242b', snap: '#ff8a00',
+  dim: '#30363d', text: '#16191d', preview: '#1d6ad6', fixed: '#c0392b', trim: '#e5242b', snap: '#ff8a00',
 };
 
 let sel = new Set();        // 'p:<id>' | 'e:<id>' | 'k:<id>'
@@ -123,6 +123,7 @@ function pick(sx, sy, f = {}) {
   let best = null, bd = 8;
   if (f.pts) {
     for (const id in doc.pts) {
+      if (doc.pts[id].anno) continue;
       const s = toS(doc.pts[id]);
       const d = Math.hypot(s.x - sx, s.y - sy);
       if (d < bd) { bd = d; best = 'p:' + id; }
@@ -162,7 +163,7 @@ function snapPoint(sx, sy, o = {}) {
   if (!settings.osnap) { gs(); return res; }
   let best = null, bd = 9;
   for (const id in doc.pts) {
-    if (ex.has(id)) continue;
+    if (ex.has(id) || doc.pts[id].anno) continue;
     const s = toS(doc.pts[id]); const d = Math.hypot(s.x - sx, s.y - sy);
     if (d < bd) { bd = d; best = id; }
   }
@@ -178,7 +179,7 @@ function snapPoint(sx, sy, o = {}) {
   if (best) return best;
   bd = 7;
   for (const id in doc.ents) {
-    if (exE.has(id)) continue;
+    if (exE.has(id) || !isGeo(doc.ents[id])) continue;
     const n = nearestOnEnt(doc.ents[id], w); const d = n.d * view.s;
     if (d < bd) { bd = d; best = { x: n.p.x, y: n.p.y, kind: 'on', eid: id, guides: [] }; }
   }
@@ -187,7 +188,7 @@ function snapPoint(sx, sy, o = {}) {
   let gx = null, gy = null, dx = 6, dy = 6;
   const extra = o.extraPts || [];
   const cand = [];
-  for (const id in doc.pts) if (!ex.has(id)) cand.push(doc.pts[id]);
+  for (const id in doc.pts) if (!ex.has(id) && !doc.pts[id].anno) cand.push(doc.pts[id]);
   cand.push(...extra);
   for (const p of cand) {
     const s = toS(p);
@@ -410,6 +411,7 @@ function traceShape(sh) {
 }
 
 function render() {
+  if (textDraft && textDraft.place) textDraft.place();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
   if (settings.grid) drawGrid();
@@ -422,6 +424,11 @@ function render() {
   for (const e of order) {
     const k = 'e:' + e.id;
     const isSel = sel.has(k), isHov = hoverKey === k || hl.has(k);
+    if (e.type === 'text') {
+      if (textDraft && textDraft.editId === e.id) continue;
+      drawText(e, isSel ? COL.sel : isHov ? COL.hover : COL.text, isSel || isHov);
+      continue;
+    }
     if (isSel || isHov) {
       tracePath(e); ctx.strokeStyle = isSel ? 'rgba(0,162,255,.25)' : 'rgba(111,184,255,.3)'; ctx.lineWidth = 7; ctx.setLineDash([]); ctx.stroke();
     }
@@ -439,7 +446,7 @@ function render() {
   for (const id in doc.pts) {
     if (id === 'O') continue;
     const p = doc.pts[id];
-    if (!used.has(id) && !p.user) continue;
+    if (p.anno || (!used.has(id) && !p.user)) continue;
     const s = toS(p); const k = 'p:' + id;
     const isSel = sel.has(k), isHov = hoverKey === k || hl.has(k);
     const sz = isSel || isHov ? 7 : 5;
@@ -461,7 +468,35 @@ function render() {
   if (settings.glyphs) drawGlyphs(); else glyphBoxes = [];
 
   if (tool && tool.draw) { ctx.save(); tool.draw(); ctx.restore(); }
+  if (textDraft && textDraft.str) {
+    drawText({ type: 'text', str: textDraft.str, h: textDraft.h, ang: textDraft.ang, p: '__draft' }, COL.preview, true, textDraft.pos);
+  }
   drawSnap();
+}
+
+// 文字の描画（pos を渡すと基準点の代わりに使う＝入力中のプレビュー）
+function drawText(e, color, box, pos) {
+  const o = toS(pos || PT(e.p));
+  const fs = e.h * view.s;
+  const a = -(e.ang || 0) * Math.PI / 180;
+  ctx.save();
+  ctx.translate(o.x, o.y); ctx.rotate(a);
+  if (fs < 1.5) {
+    // 小さすぎて読めないときは枠だけ
+    const w = Math.max(...textLines(e).map((l) => textWidth(l))) * fs;
+    ctx.fillStyle = color; ctx.globalAlpha = 0.35; ctx.fillRect(0, -fs, Math.max(w, 1), Math.max(fs, 1)); ctx.globalAlpha = 1;
+  } else {
+    ctx.font = `${fs}px ${TEXT_FONT}`; ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    textLines(e).forEach((line, i) => ctx.fillText(line, 0, i * TEXT_LINE * fs));
+  }
+  if (box) {
+    const b = textLocalBox(e);
+    ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    ctx.strokeRect(b.x0 * view.s - 2, -b.y1 * view.s - 2, (b.x1 - b.x0) * view.s + 4, (b.y1 - b.y0) * view.s + 4);
+    ctx.setLineDash([]);
+    ctx.fillStyle = color; ctx.fillRect(-2.5, -2.5, 5, 5);
+  }
+  ctx.restore();
 }
 
 function drawGrid() {
@@ -772,6 +807,7 @@ TOOLS.select = () => {
       if (!k) return;
       const [t, id] = splitKey(k);
       if (t === 'k' && isDim(doc.cons[id])) editDim(id);
+      else if (t === 'e' && ENT(id).type === 'text') openTextEditor(PT(ENT(id).p), id);
       else if (t === 'e') { for (const e of connectedEnts(id)) sel.add('e:' + e); redraw(); }
     },
     reset() { st = null; },
@@ -793,11 +829,11 @@ function connectedEnts(eid) {
   const out = new Set([eid]); const queue = [eid];
   const byPt = new Map();
   for (const id in doc.ents) {
-    const e = doc.ents[id]; if (e.type === 'circle') continue;
+    const e = doc.ents[id]; if (e.type !== 'line' && e.type !== 'arc') continue;
     for (const p of [e.a, e.b]) { if (!byPt.has(p)) byPt.set(p, []); byPt.get(p).push(id); }
   }
   while (queue.length) {
-    const e = ENT(queue.pop()); if (e.type === 'circle') continue;
+    const e = ENT(queue.pop()); if (e.type !== 'line' && e.type !== 'arc') continue;
     for (const p of [e.a, e.b]) for (const n of byPt.get(p) || []) if (!out.has(n)) { out.add(n); queue.push(n); }
   }
   return out;
@@ -1200,6 +1236,103 @@ TOOLS.point = () => ({
   move(sx, sy) { snapNow = snapPoint(sx, sy); redraw(); },
 });
 
+// ---------- 文字 ----------
+let textDraft = null;     // 入力中の文字 { pos, str, h, ang, editId }
+let lastTextH = null, lastTextAng = 0;
+function niceNum(v) {
+  const p = 10 ** Math.floor(Math.log10(v));
+  return [1, 2, 2.5, 5, 10].map((m) => m * p).reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+}
+function openTextEditor(pos, editId) {
+  closeTextEditor(false);
+  const e = editId ? ENT(editId) : null;
+  textDraft = {
+    pos: { x: pos.x, y: pos.y }, editId: editId || null,
+    str: e ? e.str : '', h: e ? e.h : (lastTextH || niceNum(18 / view.s)), ang: e ? e.ang || 0 : lastTextAng,
+  };
+  const box = document.createElement('div');
+  box.id = 'text-edit';
+  box.innerHTML = `
+    <textarea rows="1" placeholder="文字を入力" spellcheck="false"></textarea>
+    <div class="row">
+      <label>高さ <input data-k="h" type="text" inputmode="decimal"> mm</label>
+      <label>角度 <input data-k="ang" type="text" inputmode="decimal"> °</label>
+      <button class="ok">OK</button>
+    </div>
+    <div class="tip">Enter: 確定　Shift+Enter: 改行　Esc: 取消</div>`;
+  stage.appendChild(box);
+  const ta = box.querySelector('textarea');
+  const hIn = box.querySelector('[data-k="h"]'), aIn = box.querySelector('[data-k="ang"]');
+  ta.value = textDraft.str; hIn.value = fmtNum(textDraft.h, 3); aIn.value = fmtNum(textDraft.ang, 2);
+  const fit = () => { ta.rows = Math.min(8, Math.max(1, ta.value.split('\n').length)); };
+  const place = () => {
+    const s = toS(textDraft.pos);
+    const below = s.y + 14;
+    box.style.left = Math.max(4, Math.min(W - box.offsetWidth - 4, s.x)) + 'px';
+    box.style.top = Math.max(4, Math.min(H - box.offsetHeight - 4, below)) + 'px';
+  };
+  const sync = () => {
+    textDraft.str = ta.value;
+    const h = evalExpr(hIn.value), an = evalExpr(aIn.value);
+    if (isFinite(h) && h > 0) textDraft.h = h;
+    if (isFinite(an)) textDraft.ang = an;
+    fit(); redraw();
+  };
+  for (const el of [ta, hIn, aIn]) {
+    el.addEventListener('input', sync);
+    el.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) { ev.preventDefault(); closeTextEditor(true); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); closeTextEditor(false); }
+      else if (ev.key === 'Enter' && el !== ta) ev.preventDefault();
+    });
+  }
+  box.querySelector('.ok').addEventListener('click', () => closeTextEditor(true));
+  fit(); place();
+  textDraft.place = place;
+  ta.focus(); ta.select();
+  setTimeout(() => { if (document.activeElement !== ta) { ta.focus(); ta.select(); } }, 0);
+  redraw();
+}
+function closeTextEditor(apply) {
+  const box = $('#text-edit');
+  const d = textDraft;
+  textDraft = null;
+  if (box) box.remove();
+  if (!d) return;
+  if (apply) {
+    const str = d.str.replace(/\s+$/, '');
+    if (d.editId) {
+      commit(() => {
+        const e = ENT(d.editId); if (!e) return false;
+        if (!str) { delete doc.ents[d.editId]; return; }
+        e.str = str; e.h = d.h; e.ang = d.ang;
+      });
+    } else if (str) {
+      commit(() => { addText(addPt(d.pos.x, d.pos.y, { anno: true }), str, d.h, d.ang); });
+      lastTextH = d.h; lastTextAng = d.ang;
+    }
+  }
+  cv.focus();
+  redraw();
+}
+TOOLS.text = () => ({
+  hint: 'クリックで文字の位置（1行目の左下）を指定 → 文字・高さ・角度を入力して Enter／既存の文字はダブルクリックで編集',
+  down(ev, sx, sy) {
+    if (ev.button !== 0) return;
+    const sn = snapPoint(sx, sy);
+    openTextEditor(sn);
+    snapNow = null;
+  },
+  move(sx, sy) { if (!textDraft) snapNow = snapPoint(sx, sy); redraw(); },
+  dbl(sx, sy) {
+    const k = pick(sx, sy, { pts: false, glyphs: false, dims: false, entFilter: (e) => e.type === 'text' });
+    if (k) openTextEditor(PT(ENT(k.slice(2)).p), k.slice(2));
+  },
+  esc() { if (textDraft) { closeTextEditor(false); return true; } return false; },
+  stop() { closeTextEditor(true); },
+});
+
 // ---------- スケッチ寸法 ----------
 TOOLS.dim = () => {
   let picks = [];   // { k, w }
@@ -1210,7 +1343,7 @@ TOOLS.dim = () => {
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
       if (ev.button !== 0) return;
-      const k = pick(sx, sy, { glyphs: false, dims: false });
+      const k = pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo });
       const w = toW(sx, sy);
       if (temp) {
         if (k && T.canExtend(k)) { picks.push({ k, w }); sel.add(k); T.build(w); redraw(); return; }
@@ -1266,7 +1399,7 @@ TOOLS.dim = () => {
     move(sx, sy) {
       const w = toW(sx, sy);
       if (temp) { T.build(w); }
-      else hoverKey = pick(sx, sy, { glyphs: false, dims: false });
+      else hoverKey = pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo });
       redraw();
     },
     create() {
@@ -1352,7 +1485,7 @@ TOOLS.trim = () => {
   const T = {
     hint: '消したい部分にマウスを合わせてクリック（交点で区切られた部分が消えます）',
     move(sx, sy) {
-      const k = pick(sx, sy, { pts: false, glyphs: false, dims: false });
+      const k = pick(sx, sy, { pts: false, glyphs: false, dims: false, entFilter: isGeo });
       plan = k ? trimPlan(k.slice(2), toW(sx, sy)) : null;
       redraw();
     },
@@ -1443,7 +1576,7 @@ TOOLS.offset = () => {
   const T = {
     hint: 'オフセットする線をクリック（つながった線はまとめて）→ マウスで方向、数字キーで距離 → クリック／Enter',
     start() {
-      const ents = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
+      const ents = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2)).filter((id) => isGeo(ENT(id)));
       if (ents.length) { chains = orderChains(ents); hud.open([{ k: 'd', label: '距離' }]); }
     },
     reset() { chains = null; pv = null; hud.close(); },
@@ -1451,7 +1584,7 @@ TOOLS.offset = () => {
       if (ev.button === 2) { T.reset(); redraw(); return; }
       if (ev.button !== 0) return;
       if (!chains) {
-        const k = pick(sx, sy, { pts: false, glyphs: false, dims: false });
+        const k = pick(sx, sy, { pts: false, glyphs: false, dims: false, entFilter: isGeo });
         if (!k) return;
         const id = k.slice(2);
         chains = orderChains([...connectedEnts(id)]);
@@ -1462,7 +1595,7 @@ TOOLS.offset = () => {
       T.place();
     },
     move(sx, sy) {
-      if (!chains) { hoverKey = pick(sx, sy, { pts: false, glyphs: false, dims: false }); redraw(); return; }
+      if (!chains) { hoverKey = pick(sx, sy, { pts: false, glyphs: false, dims: false, entFilter: isGeo }); redraw(); return; }
       const m = toW(sx, sy);
       let best = null;
       for (const ch of chains) for (const it of ch.items) {
@@ -1643,6 +1776,7 @@ TOOLS.mirror = () => {
         list.sort((x, y) => (ENT(x).type === 'arc' ? 0 : 1) - (ENT(y).type === 'arc' ? 0 : 1));
         for (const id of list) {
           const e = ENT(id);
+          if (e.type === 'text') { const q = refl(PT(e.p)); addText(addPt(q.x, q.y, { anno: true }), e.str, e.h, e.ang); continue; }
           if (e.type === 'line') addLine(mp(e.a), mp(e.b), e.cons);
           else if (e.type === 'circle') { const n = addCircle(mp(e.c), e.r, e.cons); addCon({ type: 'equal', e: id, f: n }); }
           else {
@@ -1679,6 +1813,7 @@ TOOLS.paste = () => {
       for (const id in clipboard.ents) {
         const e = clipboard.ents[id]; const P = (pid) => ({ x: clipboard.pts[pid].x + off.x, y: clipboard.pts[pid].y + off.y });
         if (e.type === 'line') strokePreview({ type: 'line', a: P(e.a), b: P(e.b) });
+        else if (e.type === 'text') drawText(e, COL.preview, false, P(e.p));
         else if (e.type === 'circle') strokePreview({ type: 'circle', c: P(e.c), r: e.r });
         else { const c = P(e.c), a = P(e.a), b = P(e.b); strokePreview({ type: 'arc', c, r: G.dist(a, c), a0: G.ang(G.sub(a, c)), a1: G.ang(G.sub(b, c)) }); }
       }
@@ -1778,7 +1913,7 @@ TOOLS.con = (type) => {
   const T = {
     hint: `${CON_INFO[type].label}: ${CON_INFO[type].hint}`,
     start() {
-      const keys = [...sel].filter((k) => k[0] === 'p' || k[0] === 'e');
+      const keys = [...sel].filter((k) => k[0] === 'p' || (k[0] === 'e' && isGeo(ENT(k.slice(2)))));
       if (keys.length) {
         const r = applyCon(type, keys);
         if (r.done) { sel.clear(); setTimeout(() => setTool('select')); return; }
@@ -1790,7 +1925,7 @@ TOOLS.con = (type) => {
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
       if (ev.button !== 0) return;
-      const k = pick(sx, sy, { glyphs: false, dims: false });
+      const k = pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo });
       if (!k) return;
       if (picks.includes(k)) { picks = picks.filter((x) => x !== k); sel.delete(k); redraw(); return; }
       picks.push(k); sel.add(k);
@@ -1932,6 +2067,7 @@ const SVG = {
   circle: '<circle cx="12" cy="12" r="8"/><path d="M12 12h8" stroke-dasharray="2 2"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/>',
   arc: '<path d="M4 18a9 9 0 0 1 16 0"/><rect x="2" y="16" width="4" height="4" fill="#fff"/><rect x="18" y="16" width="4" height="4" fill="#fff"/>',
   point: '<path d="M12 5v14M5 12h14"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/>',
+  text: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
   trim: '<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M7.7 16L17 4M16.3 16L7 4"/>',
   offset: '<path d="M4 19V9a5 5 0 0 1 5-5h11"/><path d="M8.5 20v-9a3 3 0 0 1 3-3H20" stroke-dasharray="2.5 2"/>',
   fillet: '<path d="M4 4v6a10 10 0 0 0 10 10h6"/><path d="M4 12v8h8" stroke-dasharray="2 2"/>',
@@ -1959,6 +2095,7 @@ const RIBBON = [
     { id: 'circle', label: '円', icon: 'circle', tool: 'circle', key: 'C' },
     { id: 'arc', label: '3点円弧', icon: 'arc', tool: 'arc', key: 'A' },
     { id: 'point', label: '点', icon: 'point', tool: 'point', key: 'P' },
+    { id: 'text', label: 'テキスト', icon: 'text', tool: 'text', key: 'Shift+T', tip: '文字を記入（ダブルクリックで編集）' },
   ] },
   { group: '修正', items: [
     { id: 'trim', label: 'トリム', icon: 'trim', tool: 'trim', key: 'T' },
@@ -2023,8 +2160,13 @@ function buildPalette() {
 let pan = null, spaceDown = false;
 function evPos(ev) { const r = cv.getBoundingClientRect(); return { sx: ev.clientX - r.left, sy: ev.clientY - r.top }; }
 cv.addEventListener('pointerdown', (ev) => {
-  cv.focus();
   const { sx, sy } = evPos(ev);
+  if (textDraft && ev.button === 0 && !spaceDown) {
+    // 入力中に作図領域をクリック → 確定（文字ツールならその位置に次の文字）
+    closeTextEditor(true);
+    return;
+  }
+  cv.focus();
   mouse.sx = sx; mouse.sy = sy;
   if (ev.button === 1 || (ev.button === 0 && spaceDown)) {
     ev.preventDefault();
@@ -2067,13 +2209,25 @@ const KEYS = {
   l: () => setTool('line'), r: () => setTool('rect'), R: () => setTool('rect', true), c: () => setTool('circle'),
   a: () => setTool('arc'), p: () => setTool('point'), d: () => setTool('dim'), t: () => setTool('trim'),
   o: () => setTool('offset'), f: () => setTool('fillet'), m: () => setTool('mirror'), x: toggleConstruction,
-  h: () => setTool('con', 'hv'), s: () => setTool('select'),
+  h: () => setTool('con', 'hv'), s: () => setTool('select'), T: () => setTool('text'),
 };
 window.addEventListener('keydown', (ev) => {
   const tg = ev.target;
   if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'SELECT' || tg.tagName === 'TEXTAREA')) return;
   const mod = ev.ctrlKey || ev.metaKey;
   const k = ev.key;
+  // 文字の入力中はショートカットにせず入力欄へ
+  const ta = textDraft && $('#text-edit textarea');
+  if (ta) {
+    if (k === 'Escape') { closeTextEditor(false); return; }
+    ta.focus();
+    if (k.length === 1 && !mod) {
+      ev.preventDefault();
+      ta.setRangeText(k, ta.selectionStart, ta.selectionEnd, 'end');
+      ta.dispatchEvent(new Event('input'));
+    }
+    return;
+  }
   if (mod) {
     const kl = k.toLowerCase();
     if (kl === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }

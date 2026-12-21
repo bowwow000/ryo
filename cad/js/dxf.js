@@ -10,7 +10,7 @@ function exportDXF(opts) {
   const out = [];
   const g = (code, val) => { out.push(String(code), String(val)); };
   const num = (v) => (Math.round(v * 1e6) / 1e6).toString();
-  const layers = ['0', 'CONSTRUCTION', 'DIM'];
+  const layers = ['0', 'CONSTRUCTION', 'DIM', 'TEXT'];
 
   g(0, 'SECTION'); g(2, 'HEADER');
   g(9, '$ACADVER'); g(1, 'AC1009');
@@ -26,7 +26,7 @@ function exportDXF(opts) {
   g(0, 'LTYPE'); g(2, 'DASHED'); g(70, 0); g(3, '__ __ __'); g(72, 65); g(73, 2); g(40, 9); g(49, 6); g(49, -3);
   g(0, 'ENDTAB');
   g(0, 'TABLE'); g(2, 'LAYER'); g(70, layers.length);
-  const lcolor = { '0': 7, CONSTRUCTION: 30, DIM: 3 };
+  const lcolor = { '0': 7, CONSTRUCTION: 30, DIM: 3, TEXT: 7 };
   for (const l of layers) { g(0, 'LAYER'); g(2, l); g(70, 0); g(62, lcolor[l]); g(6, l === 'CONSTRUCTION' ? 'DASHED' : 'CONTINUOUS'); }
   g(0, 'ENDTAB');
   g(0, 'ENDSEC');
@@ -35,6 +35,15 @@ function exportDXF(opts) {
   const line = (a, b, layer) => { g(0, 'LINE'); g(8, layer); g(10, num(a.x)); g(20, num(a.y)); g(30, 0); g(11, num(b.x)); g(21, num(b.y)); g(31, 0); };
   for (const id in doc.ents) {
     const e = doc.ents[id];
+    if (e.type === 'text') {
+      textLines(e).forEach((str, i) => {
+        if (!str) return;
+        const p = textToWorld(e, { x: 0, y: -i * TEXT_LINE * e.h });
+        g(0, 'TEXT'); g(8, 'TEXT'); g(10, num(p.x)); g(20, num(p.y)); g(30, 0); g(40, num(e.h)); g(1, str);
+        if (e.ang) g(50, num(e.ang));
+      });
+      continue;
+    }
     if (e.cons && !opts.construction) continue;
     const layer = e.cons ? 'CONSTRUCTION' : '0';
     if (e.type === 'line') line(PT(e.a), PT(e.b), layer);
@@ -82,15 +91,34 @@ function exportDXF(opts) {
   return encodeSJIS(out.join('\r\n') + '\r\n');
 }
 
-// ASCII 以外は寸法記号程度なので必要な文字だけ Shift_JIS に変換
+// Shift_JIS に変換（ブラウザには Shift_JIS のエンコーダーがないので、デコーダーから対応表を作る）
+let _sjis = null;
+function sjisMap() {
+  if (_sjis) return _sjis;
+  _sjis = new Map();
+  const dec = new TextDecoder('shift_jis');
+  for (let b = 0xa1; b <= 0xdf; b++) _sjis.set(dec.decode(new Uint8Array([b])), [b]);
+  for (let lead = 0x81; lead <= 0xfc; lead++) {
+    if (lead > 0x9f && lead < 0xe0) continue;
+    for (let tr = 0x40; tr <= 0xfc; tr++) {
+      if (tr === 0x7f) continue;
+      const ch = dec.decode(new Uint8Array([lead, tr]));
+      if (ch.length === 1 && ch !== '\ufffd' && !_sjis.has(ch)) _sjis.set(ch, [lead, tr]);
+    }
+  }
+  return _sjis;
+}
+// Shift_JIS にない似た文字の置き換え
+const SJIS_ALT = { '\u301c': '\uff5e', '\u2212': '\uff0d', '\u2014': '\u2015', '\u2016': '\u2225', '\u00a2': '\uffe0', '\u00a3': '\uffe1', '\u00ac': '\uffe2', 'Ø': 'φ', 'ø': 'φ' };
 function encodeSJIS(str) {
-  const map = { 'φ': [0x83, 0xd3], '°': [0x81, 0x8b], 'Ø': [0x83, 0xd3], '∠': [0x81, 0xda] };
+  const map = sjisMap();
   const bytes = [];
-  for (const ch of str) {
-    const code = ch.charCodeAt(0);
-    if (code < 0x80) bytes.push(code);
-    else if (map[ch]) bytes.push(...map[ch]);
-    else bytes.push(0x3f);
+  for (let ch of str) {
+    const code = ch.codePointAt(0);
+    if (code < 0x80) { bytes.push(code); continue; }
+    if (SJIS_ALT[ch]) ch = SJIS_ALT[ch];
+    const b = map.get(ch);
+    if (b) bytes.push(...b); else bytes.push(0x3f);
   }
   return new Uint8Array(bytes);
 }
@@ -124,6 +152,11 @@ function parseDXF(text) {
   return ents;
 }
 
+// DXF の制御コード（%%c など）を記号に
+function dxfText(s) {
+  return s.replace(/%%[cC]/g, 'φ').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%%/g, '%').replace(/%%[uUoOkK]/g, '');
+}
+
 function importDXF(text) {
   const raw = parseDXF(text);
   const shapes = []; // {type:'line',a,b} {type:'circle',c,r} {type:'arc',c,r,a0,a1} {type:'point',p}
@@ -152,6 +185,25 @@ function importDXF(text) {
       case 'ARC': {
         const a0 = first(e, 50) * Math.PI / 180, a1 = first(e, 51) * Math.PI / 180;
         shapes.push({ type: 'arc', c: { x: first(e, 10), y: first(e, 20) }, r: first(e, 40), a0, a1 });
+        break;
+      }
+      case 'TEXT': {
+        const str = dxfText(e.g.find((p) => p[0] === 1)?.[1] || '');
+        // 揃え位置が指定されている場合も、まずは 10/20（左下）を使う
+        if (str) shapes.push({ type: 'text', p: { x: first(e, 10), y: first(e, 20) }, h: first(e, 40, 2.5), ang: first(e, 50), str });
+        break;
+      }
+      case 'MTEXT': {
+        const raw = e.g.filter((p) => p[0] === 3).map((p) => p[1]).join('') + (e.g.find((p) => p[0] === 1)?.[1] || '');
+        const str = dxfText(raw.replace(/\\P/g, '\n').replace(/\\[A-Za-z][^;\\{}]*;/g, '').replace(/[{}]/g, ''));
+        const h = first(e, 40, 2.5);
+        let ang = first(e, 50);
+        const dx = first(e, 11, NaN), dy = first(e, 21, NaN);
+        if (isFinite(dx) && isFinite(dy) && (dx || dy)) ang = Math.atan2(dy, dx) * 180 / Math.PI;
+        const att = first(e, 71, 1);
+        const p = { x: first(e, 10), y: first(e, 20) };
+        if (att <= 3) { const a = ang * Math.PI / 180; p.x += h * Math.sin(a); p.y -= h * Math.cos(a); }  // 上揃え → 1行目の左下へ
+        if (str) shapes.push({ type: 'text', p, h, ang, str });
         break;
       }
       case 'POINT':
@@ -201,6 +253,7 @@ function addShapes(shapes) {
       const pa = G.add(s.c, G.polar(s.r, s.a0)), pb = G.add(s.c, G.polar(s.r, s.a1));
       addArc(addPt(s.c.x, s.c.y), ptAt(pa), ptAt(pb)); n++;
     } else if (s.type === 'point') { addPt(s.p.x, s.p.y, { user: true }); n++; }
+    else if (s.type === 'text') { addText(addPt(s.p.x, s.p.y, { anno: true }), s.str, s.h > 0 ? s.h : 2.5, s.ang || 0); n++; }
   }
   return n;
 }

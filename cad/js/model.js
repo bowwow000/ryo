@@ -2,7 +2,8 @@
 // ============================================================
 // スケッチのデータ（点・図形・拘束）
 //   pts : { id: {id, x, y, fixed?, user?} }      原点は 'O'
-//   ents: { id: {id, type:'line', a, b, cons} | {type:'circle', c, r} | {type:'arc', c, a, b} }
+//   ents: { id: {id, type:'line', a, b, cons} | {type:'circle', c, r} | {type:'arc', c, a, b}
+//          | {type:'text', p, str, h, ang} }
 //         円弧は中心 c から a → b へ反時計回り
 //   cons: { id: {id, type, p?, q?, e?, f?, g?, v?, pos?, ...} }
 //         p,q = 点の参照 / e,f,g = 図形の参照 / v = 寸法値
@@ -20,6 +21,8 @@ function addPt(x, y, extra) { const id = nid('p'); doc.pts[id] = Object.assign({
 function addLine(a, b, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'line', a, b, cons }; return id; }
 function addCircle(c, r, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'circle', c, r, cons }; return id; }
 function addArc(c, a, b, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'arc', c, a, b, cons }; return id; }
+// 文字: 基準点 p（1行目の左下）、高さ h(mm)、角度 ang(度)、str は改行で複数行
+function addText(p, str, h, ang = 0) { const id = nid('e'); doc.ents[id] = { id, type: 'text', p, str, h, ang }; return id; }
 function addCon(o) { const id = nid('k'); doc.cons[id] = Object.assign({ id }, o); return id; }
 
 const PT_FIELDS = ['p', 'q'];
@@ -28,7 +31,36 @@ const DIM_TYPES = new Set(['dist', 'hdist', 'vdist', 'pldist', 'rad', 'dia', 'an
 const isDim = (c) => DIM_TYPES.has(c.type);
 const isCirc = (e) => e && (e.type === 'circle' || e.type === 'arc');
 
-function entPts(e) { return e.type === 'line' ? [e.a, e.b] : e.type === 'circle' ? [e.c] : [e.c, e.a, e.b]; }
+function entPts(e) { return e.type === 'line' ? [e.a, e.b] : e.type === 'circle' ? [e.c] : e.type === 'text' ? [e.p] : [e.c, e.a, e.b]; }
+const isGeo = (e) => e && e.type !== 'text';
+
+// ---------- 文字の大きさ ----------
+const TEXT_FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif';
+const TEXT_LINE = 1.5;   // 行間（文字高さの倍率）
+let _measureCtx = null;
+function textWidth(str) {   // 高さ 1 のときの幅
+  if (!_measureCtx) { _measureCtx = document.createElement('canvas').getContext('2d'); _measureCtx.font = '100px ' + TEXT_FONT; }
+  return _measureCtx.measureText(str).width / 100;
+}
+function textLines(e) { return String(e.str).split('\n'); }
+// 文字の外形（ローカル座標: x 右, y 上。基準点が原点）
+function textLocalBox(e) {
+  const lines = textLines(e);
+  const w = Math.max(...lines.map((l) => textWidth(l))) * e.h;
+  return { x0: 0, x1: Math.max(w, e.h * 0.3), y0: -(lines.length - 1) * TEXT_LINE * e.h - e.h * 0.25, y1: e.h };
+}
+function textToWorld(e, q) {
+  const a = (e.ang || 0) * Math.PI / 180, o = PT(e.p);
+  return { x: o.x + q.x * Math.cos(a) - q.y * Math.sin(a), y: o.y + q.x * Math.sin(a) + q.y * Math.cos(a) };
+}
+function textToLocal(e, p) {
+  const a = (e.ang || 0) * Math.PI / 180, o = PT(e.p); const d = G.sub(p, o);
+  return { x: d.x * Math.cos(a) + d.y * Math.sin(a), y: -d.x * Math.sin(a) + d.y * Math.cos(a) };
+}
+function textCorners(e) {
+  const b = textLocalBox(e);
+  return [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y0 }, { x: b.x1, y: b.y1 }, { x: b.x0, y: b.y1 }].map((q) => textToWorld(e, q));
+}
 function radius(e) { return e.type === 'circle' ? e.r : G.dist(PT(e.a), PT(e.c)); }
 function arcInfo(e) {
   if (e.type === 'circle') return { c: PT(e.c), r: e.r, a0: 0, a1: TAU, sweep: TAU };
@@ -41,6 +73,12 @@ function conEnts(c) { const r = []; for (const k of ENT_FIELDS) if (c[k]) r.push
 
 // ---------- 図形上の最近点・交点 ----------
 function nearestOnEnt(e, p) {
+  if (e.type === 'text') {
+    const b = textLocalBox(e), q = textToLocal(e, p);
+    const c = { x: Math.max(b.x0, Math.min(b.x1, q.x)), y: Math.max(b.y0, Math.min(b.y1, q.y)) };
+    const w = textToWorld(e, c);
+    return { p: w, d: G.dist(p, w), t: 0 };
+  }
   if (e.type === 'line') {
     const { p: q, t } = G.segNearest(p, PT(e.a), PT(e.b));
     return { p: q, d: G.dist(p, q), t };
@@ -81,12 +119,14 @@ function rawInter(e1, e2) {
   return G.ccInter(PT(e1.c), radius(e1), PT(e2.c), radius(e2));
 }
 function entIntersections(e1, e2) {
+  if (!isGeo(e1) || !isGeo(e2)) return [];
   return rawInter(e1, e2).filter((q) => onEntExtent(e1, q) && onEntExtent(e2, q)).map((q) => ({ x: q.x, y: q.y }));
 }
 
 // 図形上のサンプル点（範囲選択・描画用）
 function entSamples(e, n = 32) {
   if (e.type === 'line') return [PT(e.a), PT(e.b)];
+  if (e.type === 'text') { const c = textCorners(e); return [...c, c[0]]; }
   const { c, r, a0, sweep } = arcInfo(e);
   const out = [];
   for (let i = 0; i <= n; i++) out.push(G.add(c, G.polar(r, a0 + sweep * i / n)));
@@ -129,7 +169,7 @@ function mergePts(keep, drop) {
   if (dp.user) kp.user = kp.user || (kp.id !== 'O');
   for (const id in doc.ents) {
     const e = doc.ents[id];
-    for (const k of ['a', 'b', 'c']) if (e[k] === drop) e[k] = keep;
+    for (const k of ['a', 'b', 'c', 'p']) if (e[k] === drop) e[k] = keep;
   }
   for (const id in doc.cons) {
     const c = doc.cons[id];
@@ -167,11 +207,11 @@ function extract(entIds) {
 }
 function insertClip(clip, dx, dy) {
   const map = {};
-  for (const id in clip.pts) { const p = clip.pts[id]; map[id] = addPt(p.x + dx, p.y + dy); }
+  for (const id in clip.pts) { const p = clip.pts[id]; map[id] = addPt(p.x + dx, p.y + dy, p.anno ? { anno: true } : p.user ? { user: true } : undefined); }
   const emap = {}, newIds = [];
   for (const id in clip.ents) {
     const e = { ...clip.ents[id] };
-    for (const k of ['a', 'b', 'c']) if (e[k]) e[k] = map[e[k]];
+    for (const k of ['a', 'b', 'c', 'p']) if (e[k]) e[k] = map[e[k]];
     const nidv = nid('e'); e.id = nidv; doc.ents[nidv] = e; emap[id] = nidv; newIds.push(nidv);
   }
   for (const id in clip.cons) {
