@@ -2612,6 +2612,7 @@ const SVG = {
   open: '<path d="M3 6h6l2 2h10v11H3z"/>',
   save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
   dxf: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>',
+  print: '<path d="M7 9V4h10v5M7 17H4v-7a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v7h-3"/><path d="M7 14h10v6H7z"/>',
   line: '<path d="M6 18L18 6"/><rect x="3.5" y="15.5" width="5" height="5" fill="#fff"/><rect x="15.5" y="3.5" width="5" height="5" fill="#fff"/>',
   rect: '<rect x="4" y="6" width="16" height="12"/>',
   rectc: '<rect x="4" y="6" width="16" height="12"/><path d="M12 10v4M10 12h4"/>',
@@ -2639,6 +2640,7 @@ const RIBBON = [
     { id: 'open', label: '開く', icon: 'open', act: openFile, key: 'Ctrl+O', tip: 'スケッチ(.json) または DXF を開く' },
     { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S' },
     { id: 'dxf', label: 'DXF出力', icon: 'dxf', act: exportDxfFile, tip: 'JWCAD などで開ける DXF に書き出し' },
+    { id: 'print', label: '印刷', icon: 'print', act: () => printDrawing(), tip: '図枠の用紙サイズ・縮尺どおりに印刷（PDF 保存も）  Ctrl+P' },
   ] },
   { group: '作成', items: [
     { id: 'line', label: '線分', icon: 'line', tool: 'line', key: 'L' },
@@ -2805,6 +2807,7 @@ window.addEventListener('keydown', (ev) => {
     if (kl === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
     else if (kl === 'y') { ev.preventDefault(); redo(); }
     else if (kl === 's') { ev.preventDefault(); saveFile(); }
+    else if (kl === 'p') { ev.preventDefault(); printDrawing(); }
     else if (kl === 'o') { ev.preventDefault(); openFile(); }
     else if (kl === 'a') { ev.preventDefault(); selectAll(); }
     else if (kl === 'c') { if (copySel()) ev.preventDefault(); }

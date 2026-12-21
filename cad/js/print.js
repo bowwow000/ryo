@@ -1,0 +1,104 @@
+'use strict';
+// ============================================================
+// 印刷（図枠の用紙サイズ・縮尺どおりに 1 枚に）
+//   図面を用紙の mm で描いた SVG にして、見えない iframe から印刷する
+//   図枠がないときは、図形が収まる縮尺で A4 に印刷する
+// ============================================================
+const PRINT_SCALES = [1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 500, 1000];
+const PRINT_LW = { shape: 0.35, thin: 0.18, frame: 0.3 };   // 線の太さ (mm)
+
+function printLayout() {
+  const sh = inferSheet();
+  if (sh && frameLayer()) {
+    const S = SHEET_SIZES[sh.size] || SHEET_SIZES.A3;
+    const N = sh.scale > 0 ? sh.scale : 1;
+    // 枠線の左下が原点。用紙の左下はそこから余白分だけ外
+    return { w: S.w, h: S.h, N, ox: -SHEET_MARGIN * N, oy: -SHEET_MARGIN * N, label: S.label + '・' + scaleLabel(N) };
+  }
+  const bb = docBBox(false);
+  if (!bb) return null;
+  const bw = Math.max(bb.x1 - bb.x0, 1e-6), bh = Math.max(bb.y1 - bb.y0, 1e-6);
+  const S = bw >= bh ? SHEET_SIZES.A4 : SHEET_SIZES.A4P;
+  const m = 15, aw = S.w - m * 2, ah = S.h - m * 2;
+  const N = PRINT_SCALES.find((n) => bw / n <= aw && bh / n <= ah) || Math.ceil(Math.max(bw / aw, bh / ah));
+  // 真ん中に置く
+  const cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
+  return { w: S.w, h: S.h, N, ox: cx - S.w * N / 2, oy: cy - S.h * N / 2, label: S.label + '・' + scaleLabel(N), auto: true };
+}
+
+function buildPrintSVG(L) {
+  const N = L.N;
+  const X = (p) => +((p.x - L.ox) / N).toFixed(3), Y = (p) => +(L.h - (p.y - L.oy) / N).toFixed(3);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const out = [];
+  const stroke = (lw) => `stroke="#000" stroke-width="${lw}" fill="none"`;
+  const lineEl = (a, b, lw) => out.push(`<line x1="${X(a)}" y1="${Y(a)}" x2="${X(b)}" y2="${Y(b)}" ${stroke(lw)}/>`);
+  const arcEl = (c, r, a0, sweep, lw) => {
+    if (sweep < 0) { a0 += sweep; sweep = -sweep; }
+    if (sweep >= TAU - 1e-9) { out.push(`<circle cx="${X(c)}" cy="${Y(c)}" r="${+(r / N).toFixed(3)}" ${stroke(lw)}/>`); return; }
+    const s = G.add(c, G.polar(r, a0)), e = G.add(c, G.polar(r, a0 + sweep)), rr = +(r / N).toFixed(3);
+    out.push(`<path d="M${X(s)} ${Y(s)}A${rr} ${rr} 0 ${sweep > Math.PI ? 1 : 0} 0 ${X(e)} ${Y(e)}" ${stroke(lw)}/>`);
+  };
+  const marks = (m, lw) => {
+    for (const [a, b] of m.lines) lineEl(a, b, lw);
+    for (const t of m.tris) out.push(`<polygon points="${t.map((p) => X(p) + ',' + Y(p)).join(' ')}" fill="#000"/>`);
+    for (const d of m.dots) out.push(`<circle cx="${X(d.c)}" cy="${Y(d.c)}" r="${+(d.r / N).toFixed(3)}" fill="#000"/>`);
+  };
+  const th = settings.textH * N;   // 寸法・矢印の基準の大きさ（図面の単位）
+
+  // 塗り・模様 → 線 → 文字 の順
+  const ents = Object.values(doc.ents).filter((e) => !e.cons && entVisible(e));
+  for (const e of ents) {
+    if (e.type !== 'hatch') continue;
+    if (e.pat === 'solid') {
+      const d = hatchPolys(e).map((poly) => 'M' + poly.map((p) => X(p) + ' ' + Y(p)).join('L') + 'Z').join('');
+      out.push(`<path d="${d}" fill="#000" fill-opacity=".35" fill-rule="evenodd"/>`);
+    } else for (const [a, b] of hatchLines(e, 20000)) lineEl(a, b, PRINT_LW.thin);
+  }
+  for (const e of ents) {
+    const lw = entLayer(e).frame ? PRINT_LW.frame : PRINT_LW.shape;
+    if (e.type === 'line') {
+      lineEl(PT(e.a), PT(e.b), lw);
+      for (const a of lineArrows(e)) marks(endMarks(a.at, a.dir, e.arwSt || 'arrow', th * 0.9 * (e.arwSz || 1)), lw);
+    } else if (e.type === 'circle' || e.type === 'arc') {
+      const { c, r, a0, sweep } = arcInfo(e); arcEl(c, r, a0, e.type === 'circle' ? TAU : sweep, lw);
+    }
+  }
+  for (const e of ents) {
+    if (e.type !== 'text') continue;
+    const p = PT(e.p), fs = +(e.h / N).toFixed(3);
+    const tsp = textLines(e).map((s, i) => `<tspan x="${X(p)}" dy="${i ? +(fs * TEXT_LINE).toFixed(3) : 0}">${esc(s) || ' '}</tspan>`).join('');
+    out.push(`<text x="${X(p)}" y="${Y(p)}" font-size="${fs}" transform="rotate(${-(e.ang || 0)} ${X(p)} ${Y(p)})">${tsp}</text>`);
+  }
+  // 寸法（「図面に出さない」は除く）
+  const vis = ptStates().vis;
+  for (const id in doc.cons) {
+    const c = doc.cons[id];
+    if (!isDim(c) || c.noPrint || !conVisible(c, vis)) continue;
+    const dg = dimGeom(c, th / 3); if (!dg) continue;
+    for (const [a, b] of dg.segs) lineEl(a, b, PRINT_LW.thin);
+    for (const ar of dg.arcs) arcEl(ar.c, ar.r, ar.a0, ar.sweep, PRINT_LW.thin);
+    for (const a of dg.arrows) marks(endMarks(a.at, a.dir, dg.end, th * 0.9 * dg.endSz), PRINT_LW.thin);
+    const tp = G.add(dg.text, G.mul(G.perp(G.polar(1, dg.textAng)), th * 0.3));
+    const deg = -dg.textAng * 180 / Math.PI;
+    out.push(`<text x="${X(tp)}" y="${Y(tp)}" font-size="${settings.textH}" text-anchor="middle" transform="rotate(${+deg.toFixed(3)} ${X(tp)} ${Y(tp)})">${esc(dg.str)}</text>`);
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${L.w}mm" height="${L.h}mm" viewBox="0 0 ${L.w} ${L.h}" font-family='${TEXT_FONT}' stroke-linecap="round" stroke-linejoin="round">${out.join('')}</svg>`;
+}
+
+function printDrawing() {
+  const L = printLayout();
+  if (!L) { toast('印刷する図形がありません'); return; }
+  const svg = buildPrintSVG(L);
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escHtml(fileName)}</title>
+<style>@page { size: ${L.w}mm ${L.h}mm; margin: 0 } html, body { margin: 0; padding: 0 } svg { display: block }</style>
+</head><body>${svg}</body></html>`;
+  const old = document.getElementById('print-frame'); if (old) old.remove();
+  const f = document.createElement('iframe');
+  f.id = 'print-frame';
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(f);
+  const d = f.contentDocument; d.open(); d.write(html); d.close();
+  toast(`印刷: ${L.label}${L.auto ? '（図枠がないので図形が収まる縮尺で）' : ''}。印刷の画面で「倍率: 100%（実際のサイズ）」「余白: なし」にしてください`);
+  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); }, 100);
+}
