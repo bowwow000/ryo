@@ -2685,6 +2685,10 @@ const SVG = {
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
   del: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
   fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  overlay: '<rect x="3" y="3" width="12" height="12"/><rect x="9" y="9" width="12" height="12" stroke-dasharray="3 2"/>',
+  move: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
+  measure: '<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',
+  compare: '<path d="M4 6h7v12H4z"/><path d="M13 6h7v12h-7z" stroke-dasharray="3 2"/><path d="M12 3v18"/>',
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${SVG[k] || `<path d="${GLYPH[k]}"/>`}</svg>`;
 
@@ -2693,7 +2697,7 @@ const RIBBON = [
     { id: 'new', label: '新規', icon: 'new', act: newFile },
     { id: 'open', label: '開く', icon: 'open', act: openFile, key: 'Ctrl+O', tip: 'スケッチ(.json) または DXF を開く' },
     { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S' },
-    { id: 'dxf', label: 'DXF出力', icon: 'dxf', act: exportDxfFile, tip: 'JWCAD などで開ける DXF に書き出し' },
+    { id: 'dxf', label: 'DXF', icon: 'dxf', act: exportDxfFile, tip: 'DXF 出力: JWCAD などで開ける DXF に書き出し' },
     { id: 'print', label: '印刷', icon: 'print', act: () => printDrawing(), tip: '図枠の用紙サイズ・縮尺どおりに印刷（PDF 保存も）  Ctrl+P' },
   ] },
   { group: '作成', items: [
@@ -2715,8 +2719,14 @@ const RIBBON = [
     { id: 'tidy', label: 'キレイ', icon: 'tidy', tool: 'tidy', tip: 'かんたんキレイ: 取り込んだ図面の寸法線・文字・ハッチングなどを段階的に整理（図形を選んでおくとその部分だけ）' },
   ] },
   { group: '拘束', compact: true, items: Object.keys(CON_INFO).map((t) => ({ id: 'con-' + t, label: CON_INFO[t].label, icon: t, tool: 'con', arg: t, key: t === 'hv' ? 'H' : undefined })) },
-  { group: '寸法', items: [{ id: 'dim', label: '寸法', icon: 'dim', tool: 'dim', key: 'D' }] },
-  { group: '編集', items: [
+  { group: '寸法', compact: true, cols: 1, items: [{ id: 'dim', label: '寸法', icon: 'dim', tool: 'dim', key: 'D' }] },
+  { group: '重ね合わせ', items: [
+    { id: 'overlay', label: '重ねる', icon: 'overlay', act: () => overlayFile(), tip: 'DXF を今の図面に重ねて読み込む（色付き・「名前:レイヤー」に分かれる）' },
+    { id: 'move', label: '移動', icon: 'move', tool: 'move', key: 'W', tip: '選んだ図形を、基準点 → 移動先のクリックで動かす（端点・中心・交点・中点に吸着）' },
+    { id: 'measure', label: '測る', icon: 'measure', tool: 'measure', key: 'Shift+M', tip: '2点の距離（横・縦も）を測る' },
+    { id: 'compare', label: '比較', icon: 'compare', tool: 'compare', tip: '重ねた2つの図面の、片方にしかない線を色分け' },
+  ] },
+  { group: '編集', compact: true, cols: 2, items: [
     { id: 'undo', label: '元に戻す', icon: 'undo', act: undo, key: 'Ctrl+Z' },
     { id: 'redo', label: 'やり直し', icon: 'redo', act: redo, key: 'Ctrl+Y' },
     { id: 'del', label: '削除', icon: 'del', act: deleteSelection, key: 'Delete' },
@@ -2728,6 +2738,7 @@ function buildRibbon() {
   for (const g of RIBBON) {
     const gEl = document.createElement('div'); gEl.className = 'rgroup' + (g.compact ? ' compact' : '');
     const items = document.createElement('div'); items.className = 'ritems';
+    if (g.cols) items.style.gridTemplateColumns = `repeat(${g.cols}, 26px)`;
     for (const it of g.items) {
       const b = document.createElement('button');
       b.className = 'rbtn'; b.dataset.id = it.id;
@@ -2849,6 +2860,7 @@ const KEYS = {
   a: () => setTool('arc'), p: () => setTool('point'), d: () => setTool('dim'), t: () => setTool('trim'),
   o: () => setTool('offset'), f: () => setTool('fillet'), m: () => setTool('mirror'), x: toggleConstruction,
   h: () => setTool('con', 'hv'), s: () => setTool('select'), T: () => setTool('text'), H: () => setTool('hatch'),
+  w: () => setTool('move'), M: () => setTool('measure'),
 };
 window.addEventListener('keydown', (ev) => {
   if ($('#new-dlg')) { if (ev.key === 'Escape') closeNewDialog(); return; }   // ダイアログ中はショートカット無効

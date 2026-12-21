@@ -13,14 +13,15 @@ const TIDY_CATS = [
   { id: 'dup', level: 1, label: '重なった線・長さ0の線を消す', color: '#e03131' },
   { id: 'join', level: 1, label: '一直線の細切れを1本につなぐ', color: '#2f9e44' },
   { id: 'text', level: 2, label: '文字', color: '#ae3ec9', layer: '整理_文字' },
-  { id: 'aux', level: 2, label: '寸法線・引出線・中心線・矢印', color: '#f08c00', layer: '整理_寸法線など' },
+  { id: 'aux', level: 2, label: '寸法線・引出線・矢印', color: '#f08c00', layer: '整理_寸法線など' },
+  { id: 'center', level: 3, label: '中心線（位置合わせの目印に残すなら外す）', color: '#0b7285', layer: '整理_中心線' },
   { id: 'hatch', level: 3, label: 'ハッチング（等間隔の斜線）', color: '#1c7ed6', layer: '整理_ハッチング' },
   { id: 'table', level: 3, label: '表（罫線と中の文字）', color: '#0c8599', layer: '整理_表' },
 ];
 
 // ids: 対象の図形 id（省略で図面全体）
 function tidyAnalyze(ids) {
-  const res = { dup: [], join: [], text: [], aux: [], hatch: [], table: [] };
+  const res = { dup: [], join: [], text: [], aux: [], center: [], hatch: [], table: [] };
   // 拘束・ハッチングに使われている図形は触らない
   const prot = new Set();
   for (const id in doc.cons) for (const e of conEnts(doc.cons[id])) prot.add(e);
@@ -245,9 +246,21 @@ function tidyAnalyze(ids) {
   }
   res.table = [...table, ...tableText];
   res.aux = [...aux].filter((id) => !table.has(id));
+  // 中心線: 中心線のレイヤー（AM_7・CENTER など）か、円・円弧の中心を通り抜ける線
+  const ctrs = geoAll.filter((e) => e.type === 'circle' || e.type === 'arc').map((e) => ({ c: PT(e.c), r: radius(e) }));
+  const ctol = Math.max(tol * 20, 0.02);
+  const isCenter = (e) => {
+    if (e.type !== 'line') return false;
+    if (/(^|:)(AM_7|CENTER|CEN|CL)$|中心/i.test(entLayer(e).name)) return true;
+    const a = PT(e.a), b = PT(e.b);
+    return ctrs.some(({ c, r }) => r > ctol && G.dist(c, segFoot(c, a, b)) < ctol && G.dist(a, c) > r * 0.5 && G.dist(b, c) > r * 0.5);
+  };
+  res.center = res.aux.filter((id) => isCenter(doc.ents[id]));
+  const cset = new Set(res.center);
+  res.aux = res.aux.filter((id) => !cset.has(id));
   res.text = texts.filter((t) => !tableText.has(t.id)).map((t) => t.id);
   // 寸法線などに入った線は「つなぐ」対象から外す
-  const moved = new Set([...res.aux, ...res.hatch, ...table]);
+  const moved = new Set([...res.aux, ...res.center, ...res.hatch, ...table]);
   res.join = res.join.filter((j) => !j.ids.some((id) => moved.has(id)));
   return res;
 }
@@ -301,12 +314,13 @@ function tidyApply(res, on, mode) {
   if (on.dup) for (const id of res.dup) if (doc.ents[id]) { delete doc.ents[id]; n++; }
   for (const c of TIDY_CATS) {
     if (!c.layer || !on[c.id]) continue;
-    let lay = null;
     for (const id of res[c.id]) {
       const e = doc.ents[id]; if (!e) continue;
       if (mode === 'delete') delete doc.ents[id];
       else {
-        if (!lay) { lay = layerByName(c.layer, 8); lay.visible = false; }
+        // 重ねた図面（「AU:…」のレイヤー）は「AU:整理_…」へ分ける
+        const nm = entLayer(e).name, i = nm.indexOf(':');
+        const lay = layerByName((i > 0 ? nm.slice(0, i + 1) : '') + c.layer, 8); lay.visible = false;
         e.layer = lay.id;
       }
       n++;

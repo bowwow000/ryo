@@ -254,6 +254,13 @@ function importDXF(text) {
       case 'POINT':
         shapes.push({ type: 'point', p: { x: first(e, 10), y: first(e, 20) } });
         break;
+      case 'SPLINE': {
+        // 曲線は通過点（なければ制御点）を結ぶ折れ線で近似
+        const pick = (cx) => { const vs = []; for (const [code, val] of e.g) { if (code === cx) vs.push({ x: parseFloat(val), y: 0 }); else if (code === cx + 10 && vs.length) vs[vs.length - 1].y = parseFloat(val); } return vs; };
+        let vs = pick(11); if (vs.length < 2) vs = pick(10);
+        for (let j = 0; j + 1 < vs.length; j++) shapes.push({ type: 'line', a: vs[j], b: vs[j + 1] });
+        break;
+      }
       case 'LWPOLYLINE': {
         const closed = (first(e, 70) & 1) === 1;
         const vs = [];
