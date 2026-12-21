@@ -173,6 +173,49 @@ function templateNote(t) {
   return lines.join('\n');
 }
 
+// ---------- 選ぶ画面の形の見本（作りかけの図面には触らない: 別の図面で描いて絵にし、すぐ元に戻す）----------
+const tplPreviewCache = new Map();
+function templateShapes(t) {
+  if (tplPreviewCache.has(t.id)) return tplPreviewCache.get(t.id);
+  const keep = doc; let out = null;
+  try {
+    doc = newDoc(); buildTemplate(t, { at: { x: 0, y: 0 } }); solveAll();
+    out = [];
+    for (const k in doc.ents) {
+      const e = doc.ents[k];
+      if (e.cons || !['line', 'circle', 'arc'].includes(e.type)) continue;
+      if (e.type === 'line') out.push({ t: 'l', a: { ...PT(e.a) }, b: { ...PT(e.b) } });
+      else { const g = arcInfo(e); out.push({ t: e.type === 'circle' ? 'c' : 'a', c: { ...g.c }, r: g.r, a0: g.a0, a1: g.a1 }); }
+    }
+  } catch (err) { console.error(err); out = []; }
+  doc = keep;
+  tplPreviewCache.set(t.id, out);
+  return out;
+}
+function drawTemplatePreview(cvs, t) {
+  const dpr = window.devicePixelRatio || 1, w = cvs.clientWidth, h = cvs.clientHeight;
+  cvs.width = w * dpr; cvs.height = h * dpr;
+  const c = cvs.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  if (!t) return;
+  const sh = templateShapes(t); if (!sh.length) return;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const ext = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  for (const g of sh) if (g.t === 'l') { ext(g.a.x, g.a.y); ext(g.b.x, g.b.y); } else { ext(g.c.x - g.r, g.c.y - g.r); ext(g.c.x + g.r, g.c.y + g.r); }
+  const pad = 14, k = Math.min((w - pad * 2) / Math.max(1e-6, x1 - x0), (h - pad * 2 - 18) / Math.max(1e-6, y1 - y0));
+  const ox = (w - (x1 - x0) * k) / 2, oy = (h - 18 - (y1 - y0) * k) / 2;
+  const S = (p) => ({ x: ox + (p.x - x0) * k, y: oy + (y1 - p.y) * k });
+  c.strokeStyle = '#1d4f91'; c.lineWidth = 1.3;
+  for (const g of sh) {
+    c.beginPath();
+    if (g.t === 'l') { const a = S(g.a), b = S(g.b); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); }
+    else { const q = S(g.c); if (g.t === 'c') c.arc(q.x, q.y, g.r * k, 0, Math.PI * 2); else c.arc(q.x, q.y, g.r * k, -g.a0, -g.a1, true); }
+    c.stroke();
+  }
+  c.fillStyle = '#5b6672'; c.font = '11px system-ui, sans-serif'; c.textAlign = 'center';
+  const o = t.outline, size = o.type === 'circle' ? `φ${o.D}` : o.type === 'taper' ? `上${o.Wt}・下${o.W}×${o.H}` : `${o.W}×${o.H}`;
+  c.fillText(size + ' mm', w / 2, h - 6);
+}
+
 // ---------- テンプレートを選ぶ画面 ----------
 function templateDialog() {
   closeNewDialog();
@@ -182,21 +225,30 @@ function templateDialog() {
   dlg.innerHTML = `<form class="tpl">
     <h3>テンプレート</h3>
     <input name="q" placeholder="絞り込み（例: AU、LA、90×250、φ55）" autocomplete="off">
-    <div class="tpl-list"></div>
+    <div class="tpl-body"><div class="tpl-list"></div><div class="tpl-prev"><canvas></canvas><p class="tpl-prev-name">カーソルを乗せると形を表示</p></div></div>
     <p class="note">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL の品は図面どおり）。寸法はあとから変えられます。</p>
     <div class="btns"><button type="button" class="cancel">閉じる</button><button type="button" class="new">新しい図面で開く</button><button type="submit" class="ok">今の図面に追加</button></div>
   </form>`;
   document.body.appendChild(dlg);
   const form = dlg.querySelector('form'), list = dlg.querySelector('.tpl-list');
-  let cur = null;
+  const pcv = dlg.querySelector('.tpl-prev canvas'), pname = dlg.querySelector('.tpl-prev-name');
+  let cur = null, shown = null;
+  const show = (id) => {
+    if (id === shown) return; shown = id;
+    const t = id && templateById(id);
+    drawTemplatePreview(pcv, t);
+    pname.textContent = t ? t.name + (t.memo ? '（※推定あり）' : '') : 'カーソルを乗せると形を表示';
+  };
   const render = () => {
     const q = form.q.value.trim().toLowerCase().replace(/[xｘ]/g, '×');
     const hit = TEMPLATES.filter((t) => !q || (t.name + ' ' + (t.code || '') + ' ' + size(t) + ' ' + (t.memo || '')).toLowerCase().includes(q));
     list.innerHTML = hit.map((t) => `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${escHtml(t.name)}</span><b>${size(t)}</b>${t.memo ? `<i title="${escHtml(t.memo)}">※</i>` : ''}</label>`).join('') || '<p class="note">見つかりません</p>';
-    list.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => { cur = r.value; render(); }));
+    list.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => { cur = r.value; render(); show(cur); }));
+    list.querySelectorAll('label').forEach((l) => l.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse') show(l.querySelector('input').value); }));
     list.querySelectorAll('label').forEach((l) => l.addEventListener('dblclick', () => { cur = l.querySelector('input').value; insertTemplate(cur, false); }));
   };
   form.q.addEventListener('input', render);
+  list.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') show(cur); });   // 外れたら選んでいるものに戻す
   render();
   dlg.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') closeNewDialog(); });
   dlg.querySelector('.cancel').addEventListener('click', closeNewDialog);
