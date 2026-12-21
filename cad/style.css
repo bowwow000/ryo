@@ -254,3 +254,13 @@ button { font: inherit; color: inherit; }
 #new-dlg .tpl-list span { flex: 1; }
 #new-dlg .tpl-list b { font-weight: 400; color: var(--sub); font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
 #new-dlg .tpl-list i { color: #e8590c; font-style: normal; }
+/* このアプリについて */
+#new-dlg form.about { width: 440px; max-width: calc(100vw - 24px); max-height: calc(100vh - 40px); overflow-y: auto; }
+#new-dlg .about-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+#new-dlg .about-head img { width: 44px; height: 44px; }
+#new-dlg .about-head b { display: block; font-size: 17px; color: #1B2A4A; }
+#new-dlg .about-head span { font-size: 11px; color: var(--sub); }
+#new-dlg form.about h4 { margin: 12px 0 3px; font-size: 12px; color: #1B2A4A; }
+#new-dlg form.about p { margin: 0 0 6px; font-size: 12px; line-height: 1.6; }
+#new-dlg form.about p.note { color: var(--sub); font-size: 11px; }
+#new-dlg form.about p.copy { margin-top: 12px; color: var(--sub); font-size: 11px; text-align: center; }

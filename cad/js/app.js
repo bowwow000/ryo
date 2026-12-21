@@ -3219,3 +3219,34 @@ function initTabs() {
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW登録失敗', e));
 }
+// ---------- このアプリについて（ロゴをクリック）----------
+const APP_OWNER = 'Takami Kogyo Co., Ltd.';
+function aboutDialog() {
+  closeNewDialog();
+  const ver = ($('#st-ver') && $('#st-ver').textContent) || '';
+  const dlg = document.createElement('div'); dlg.id = 'new-dlg';
+  dlg.innerHTML = `<form class="about">
+    <div class="about-head"><img src="logo.svg" alt=""><div><b>LOCKSMITHCAD</b><span>${escHtml(ver)}${IS_PREVIEW ? '（試し版）' : ''}</span></div></div>
+    <p>錠前・エスカッションなどの図面を、寸法と拘束で描く 2D CAD です。</p>
+    <h4>作成</h4>
+    <p>${APP_OWNER}</p>
+    <h4>データの扱い</h4>
+    <p>描いた図面は、お使いのブラウザの中だけに保存されます。作成者やほかの場所には送られません。ブラウザのデータを消すと図面も消えるので、残したいものは「保存」（JSON）や「DXF」でファイルにしてください。</p>
+    <h4>ご注意</h4>
+    <p>テンプレートの寸法には、図面から読み取った値や推定の値（一覧で ※ 印）が含まれます。加工の前に、必ず実物・メーカーの資料で確かめてください。このアプリや、作った図面を使ったことによる損害について、作成者は責任を負いません。</p>
+    <p class="note">MIWA・NLS・JL などの名前は、各社の商品名・商標です。このアプリは各社の公式のものではありません。</p>
+    <p class="copy">© ${new Date().getFullYear()} ${APP_OWNER}</p>
+    <div class="btns"><button type="submit" class="ok">閉じる</button></div>
+  </form>`;
+  document.body.appendChild(dlg);
+  const form = dlg.querySelector('form');
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); closeNewDialog(); });
+  dlg.addEventListener('pointerdown', (ev) => { if (ev.target === dlg) closeNewDialog(); });
+  dlg.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') closeNewDialog(); });
+  setTimeout(() => form.querySelector('.ok').focus(), 0);
+}
+(() => {
+  const t = document.querySelector('.app-title'); if (!t) return;
+  t.style.cursor = 'pointer'; t.title = 'このアプリについて';
+  t.addEventListener('click', aboutDialog);
+})();
