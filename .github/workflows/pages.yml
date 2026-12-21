@@ -37,6 +37,10 @@ jobs:
           if [ -d _preview/cad ]; then
             mkdir -p preview
             cp -r _preview/cad preview/cad
+            # 試し版はインストールしたときの名前を分ける
+            if [ -f preview/cad/manifest.webmanifest ]; then
+              sed -i 's/"name": "LOCKSMITHCAD"/"name": "LOCKSMITHCAD 試し版"/; s/"short_name": "LOCKSMITHCAD"/"short_name": "LSCAD試し版"/' preview/cad/manifest.webmanifest
+            fi
           fi
           rm -rf _preview
       - uses: actions/configure-pages@v5

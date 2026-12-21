@@ -3215,3 +3215,7 @@ function initTabs() {
   const d = new Date(Date.UTC(+v[1], v[2] - 1, +v[3], +v[4], +v[5]));
   el.textContent = '版 ' + d.toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 })();
+// アプリとしてインストール（PWA）・ネットがなくても開けるように
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW登録失敗', e));
+}

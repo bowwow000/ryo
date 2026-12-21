@@ -1,0 +1,34 @@
+// LOCKSMITHCAD のオフライン対応。
+// ネットにつながっていれば毎回最新を取りに行き（取れたものは保存）、つながらないときだけ保存してあるものを使う。
+// 正式版（/cad/）と試し版（/preview/cad/）で保存場所を分ける
+const CACHE = 'locksmithcad-' + new URL(self.registration.scope).pathname;
+const SHELL = [
+  './', './index.html', './style.css', './logo.svg', './manifest.webmanifest',
+  './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
+  './js/geom.js', './js/model.js', './js/hatch.js', './js/sheet.js', './js/solver.js', './js/dxf.js', './js/print.js',
+  './js/app.js', './js/tidy.js', './js/esc-data.js', './js/strike-data.js', './js/templates.js', './js/compare.js',
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => Promise.all(SHELL.map((u) => c.add(new Request(u, { cache: 'reload' })).catch(() => {}))))
+    .then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
+  e.respondWith((async () => {
+    const c = await caches.open(CACHE);
+    try {
+      const res = await fetch(req, { cache: 'no-cache' });
+      if (res.ok && res.type === 'basic') c.put(req.mode === 'navigate' ? './index.html' : url.pathname, res.clone());
+      return res;
+    } catch {
+      return (await c.match(req.mode === 'navigate' ? './index.html' : url.pathname)) || (await c.match(req, { ignoreSearch: true })) || Response.error();
+    }
+  })());
+});
