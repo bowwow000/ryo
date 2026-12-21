@@ -15,7 +15,7 @@ const SETTINGS_KEY = IS_PREVIEW ? 'sketchcad.preview.settings' : 'sketchcad.sett
 const DOC_KEY = IS_PREVIEW ? 'sketchcad.preview.doc' : 'sketchcad.doc';
 if (IS_PREVIEW) {
   document.title = '【試し版】' + document.title;
-  addEventListener('DOMContentLoaded', () => { const t = document.querySelector('.app-title'); if (t) t.insertAdjacentHTML('beforeend', '<span class="preview-badge">試し版</span>'); });
+  addEventListener('DOMContentLoaded', () => { const t = document.querySelector('.app-title .wm') || document.querySelector('.app-title'); if (t) t.insertAdjacentHTML('beforeend', '<span class="preview-badge">試し版</span>'); });
 }
 const settings = Object.assign({
   grid: true, glyphs: true, dims: true,

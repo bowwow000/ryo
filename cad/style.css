@@ -20,11 +20,14 @@ button { font: inherit; color: inherit; }
   padding: 4px 6px 0; user-select: none; overflow-x: auto; flex: none;
 }
 .app-title {
-  display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 4px 4px 2px;
-  font-size: 13px; font-weight: 600; letter-spacing: -.2px; white-space: nowrap; color: #333;
+  display: flex; flex-direction: row; align-items: center; gap: 5px; padding: 0 6px 4px 0; position: relative;
+  white-space: nowrap; user-select: none;
 }
-.app-title b { color: var(--accent); margin-left: 2px; }
-.preview-badge { margin-top: 3px; padding: 0 6px; border-radius: 4px; background: #e67e22; color: #fff; font-size: 11px; font-weight: 600; }
+.app-title img { width: 34px; height: 34px; flex: none; }
+.app-title .wm { display: flex; flex-direction: column; line-height: 1; font-weight: 800; letter-spacing: -.2px; }
+.app-title .wm span { font-size: 11.5px; color: #1B2A4A; }
+.app-title .wm b { font-size: 15px; color: #0066FF; margin-top: 1px; }
+.preview-badge { margin-top: 3px; padding: 1px 5px; border-radius: 4px; background: #e67e22; color: #fff; font-size: 10px; font-weight: 600; align-self: flex-start; }
 #ribbon-groups { display: flex; gap: 0; }
 .rgroup { display: flex; flex-direction: column; border-right: 1px solid var(--line); padding: 0 2px; }
 .rgroup:last-child { border-right: 0; }

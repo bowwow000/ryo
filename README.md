@@ -104,6 +104,8 @@ vendor/pdfjs/         PDF 読み込み（pdf.js 3.11.174, Apache-2.0）
 
 # LOCKSMITHCAD（`cad/`）— Fusion のスケッチ風 2D CAD
 
+<img src="cad/logo.svg" width="96" alt="LOCKSMITHCAD のロゴ">
+
 JWCAD の代わりに、Fusion の 2D スケッチのような操作で図面を描くためのブラウザ用 CAD です。
 公開後は `https://<ユーザー名>.github.io/ryo/cad/` で開けます（PC のマウス操作向け）。
 
@@ -160,6 +162,7 @@ JWCAD の代わりに、Fusion の 2D スケッチのような操作で図面を
 
 ```
 cad/index.html      画面
+cad/logo.svg        ロゴ（アプリの左上・タブのアイコン）
 cad/style.css       デザイン
 cad/js/geom.js      幾何計算（交点など）
 cad/js/model.js     スケッチのデータ（点・図形・拘束）

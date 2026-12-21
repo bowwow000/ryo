@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- LOCKSMITHCAD マーク: 南京錠 × 鍵 × 作図の補助線 -->
+  <g fill="none" stroke-linecap="round">
+    <!-- 目盛り -->
+    <path d="M51.10 17.59L53.05 17.14M48.99 14.43L51.73 13.21M48.06 10.76L49.69 9.61M44.92 8.62L47.00 6.46M42.67 5.56L43.76 3.88M38.97 4.75L40.09 1.97M35.74 2.76L36.12 0.80M32.00 4.20L32.00 -0.40M28.26 2.76L27.88 0.80M25.03 4.75L23.91 1.97M21.33 5.56L20.24 3.88M19.08 8.62L17.00 6.46M15.94 10.76L14.31 9.61M15.01 14.43L12.27 13.21M12.90 17.59L10.95 17.14" stroke="#64748B" stroke-width="1.1" transform="translate(0 1.4)"/>
+    <!-- つる -->
+    <path d="M20 29V21a12 12 0 0 1 24 0v8" stroke="#64748B" stroke-width="7.5"/>
+    <path d="M20 29V21a12 12 0 0 1 24 0v8" stroke="#0066FF" stroke-width="3.2"/>
+  </g>
+  <!-- 本体 -->
+  <path d="M11 27h42v15c0 11.6-9.4 19.5-21 19.5S11 53.6 11 42z" fill="#fff" stroke="#0066FF" stroke-width="4" stroke-linejoin="round"/>
+  <!-- 補助線 -->
+  <g stroke="#64748B" stroke-width=".9" stroke-linecap="round" opacity=".85">
+    <path d="M32 29v31M13.5 42h37M20 31l24 24M44 31L20 55"/>
+  </g>
+  <!-- 鍵穴 -->
+  <circle cx="32" cy="42" r="7.2" fill="none" stroke="#00D2FF" stroke-width="1.6"/>
+  <path d="M32 36.5a4.6 4.6 0 0 1 2.4 8.5l1.9 8h-8.6l1.9-8A4.6 4.6 0 0 1 32 36.5z" fill="#1B2A4A"/>
+  <!-- 鍵 -->
+  <g fill="#0066FF" stroke="#fff" stroke-width="1.2" stroke-linejoin="round">
+    <path d="M13 39.6h15.2l2.4 2.4-2.4 2.4h-1.6v2.6h-2.3v-1.5h-1.8v2.3h-2.3v-3.4H13z"/>
+    <circle cx="8.4" cy="42" r="7.4"/>
+  </g>
+  <circle cx="6.6" cy="42" r="2.2" fill="#fff"/>
+</svg>
