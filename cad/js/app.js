@@ -920,7 +920,7 @@ TOOLS.select = () => {
     },
     dbl(sx, sy) {
       const k = pick(sx, sy);
-      if (!k) return;
+      if (!k) { if (inTitleBlock(toW(sx, sy))) editSheet(); return; }
       const [t, id] = splitKey(k);
       if (t === 'k' && isDim(doc.cons[id])) openDim(id);
       else if (t === 'e' && ENT(id).type === 'text') openTextEditor(PT(ENT(id).p), id);
@@ -2214,26 +2214,34 @@ function download(name, data, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 // 新規作成: 図枠（用紙・縮尺・表題欄）を選ぶ
-function newFile() {
+function newFile() { sheetDialog(false); }
+// 図枠・表題欄を後から変える
+function editSheet() { sheetDialog(true); }
+function sheetDialog(edit) {
   closeNewDialog();
   const last = settings.sheet || { size: 'A3', scale: 1 };
+  const sh = edit ? inferSheet() : null;
+  const cur = edit
+    ? { size: sh ? sh.size || 'A3' : 'none', scale: sh ? sh.scale : settings.scale, f: sh ? readSheetFields() : { date: todayStr(), author: settings.author, company: settings.company } }
+    : { size: last.size, scale: last.scale || 1, f: { date: todayStr(), author: settings.author, company: settings.company } };
   const dlg = document.createElement('div');
   dlg.id = 'new-dlg';
-  const opt = (v, l) => `<option value="${v}"${last.size === v ? ' selected' : ''}>${l}</option>`;
+  const opt = (v, l) => `<option value="${v}"${cur.size === v ? ' selected' : ''}>${l}</option>`;
+  const fv = (k) => escHtml(cur.f[k] || '');
   dlg.innerHTML = `<form>
-    <h3>新規作成</h3>
+    <h3>${edit ? '図枠・表題欄の変更' : '新規作成'}</h3>
     <div class="grid">
       <label>用紙</label><select name="size">${Object.entries(SHEET_SIZES).map(([k, v]) => opt(k, v.label + '（図枠つき）')).join('')}${opt('none', '図枠なし')}</select>
-      <label>縮尺</label><span>1 / <input name="scale" type="number" min="1" step="1" value="${last.scale || 1}"></span>
-      <label>件名</label><input name="title" placeholder="例: ○○様邸 玄関錠交換">
-      <label>図面名</label><input name="name" placeholder="例: 扉 加工図">
-      <label>日付</label><input name="date" value="${todayStr()}">
-      <label>作成者</label><input name="author" value="${escHtml(settings.author || '')}">
-      <label>会社名</label><input name="company" value="${escHtml(settings.company || '')}">
-      <label>図番</label><input name="number">
+      <label>縮尺</label><span>1 / <input name="scale" type="number" min="1" step="1" value="${cur.scale || 1}"></span>
+      <label>件名</label><input name="title" placeholder="例: ○○様邸 玄関錠交換" value="${fv('title')}">
+      <label>図面名</label><input name="name" placeholder="例: 扉 加工図" value="${fv('name')}">
+      <label>日付</label><input name="date" value="${fv('date')}">
+      <label>作成者</label><input name="author" value="${fv('author')}">
+      <label>会社名</label><input name="company" value="${fv('company')}">
+      <label>図番</label><input name="number" value="${fv('number')}">
     </div>
-    <p class="note">図枠は「図枠」レイヤー（ロック中）に入ります。図面は実寸（mm）で描けば、縮尺に合わせて図枠が大きくなります。</p>
-    <div class="btns"><button type="button" class="cancel">キャンセル</button><button type="submit" class="ok">作成</button></div>
+    <p class="note">${edit ? '描いた図形はそのままで、図枠と表題欄だけを作り直します。' : '図枠は「図枠」レイヤー（ロック中）に入ります。図面は実寸（mm）で描けば、縮尺に合わせて図枠が大きくなります。'}</p>
+    <div class="btns"><button type="button" class="cancel">キャンセル</button><button type="submit" class="ok">${edit ? '変更' : '作成'}</button></div>
   </form>`;
   document.body.appendChild(dlg);
   const form = dlg.querySelector('form');
@@ -2245,13 +2253,22 @@ function newFile() {
   form.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const size = form.size.value, scale = Math.max(1, Math.round(evalExpr(form.scale.value)) || 1);
-    const fields = {}; for (const k of ['title', 'name', 'date', 'author', 'company', 'number']) fields[k] = form[k].value.trim();
-    if (Object.keys(doc.ents).length && !confirm('現在の図面を破棄して新規作成しますか？\n（保存していない変更は失われます）')) return;
+    const fields = {}; for (const k of SHEET_FIELDS) fields[k] = form[k].value.trim();
+    if (!edit && Object.keys(doc.ents).length && !confirm('現在の図面を破棄して新規作成しますか？\n（保存していない変更は失われます）')) return;
     closeNewDialog();
-    settings.sheet = { size, scale }; settings.author = fields.author; settings.company = fields.company;
-    if (size !== 'none') settings.scale = scale;
+    settings.sheet = { size, scale };
+    if (size !== 'none') { settings.author = fields.author; settings.company = fields.company; settings.scale = scale; }
     saveSettings();
     const sc = document.querySelector('[data-setting="scale"]'); if (sc) sc.value = settings.scale;
+    if (edit) {
+      const moved = !sh || sh.size !== size || sh.scale !== scale;
+      if (commit(() => { rebuildSheet({ size, scale, fields }); })) {
+        renderLayers();
+        if (moved && size !== 'none') fitView();
+        toast(size === 'none' ? '図枠を削除しました' : '図枠・表題欄を変更しました');
+      }
+      return;
+    }
     const before = snapshot();
     doc = newDoc();
     if (size !== 'none') buildSheet({ size, scale, fields });
@@ -2398,6 +2415,7 @@ function layerMenu(id, anchor) {
     { label: 'このレイヤーだけ表示', act: () => commit(() => { doc.curLayer = id; for (const x of doc.layers) x.visible = x.id === id; ensureLayers(); }) },
     { label: 'すべてのレイヤーを表示', act: () => commit(() => { for (const x of doc.layers) x.visible = true; }) },
     { sep: true },
+    ...(l.frame ? [{ label: '図枠・表題欄を変更…', act: editSheet }] : []),
     { label: '名前を変更', act: () => renameLayer(id) },
     { label: 'レイヤーを削除', danger: true, disabled: doc.layers.length <= 1, act: () => deleteLayer(id) },
   ]);
@@ -2549,6 +2567,7 @@ function buildPalette() {
   }
   $('#pal-toggle').addEventListener('click', () => { $('#palette').classList.toggle('collapsed'); });
   $('#lay-add').addEventListener('click', addLayer);
+  $('#sheet-edit').addEventListener('click', editSheet);
 }
 
 // ============================================================
