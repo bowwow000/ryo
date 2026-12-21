@@ -133,11 +133,11 @@ function buildTemplate(t, opt = {}) {
 
   // ---- ビス穴（標準は四隅・各辺から 10。screwPos で位置を指定）----
   if (t.screws !== false) {
-    const e = ESC_RULE.screwEdge, d = ESC_RULE.screwD;
+    const e = ESC_RULE.screwEdge, d = t.screwD || ESC_RULE.screwD, csk = t.screwCsk || ESC_RULE.screwCsk;
     const pos = t.screwPos || [[e, H - e], [W - e, H - e], [e, e], [W - e, e]];
     const ks = pos.map(([x, y]) => P(x, y));
     const q = ks.map((k) => C(k, d / 2));
-    const cs = ESC_RULE.screwCsk ? ks.map((k) => C(k, ESC_RULE.screwCsk / 2)) : [];
+    const cs = csk ? ks.map((k) => C(k, csk / 2)) : [];
     const [x0s, y0s] = pos[0];
     pos.forEach(([x, y], i) => place(ks[i], x, y));
     dim({ type: 'dia', e: q[0] }, { x: x0s + 9, y: y0s - 9 });
@@ -167,7 +167,7 @@ function templateNote(t) {
   if (t.outline.type === 'rect' || t.outline.type === 'taper') {
     const r = t.cornerR ?? ESC_RULE.cornerR;
     const corner = t.cornerRs ? '角 ' + [...new Set(t.cornerRs)].filter((x) => x > 0).map((x) => 'R' + x).join('・') : t.corners && t.corners.length < 4 ? `角 R${r}（${t.corners.length} か所）` : `角 R${r}`;
-    lines.push(corner + (t.screws === false ? '' : t.screwPos ? `・${ESC_RULE.screwNote} ${t.screwPos.length} か所` : `・四隅 ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）`));
+    lines.push(corner + (t.screws === false ? '' : t.screwPos ? `・${t.screwNote || ESC_RULE.screwNote} ${t.screwPos.length} か所` : `・四隅 ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）`));
   }
   if (t.memo) lines.push('※' + t.memo);
   return lines.join('\n');
@@ -183,7 +183,7 @@ function templateDialog() {
     <h3>テンプレート</h3>
     <input name="q" placeholder="絞り込み（例: AU、LA、90×250、φ55）" autocomplete="off">
     <div class="tpl-list"></div>
-    <p class="note">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL ストライクは図面どおり左側だけ R3・ビス 2 か所）。寸法はあとから変えられます。</p>
+    <p class="note">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL の品は図面どおり）。寸法はあとから変えられます。</p>
     <div class="btns"><button type="button" class="cancel">閉じる</button><button type="button" class="new">新しい図面で開く</button><button type="submit" class="ok">今の図面に追加</button></div>
   </form>`;
   document.body.appendChild(dlg);
