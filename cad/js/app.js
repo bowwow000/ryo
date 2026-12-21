@@ -973,6 +973,36 @@ function lineMenu(eid, x, y) {
   ]);
 }
 
+// 点の右クリック: くっついた点を切り離す
+function ptUsers(pid) { return Object.values(doc.ents).filter((e) => entPts(e).includes(pid)); }
+function detachPoint(pid) {
+  const P0 = PT(pid); if (!P0) return;
+  const users = ptUsers(pid).filter((e) => e.type !== 'text');
+  const swap = (e, from, to) => { for (const f of ['a', 'b', 'c', 'p']) if (e[f] === from) e[f] = to; };
+  if (P0.fixed) {
+    // 原点（固定点）: 図形側に新しい点を作って原点から離す。拘束も図形側へ移す
+    if (!users.length) return;
+    commit(() => {
+      const np = addPt(P0.x, P0.y);
+      for (const e of users) swap(e, pid, np);
+      for (const id in doc.cons) { const c = doc.cons[id]; for (const f of PT_FIELDS) if (c[f] === pid) c[f] = np; }
+    }) && toast('原点から切り離しました（図形をドラッグして動かせます）');
+    return;
+  }
+  if (users.length < 2) return;
+  // ふつうの共有点: 1つめの図形以外に新しい点を作る（拘束は1つめの図形に残る）
+  if (commit(() => { for (const e of users.slice(1)) swap(e, pid, addPt(P0.x, P0.y)); })) toast(`${users.length} つの図形の端点を切り離しました`);
+}
+function pointMenu(pid, x, y) {
+  const P0 = PT(pid); if (!P0) return;
+  const n = ptUsers(pid).filter((e) => e.type !== 'text').length;
+  const can = P0.fixed ? n > 0 : n > 1;
+  sel.clear(); sel.add('p:' + pid); redraw();
+  popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [
+    { label: P0.fixed ? '原点から切り離す' : 'くっついた点を切り離す', disabled: !can, act: () => detachPoint(pid) },
+  ]);
+}
+
 // 寸法値の編集ボックス
 function editDim(cid) {
   const c = doc.cons[cid]; if (!c) return;
@@ -2779,6 +2809,8 @@ cv.addEventListener('contextmenu', (ev) => {
   const { sx, sy } = evPos(ev);
   const k = pick(sx, sy, { pts: false, ents: false, glyphs: false });
   if (k && isDim(doc.cons[k.slice(2)])) { dimMenu(k.slice(2), ev.clientX, ev.clientY); return; }
+  const kp = pick(sx, sy, { ents: false, glyphs: false, dims: false });
+  if (kp && kp[0] === 'p' && PT(kp.slice(2))) { pointMenu(kp.slice(2), ev.clientX, ev.clientY); return; }
   const ke = pick(sx, sy, { pts: false, glyphs: false, dims: false });
   if (ke && ke[0] === 'e' && ENT(ke.slice(2)) && ENT(ke.slice(2)).type === 'line') lineMenu(ke.slice(2), ev.clientX, ev.clientY);
 });
