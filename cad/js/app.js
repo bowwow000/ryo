@@ -9,8 +9,14 @@ const stage = $('#stage');
 let W = 0, H = 0, DPR = 1;
 const view = { cx: 0, cy: 0, s: 3 };   // s = 1mm あたりの画面px
 
-const SETTINGS_KEY = 'sketchcad.settings';
-const DOC_KEY = 'sketchcad.doc';
+// 試し版（/preview/ 以下）は本番と保存場所を分ける
+const IS_PREVIEW = location.pathname.includes('/preview/');
+const SETTINGS_KEY = IS_PREVIEW ? 'sketchcad.preview.settings' : 'sketchcad.settings';
+const DOC_KEY = IS_PREVIEW ? 'sketchcad.preview.doc' : 'sketchcad.doc';
+if (IS_PREVIEW) {
+  document.title = '【試し版】' + document.title;
+  addEventListener('DOMContentLoaded', () => { const t = document.querySelector('.app-title'); if (t) t.insertAdjacentHTML('beforeend', '<span class="preview-badge">試し版</span>'); });
+}
 const settings = Object.assign({
   grid: true, glyphs: true, dims: true,
   osnap: true, gridSnap: false, infer: true, construction: false,
