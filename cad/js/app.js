@@ -63,6 +63,11 @@ const snapshot = () => JSON.stringify(doc);
 function restore(s) { doc = JSON.parse(s); }
 function reanalyze() {
   geoVer++;
+  // 図枠のある図面は、図面の縮尺を DXF の縮尺設定にも使う（開く・元に戻すでも合わせる）
+  if (doc.sheet && doc.sheet.scale && settings.scale !== doc.sheet.scale) {
+    settings.scale = doc.sheet.scale; saveSettings();
+    const sc = document.querySelector('[data-setting="scale"]'); if (sc) sc.value = settings.scale;
+  }
   for (const id in doc.cons) { const c = doc.cons[id]; if (c.ref && isDim(c)) try { measureDim(c); } catch { /* */ } }
   try { analysis = analyzeDoc(); } catch (e) { console.error(e); }
   updateStatus();
@@ -2531,6 +2536,10 @@ function buildPalette() {
     if (inp.type === 'checkbox') inp.checked = !!settings[k]; else inp.value = settings[k];
     inp.addEventListener('change', () => {
       settings[k] = inp.type === 'checkbox' ? inp.checked : parseFloat(inp.value) || settings[k];
+      if (k === 'scale' && doc.sheet && doc.sheet.scale !== settings[k]) {   // 図枠も縮尺に合わせる
+        const n = settings[k];
+        if (commit(() => { rescaleSheet(n); })) { fitView(); toast(`図枠を縮尺 1/${n} に合わせました`); }
+      }
       saveSettings(); updateRibbon(); redraw();
     });
   }

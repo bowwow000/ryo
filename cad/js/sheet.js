@@ -42,7 +42,7 @@ function buildSheet(opts) {
     addLine(a, b); addLine(b, c); addLine(c, d); addLine(d, a);
   };
   const line = (x0, y0, x1, y1) => addLine(P(x0, y0), P(x1, y1));
-  const text = (x, y, str, h) => { if (str) addText(P(x, y), str, h * N, 0); };
+  const text = (x, y, str, h, key) => { if (str) { const id = addText(P(x, y), str, h * N, 0); if (key) doc.ents[id].sheetKey = key; } };
 
   // 枠線: 左下を原点に
   const W = S.w - SHEET_MARGIN * 2, H = S.h - SHEET_MARGIN * 2;
@@ -63,8 +63,8 @@ function buildSheet(opts) {
       if (x > x0) line(x, yBot, x, yTop);
       line(x + lw, yBot, x + lw, yTop);
       text(x + 2, yBot + 2.6, label, 3);
-      const val = key === 'scale' ? (N === 1 ? '1/1' : '1/' + N) : f[key];
-      text(x + lw + 2.5, yBot + 2.2, val, key === 'title' ? 4.5 : 3.5);
+      const val = key === 'scale' ? scaleLabel(N) : f[key];
+      text(x + lw + 2.5, yBot + 2.2, val, key === 'title' ? 4.5 : 3.5, key);
       x += cw;
     }
   });
@@ -72,4 +72,26 @@ function buildSheet(opts) {
   lay.locked = true;
   doc.curLayer = keepCur;
   doc.sheet = { size: opts.size, scale: N };
+}
+
+const scaleLabel = (n) => '1/' + n;
+// 縮尺を途中で変える: 図枠を拡大縮小して表題欄の「縮尺」を書き換える（表題欄の他の文字はそのまま）
+function rescaleSheet(newN) {
+  if (!doc.sheet || !(newN > 0)) return false;
+  const oldN = doc.sheet.scale || 1;
+  if (oldN === newN) return false;
+  const f = newN / oldN;
+  const frameEnts = Object.values(doc.ents).filter((e) => entLayer(e).frame);
+  if (!frameEnts.length) return false;
+  const pts = new Set();
+  for (const e of frameEnts) {
+    for (const p of entPts(e)) pts.add(p);
+    if (e.type === 'text') {
+      e.h *= f;
+      if (e.sheetKey === 'scale' || (!e.sheetKey && /^1\/\d+(\.\d+)?$/.test(e.str))) e.str = scaleLabel(newN);
+    }
+  }
+  for (const p of pts) { if (p === 'O') continue; const q = doc.pts[p]; if (q) { q.x *= f; q.y *= f; } }
+  doc.sheet.scale = newN;
+  return true;
 }
