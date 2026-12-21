@@ -10,6 +10,9 @@ permissions:
   pages: write
   id-token: write
 
+env:
+  PREVIEW_BRANCH: claude/charming-euler-uvrbjx
+
 concurrency:
   group: pages
   cancel-in-progress: true
@@ -22,6 +25,20 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      # 試し版: 開発ブランチの cad/ を /preview/cad/ に置く（本番の /cad/ は main のまま）
+      - name: Checkout preview branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PREVIEW_BRANCH }}
+          path: _preview
+        continue-on-error: true
+      - name: Place preview
+        run: |
+          if [ -d _preview/cad ]; then
+            mkdir -p preview
+            cp -r _preview/cad preview/cad
+          fi
+          rm -rf _preview
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
