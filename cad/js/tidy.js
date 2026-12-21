@@ -1,0 +1,395 @@
+'use strict';
+// ============================================================
+// かんたんキレイ（取り込んだ DXF の整理）
+//   形だけを見て分類する（DXF の寸法・レイヤー情報には頼らない）
+//   dup   : 重なった線・長さ 0 の線            → 削除
+//   join  : 一直線の細切れ                     → 1 本につなぐ
+//   text  : 文字                               → 「整理_文字」レイヤー（非表示）か削除
+//   aux   : 図形から飛び出した線（寸法線・引出線・中心線）と小さな矢印
+//   hatch : 等間隔の斜線
+//   table : 罫線と文字でできた表
+// ============================================================
+const TIDY_CATS = [
+  { id: 'dup', level: 1, label: '重なった線・長さ0の線を消す', color: '#e03131' },
+  { id: 'join', level: 1, label: '一直線の細切れを1本につなぐ', color: '#2f9e44' },
+  { id: 'text', level: 2, label: '文字', color: '#ae3ec9', layer: '整理_文字' },
+  { id: 'aux', level: 2, label: '寸法線・引出線・中心線・矢印', color: '#f08c00', layer: '整理_寸法線など' },
+  { id: 'hatch', level: 3, label: 'ハッチング（等間隔の斜線）', color: '#1c7ed6', layer: '整理_ハッチング' },
+  { id: 'table', level: 3, label: '表（罫線と中の文字）', color: '#0c8599', layer: '整理_表' },
+];
+
+// ids: 対象の図形 id（省略で図面全体）
+function tidyAnalyze(ids) {
+  const res = { dup: [], join: [], text: [], aux: [], hatch: [], table: [] };
+  // 拘束・ハッチングに使われている図形は触らない
+  const prot = new Set();
+  for (const id in doc.cons) for (const e of conEnts(doc.cons[id])) prot.add(e);
+  for (const id in doc.ents) { const e = doc.ents[id]; if (e.type === 'hatch') for (const x of hatchEnts(e)) prot.add(x); }
+  const scope = (ids || Object.keys(doc.ents)).map((id) => doc.ents[id])
+    .filter((e) => e && !e.cons && !prot.has(e.id) && entEditable(e) && !entLayer(e).frame && e.type !== 'hatch');
+  if (!scope.length) return res;
+  const geoAll = Object.values(doc.ents).filter((e) => !e.cons && entVisible(e) && (e.type === 'line' || e.type === 'arc' || e.type === 'circle'));
+
+  // 許容誤差: 図面の大きさから
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const e of scope) for (const p of entSamples(e, 4)) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+  const diag = Math.hypot(x1 - x0, y1 - y0) || 1;
+  const tol = Math.max(1e-4, diag * 2e-6);
+  const K = (p) => Math.round(p.x / tol) + ',' + Math.round(p.y / tol);
+  const ends = (e) => (e.type === 'line' || e.type === 'arc') ? [PT(e.a), PT(e.b)] : [];
+
+  // ---- 1. 長さ 0・重なり ----
+  const dup = new Set();
+  const seen = new Map();
+  for (const e of scope) {
+    let key = null;
+    if (e.type === 'line') {
+      const a = PT(e.a), b = PT(e.b);
+      if (G.dist(a, b) < tol) { dup.add(e.id); continue; }
+      const ka = K(a), kb = K(b); key = 'L' + (ka < kb ? ka + '|' + kb : kb + '|' + ka);
+    } else if (e.type === 'circle') key = 'C' + K(PT(e.c)) + '|' + Math.round(e.r / tol);
+    else if (e.type === 'arc') { const a = PT(e.a), b = PT(e.b); if (G.dist(a, b) < tol) { dup.add(e.id); continue; } key = 'A' + K(PT(e.c)) + '|' + K(a) + '|' + K(b); }
+    if (!key) continue;
+    if (seen.has(key)) dup.add(e.id); else seen.set(key, e.id);
+  }
+  res.dup = [...dup];
+  const live = scope.filter((e) => !dup.has(e.id));
+
+  // ---- 2. 一直線の細切れ（同じレイヤー・同じ直線上で重なる・接する線分）----
+  const groups = new Map();
+  for (const e of live) {
+    if (e.type !== 'line') continue;
+    const a = PT(e.a), b = PT(e.b);
+    let u = G.norm(G.sub(b, a)); if (u.x < -1e-12 || (Math.abs(u.x) < 1e-12 && u.y < 0)) u = G.mul(u, -1);
+    const n = G.perp(u), off = G.dot(a, n);
+    const key = e.layer + '|' + Math.round(Math.atan2(u.y, u.x) * 1e5) + '|' + Math.round(off / (tol * 10));
+    if (!groups.has(key)) groups.set(key, { u, items: [] });
+    const g = groups.get(key);
+    const ta = G.dot(a, g.u), tb = G.dot(b, g.u);
+    g.items.push({ e, t0: Math.min(ta, tb), t1: Math.max(ta, tb), p0: ta <= tb ? a : b, p1: ta <= tb ? b : a });
+  }
+  for (const g of groups.values()) {
+    if (g.items.length < 2) continue;
+    g.items.sort((p, q) => p.t0 - q.t0);
+    let cur = null;
+    const flush = () => { if (cur && cur.ids.length > 1) res.join.push(cur); };
+    for (const it of g.items) {
+      if (cur && it.t0 <= cur.t1 + tol) {
+        cur.ids.push(it.e.id);
+        if (it.t1 > cur.t1) { cur.t1 = it.t1; cur.p1 = it.p1; }
+      } else { flush(); cur = { ids: [it.e.id], t1: it.t1, p0: it.p0, p1: it.p1, layer: it.e.layer }; }
+    }
+    flush();
+  }
+
+  // ---- 3. 文字 ----
+  const texts = live.filter((e) => e.type === 'text');
+
+  // ---- 端点のつながり（T 字に当たっているのも「つながり」と数える）----
+  const cell = Math.max(diag / 80, tol * 10);
+  const grid = new Map();
+  const gk = (i, j) => i + ',' + j;
+  for (const e of geoAll) {
+    const s = entSamples(e, 24); let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (const p of s) { bx0 = Math.min(bx0, p.x); by0 = Math.min(by0, p.y); bx1 = Math.max(bx1, p.x); by1 = Math.max(by1, p.y); }
+    if (e.type === 'circle') { const c = PT(e.c); bx0 = c.x - e.r; bx1 = c.x + e.r; by0 = c.y - e.r; by1 = c.y + e.r; }
+    for (let i = Math.floor((bx0 - tol) / cell); i <= Math.floor((bx1 + tol) / cell); i++) {
+      for (let j = Math.floor((by0 - tol) / cell); j <= Math.floor((by1 + tol) / cell); j++) {
+        const k = gk(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(e);
+      }
+    }
+  }
+  // p が e の途中（端点以外）にあるか
+  const onInterior = (p, e) => {
+    if (e.type === 'line') {
+      const a = PT(e.a), b = PT(e.b);
+      if (G.dist(p, a) < tol || G.dist(p, b) < tol) return false;
+      return G.dist(p, segFoot(p, a, b)) < tol;
+    }
+    const c = PT(e.c), r = radius(e);
+    if (Math.abs(G.dist(p, c) - r) > tol) return false;
+    if (e.type === 'circle') return true;
+    const { a0, sweep } = arcInfo(e);
+    const t = G.wrap2pi(G.ang(G.sub(p, c)) - a0);
+    return t > tol / r && t < sweep - tol / r;
+  };
+  const hostsAt = (p) => {
+    const out = [];
+    for (const e of grid.get(gk(Math.floor(p.x / cell), Math.floor(p.y / cell))) || []) if (onInterior(p, e)) out.push(e);
+    return out;
+  };
+
+  // ---- 4. ハッチング: 同じ向き（水平・垂直以外）の線が等間隔に 3 本以上、両端とも何かに当たっている ----
+  const endCount = new Map();
+  for (const e of geoAll) for (const p of ends(e)) { const k = K(p); endCount.set(k, (endCount.get(k) || 0) + 1); }
+  const touches = (p) => (endCount.get(K(p)) || 0) > 1 || hostsAt(p).length > 0;
+  const hatch = new Set();
+  const byAng = new Map();
+  for (const e of live) {
+    if (e.type !== 'line') continue;
+    const a = PT(e.a), b = PT(e.b);
+    let ang = G.ang(G.sub(b, a)); if (ang < 0) ang += Math.PI; if (ang >= Math.PI - 1e-9) ang -= Math.PI;
+    const deg = ang * 180 / Math.PI;
+    if (Math.min(Math.abs(deg), Math.abs(deg - 90), Math.abs(deg - 180)) < 1) continue;
+    const k = Math.round(deg * 5);
+    if (!byAng.has(k)) byAng.set(k, []);
+    byAng.get(k).push({ e, n: G.perp(G.polar(1, ang)), a, b });
+  }
+  for (const arr of byAng.values()) {
+    if (arr.length < 3) continue;
+    const cand = arr.filter((x) => touches(x.a) && touches(x.b));
+    if (cand.length < 3) continue;
+    for (const x of cand) x.o = G.dot(x.a, x.n);
+    cand.sort((p, q) => p.o - q.o);
+    // 等間隔の並びを探す
+    let run = [cand[0]];
+    const flush = () => { if (run.length >= 3) for (const x of run) hatch.add(x.e.id); };
+    for (let i = 1; i < cand.length; i++) {
+      const d = cand[i].o - run[run.length - 1].o;
+      if (d < tol) { run.push(cand[i]); continue; }   // 同じ直線上（途中で切れている斜線）
+      if (run.length < 2) { run.push(cand[i]); continue; }
+      let d0 = 0; for (let j = run.length - 1; j > 0; j--) { const dd = run[j].o - run[j - 1].o; if (dd > tol) { d0 = dd; break; } }
+      if (d0 && Math.abs(d - d0) <= d0 * 0.15) run.push(cand[i]);
+      else { flush(); run = [run[run.length - 1], cand[i]]; }
+    }
+    flush();
+  }
+  res.hatch = [...hatch];
+
+  // ---- 小さな閉じた形（塗りの矢印の三角）: 短い線だけ・4 本以下・閉じている ----
+  const th = texts.length ? texts.map((t) => t.h).sort((a, b) => a - b)[texts.length >> 1] : 0;
+  const tiny = Math.max(diag * 0.008, th * 1.6);
+  const arrows = new Set();
+  const shorts = live.filter((e) => e.type === 'line' && !hatch.has(e.id) && G.dist(PT(e.a), PT(e.b)) < tiny);
+  for (const c of components(shorts, K, () => [])) {
+    if (c.length < 2 || c.length > 4) continue;
+    const pts = c.flatMap(ends), keys = new Set(pts.map(K));
+    if (keys.size > c.length) continue;   // 閉じていない
+    const w = Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x)), h = Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y));
+    if (Math.max(w, h) < tiny) for (const e of c) arrows.add(e.id);
+  }
+  const gone = (id) => dup.has(id) || hatch.has(id) || arrows.has(id);
+
+  // ---- 5. 飛び出した線を端から刈り取る（寸法線・引出線・中心線）----
+  const alive = new Set(live.filter((e) => (e.type === 'line' || e.type === 'arc') && !gone(e.id)).map((e) => e.id));
+  const deg = new Map();       // 端点ごとの「つながり」の数
+  const hosted = new Map();    // 図形 id → その途中に当たっている端点
+  const addDeg = (k, n) => deg.set(k, (deg.get(k) || 0) + n);
+  for (const e of geoAll) {
+    if (gone(e.id)) continue;
+    for (const p of ends(e)) addDeg(K(p), 1);
+  }
+  for (const e of geoAll) {
+    if (gone(e.id)) continue;
+    for (const p of ends(e)) {
+      for (const h of hostsAt(p)) {
+        if (gone(h.id)) continue;
+        addDeg(K(p), 2);
+        if (!hosted.has(h.id)) hosted.set(h.id, []);
+        hosted.get(h.id).push(K(p));
+      }
+    }
+  }
+  const aux = new Set(arrows);
+  const queue = [...alive];
+  const freeEnd = (e) => ends(e).some((p) => (deg.get(K(p)) || 0) <= 1);
+  while (queue.length) {
+    const id = queue.pop();
+    if (!alive.has(id)) continue;
+    const e = doc.ents[id];
+    if (!freeEnd(e)) continue;
+    alive.delete(id); aux.add(id);
+    const touched = [];
+    for (const p of ends(e)) { const k = K(p); addDeg(k, -1); touched.push(k); }
+    for (const k of hosted.get(id) || []) { addDeg(k, -2); touched.push(k); }
+    // 影響を受けた端点を持つ図形をもう一度調べる
+    for (const k of touched) {
+      const [i, j] = k.split(',').map(Number);
+      const p = { x: i * tol, y: j * tol };
+      for (const h of grid.get(gk(Math.floor(p.x / cell), Math.floor(p.y / cell))) || []) {
+        if (alive.has(h.id) && ends(h).some((q) => K(q) === k)) queue.push(h.id);
+      }
+    }
+  }
+  // 残った小さなまとまり（線だけ・4 本以下）も矢印とみなす
+  const comps = components([...alive].map((id) => doc.ents[id]), K, hostsAt);
+  for (const c of comps) {
+    if (c.length > 4 || c.some((e) => e.type !== 'line')) continue;
+    const pts = c.flatMap(ends);
+    const w = Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x)), h = Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y));
+    if (Math.max(w, h) < tiny) for (const e of c) { alive.delete(e.id); aux.add(e.id); }
+  }
+
+  // ---- 6. 表: 水平・垂直の線だけでできていて、横いっぱいの罫線が 3 本以上、中に文字がたくさん ----
+  const table = new Set(), tableText = new Set();
+  for (const c of components([...alive].map((id) => doc.ents[id]), K, hostsAt)) {
+    if (c.length < 6 || c.some((e) => e.type !== 'line')) continue;
+    const H = [], V = [];
+    let ok = true;
+    for (const e of c) {
+      const a = PT(e.a), b = PT(e.b);
+      if (Math.abs(a.y - b.y) < tol) H.push({ y: a.y, t0: Math.min(a.x, b.x), t1: Math.max(a.x, b.x) });
+      else if (Math.abs(a.x - b.x) < tol) V.push({ y: a.x, t0: Math.min(a.y, b.y), t1: Math.max(a.y, b.y) });
+      else { ok = false; break; }
+    }
+    if (!ok) continue;
+    const bx0 = Math.min(...H.map((s) => s.t0), ...V.map((s) => s.y)), bx1 = Math.max(...H.map((s) => s.t1), ...V.map((s) => s.y));
+    const by0 = Math.min(...V.map((s) => s.t0), ...H.map((s) => s.y)), by1 = Math.max(...V.map((s) => s.t1), ...H.map((s) => s.y));
+    const fullRows = coverCount(H, bx1 - bx0, tol), fullCols = coverCount(V, by1 - by0, tol);
+    const rows = new Set(H.map((s) => Math.round(s.y / tol))).size, cols = new Set(V.map((s) => Math.round(s.y / tol))).size;
+    const inner = texts.filter((t) => { const p = PT(t.p); return p.x > bx0 - tol && p.x < bx1 + tol && p.y > by0 - tol && p.y < by1 + tol; });
+    if (fullRows >= 3 && fullCols >= 2 && inner.length >= 6 && inner.length >= (rows + cols) * 0.6) {
+      for (const e of c) table.add(e.id);
+      for (const t of inner) tableText.add(t.id);
+    }
+  }
+  res.table = [...table, ...tableText];
+  res.aux = [...aux].filter((id) => !table.has(id));
+  res.text = texts.filter((t) => !tableText.has(t.id)).map((t) => t.id);
+  // 寸法線などに入った線は「つなぐ」対象から外す
+  const moved = new Set([...res.aux, ...res.hatch, ...table]);
+  res.join = res.join.filter((j) => !j.ids.some((id) => moved.has(id)));
+  return res;
+}
+
+// 線分への最近点
+function segFoot(p, a, b) {
+  const d = G.sub(b, a), L2 = G.dot(d, d);
+  if (L2 < 1e-24) return a;
+  const t = Math.max(0, Math.min(1, G.dot(G.sub(p, a), d) / L2));
+  return G.add(a, G.mul(d, t));
+}
+// 同じ高さの線分を合わせて、全長 len をほぼ覆う段の数
+function coverCount(segs, len, tol) {
+  const by = new Map();
+  for (const s of segs) { const k = Math.round(s.y / tol); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
+  let n = 0;
+  for (const arr of by.values()) {
+    arr.sort((p, q) => p.t0 - q.t0);
+    let cov = 0, cur = null;
+    for (const s of arr) {
+      if (cur && s.t0 <= cur.t1 + tol) cur.t1 = Math.max(cur.t1, s.t1);
+      else { if (cur) cov += cur.t1 - cur.t0; cur = { t0: s.t0, t1: s.t1 }; }
+    }
+    if (cur) cov += cur.t1 - cur.t0;
+    if (cov >= len * 0.95) n++;
+  }
+  return n;
+}
+// つながった図形のまとまり（端点の一致と T 字）
+function components(list, K, hostsAt) {
+  const idx = new Map(list.map((e, i) => [e.id, i]));
+  const par = list.map((_, i) => i);
+  const find = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+  const uni = (i, j) => { i = find(i); j = find(j); if (i !== j) par[i] = j; };
+  const at = new Map();
+  list.forEach((e, i) => {
+    for (const p of (e.type === 'line' || e.type === 'arc') ? [PT(e.a), PT(e.b)] : []) {
+      const k = K(p);
+      if (at.has(k)) uni(i, at.get(k)); else at.set(k, i);
+      for (const h of hostsAt(p)) if (idx.has(h.id)) uni(i, idx.get(h.id));
+    }
+  });
+  const m = new Map();
+  list.forEach((e, i) => { const r = find(i); if (!m.has(r)) m.set(r, []); m.get(r).push(e); });
+  return [...m.values()];
+}
+
+// 実行。on: { dup, join, text, ... } の有効なもの / mode: 'hide' | 'delete'
+function tidyApply(res, on, mode) {
+  let n = 0;
+  if (on.dup) for (const id of res.dup) if (doc.ents[id]) { delete doc.ents[id]; n++; }
+  for (const c of TIDY_CATS) {
+    if (!c.layer || !on[c.id]) continue;
+    let lay = null;
+    for (const id of res[c.id]) {
+      const e = doc.ents[id]; if (!e) continue;
+      if (mode === 'delete') delete doc.ents[id];
+      else {
+        if (!lay) { lay = layerByName(c.layer, 8); lay.visible = false; }
+        e.layer = lay.id;
+      }
+      n++;
+    }
+  }
+  if (on.join) {
+    for (const j of res.join) {
+      if (j.ids.some((id) => !doc.ents[id])) continue;
+      // 端の点は元の線の点を使い回す
+      const findPt = (p) => {
+        for (const id of j.ids) { const e = doc.ents[id]; for (const k of [e.a, e.b]) if (G.dist(PT(k), p) < 1e-9) return k; }
+        return addPt(p.x, p.y);
+      };
+      const a = findPt(j.p0), b = findPt(j.p1);
+      const keep = doc.curLayer; doc.curLayer = j.layer;
+      for (const id of j.ids) delete doc.ents[id];
+      addLine(a, b);
+      doc.curLayer = keep;
+      n += j.ids.length - 1;
+    }
+  }
+  return n;
+}
+
+// ---------- ツール（パネル + 色分けのプレビュー）----------
+TOOLS.tidy = () => {
+  const scopeIds = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
+  const useSel = scopeIds.length > 0;
+  const on = {}; let level = 2, mode = 'hide';
+  const setLevel = (lv) => { level = lv; for (const c of TIDY_CATS) on[c.id] = c.level <= lv; };
+  setLevel(2);
+  let res = null, box = null;
+  const analyze = () => { try { res = tidyAnalyze(useSel ? scopeIds : null); } catch (e) { console.error(e); res = null; toast('分析できませんでした: ' + e.message); } };
+  const count = (id) => (res ? (id === 'join' ? res.join.reduce((s, j) => s + j.ids.length, 0) : res[id].length) : 0);
+  const panel = () => {
+    if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; stage.appendChild(box); }
+    box.innerHTML = `<div class="ttl">かんたんキレイ <span class="scope">${useSel ? `選んだ ${scopeIds.length} 個` : '図面全体'}</span></div>
+      <div class="lv">${[1, 2, 3].map((l) => `<button data-lv="${l}" class="${l === level ? 'on' : ''}">${l} ${['軽く', 'ふつう', 'しっかり'][l - 1]}</button>`).join('')}</div>
+      ${TIDY_CATS.map((c) => `<label><input type="checkbox" data-cat="${c.id}" ${on[c.id] ? 'checked' : ''}><i style="background:${c.color}"></i>${c.label}<b>${count(c.id)}</b></label>`).join('')}
+      <div class="mode"><label><input type="radio" name="tidy-mode" value="hide" ${mode === 'hide' ? 'checked' : ''}>隠す（「整理_…」レイヤーへ。あとで表示できる）</label>
+      <label><input type="radio" name="tidy-mode" value="delete" ${mode === 'delete' ? 'checked' : ''}>削除する</label></div>
+      <div class="btns"><button class="go">実行</button><button class="cancel">閉じる</button></div>
+      <div class="note">色の付いた線が整理されます。図形の形からの判断なので、結果を見て Ctrl+Z で戻せます</div>`;
+    box.querySelectorAll('[data-lv]').forEach((b) => b.addEventListener('click', () => { setLevel(+b.dataset.lv); panel(); redraw(); }));
+    box.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('change', () => { on[b.dataset.cat] = b.checked; level = 0; panel(); redraw(); }));
+    box.querySelectorAll('[name="tidy-mode"]').forEach((b) => b.addEventListener('change', () => { mode = b.value; }));
+    box.querySelector('.go').addEventListener('click', run);
+    box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
+  };
+  const run = () => {
+    if (!res) return;
+    let n = 0;
+    const ok = commit(() => { n = tidyApply(res, on, mode); });
+    if (!ok) return;
+    sel.clear(); renderLayers();
+    toast(n ? `${n} 個を整理しました${mode === 'hide' && TIDY_CATS.some((c) => c.layer && on[c.id] && res[c.id].length) ? '（隠したものはレイヤーの「整理_…」を表示すると見えます）' : ''}` : '整理するものはありませんでした');
+    analyze(); panel(); redraw();
+  };
+  return {
+    hint: 'かんたんキレイ: 段階を選ぶと、整理される線に色が付きます。よければ［実行］（Esc で閉じる）',
+    start() { analyze(); panel(); sel.clear(); redraw(); },
+    stop() { if (box) box.remove(); box = null; },
+    move() {},
+    down() {},
+    draw() {
+      if (!res) return;
+      ctx.lineCap = 'round';
+      for (const c of TIDY_CATS) {
+        if (!on[c.id]) continue;
+        const ids = c.id === 'join' ? res.join.flatMap((j) => j.ids) : res[c.id];
+        for (const id of ids) {
+          const e = doc.ents[id]; if (!e) continue;
+          if (e.type === 'text') {
+            const b = textLocalBox(e), o = toS(PT(e.p)), a = -(e.ang || 0) * Math.PI / 180;
+            ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(a);
+            ctx.fillStyle = c.color; ctx.globalAlpha = 0.25;
+            ctx.fillRect(b.x0 * view.s, -b.y1 * view.s, (b.x1 - b.x0) * view.s, (b.y1 - b.y0) * view.s);
+            ctx.restore(); continue;
+          }
+          tracePath(e); ctx.strokeStyle = c.color; ctx.globalAlpha = 0.85; ctx.lineWidth = 3; ctx.setLineDash([]); ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+    },
+  };
+};

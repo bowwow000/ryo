@@ -17,7 +17,7 @@ button { font: inherit; color: inherit; }
 #ribbon {
   display: flex; align-items: stretch; gap: 6px;
   background: var(--bar); border-bottom: 1px solid var(--line);
-  padding: 4px 8px 0; user-select: none; overflow-x: auto; flex: none;
+  padding: 4px 6px 0; user-select: none; overflow-x: auto; flex: none;
 }
 .app-title {
   display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 4px 4px 2px;
@@ -154,6 +154,25 @@ button { font: inherit; color: inherit; }
 #hatch-opts label { display: flex; align-items: center; gap: 4px; margin-top: 3px; }
 #hatch-opts label.dis { opacity: .4; }
 #hatch-opts input { width: 70px; margin-left: auto; padding: 2px 4px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; font: 12px ui-monospace, Consolas, monospace; }
+
+#tidy-opts {
+  position: absolute; z-index: 6; left: 10px; top: 10px; padding: 8px 10px; width: 290px;
+  background: #fff; border: 1px solid #9cc1ef; border-radius: 6px; box-shadow: 0 3px 12px rgba(0, 0, 0, .15); font-size: 12px; color: var(--text);
+}
+#tidy-opts .ttl { font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between; }
+#tidy-opts .ttl .scope { font-weight: 400; color: var(--sub); font-size: 11px; }
+#tidy-opts .lv { display: flex; gap: 3px; margin-bottom: 6px; }
+#tidy-opts .lv button { flex: 1; padding: 4px 0; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 12px; cursor: pointer; }
+#tidy-opts .lv button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+#tidy-opts label { display: flex; align-items: center; gap: 5px; padding: 2px 0; cursor: pointer; }
+#tidy-opts label i { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+#tidy-opts label b { margin-left: auto; font-weight: 400; color: var(--sub); font: 11px ui-monospace, Consolas, monospace; }
+#tidy-opts .mode { margin-top: 6px; padding-top: 5px; border-top: 1px solid #edf0f3; }
+#tidy-opts .mode label { font-size: 11px; color: var(--sub); }
+#tidy-opts .btns { display: flex; gap: 6px; margin-top: 7px; }
+#tidy-opts .btns button { flex: 1; padding: 5px 0; border-radius: 4px; border: 1px solid #c8d1da; background: #fff; cursor: pointer; font-size: 12px; }
+#tidy-opts .btns .go { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+#tidy-opts .note { margin-top: 6px; font-size: 10.5px; color: var(--sub); line-height: 1.45; }
 
 /* レイヤー */
 .lay-head { display: flex; align-items: center; justify-content: space-between; }
