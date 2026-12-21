@@ -2534,9 +2534,13 @@ function buildPalette() {
   for (const inp of document.querySelectorAll('[data-setting]')) {
     const k = inp.dataset.setting;
     if (inp.type === 'checkbox') inp.checked = !!settings[k]; else inp.value = settings[k];
+    // 数値は入力をやめて少し待てば反映（Enter や欄から離れるのを待たない）
+    let tmr = 0;
+    if (inp.type !== 'checkbox') inp.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(() => inp.dispatchEvent(new Event('change')), 700); });
     inp.addEventListener('change', () => {
+      clearTimeout(tmr);
       settings[k] = inp.type === 'checkbox' ? inp.checked : parseFloat(inp.value) || settings[k];
-      if (k === 'scale' && doc.sheet && doc.sheet.scale !== settings[k]) {   // 図枠も縮尺に合わせる
+      if (k === 'scale' && inferSheet() && doc.sheet.scale !== settings[k]) {   // 図枠も縮尺に合わせる
         const n = settings[k];
         if (commit(() => { rescaleSheet(n); })) { fitView(); toast(`図枠を縮尺 1/${n} に合わせました`); }
       }

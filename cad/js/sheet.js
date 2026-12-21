@@ -76,7 +76,15 @@ function buildSheet(opts) {
 
 const scaleLabel = (n) => '1/' + n;
 // 縮尺を途中で変える: 図枠を拡大縮小して表題欄の「縮尺」を書き換える（表題欄の他の文字はそのまま）
+// 縮尺の記録がない図面でも、図枠の「1/N」の文字から読み取る
+function inferSheet() {
+  if (doc.sheet) return doc.sheet;
+  const t = Object.values(doc.ents).find((e) => e.type === 'text' && entLayer(e).frame && /^1\/\d+(\.\d+)?$/.test(e.str));
+  if (t) doc.sheet = { scale: parseFloat(t.str.slice(2)) };
+  return doc.sheet || null;
+}
 function rescaleSheet(newN) {
+  inferSheet();
   if (!doc.sheet || !(newN > 0)) return false;
   const oldN = doc.sheet.scale || 1;
   if (oldN === newN) return false;
