@@ -11,6 +11,8 @@ const view = { cx: 0, cy: 0, s: 3 };   // s = 1mm あたりの画面px
 
 // 試し版（/preview/ 以下）は本番と保存場所を分ける
 const IS_PREVIEW = location.pathname.includes('/preview/');
+// 3D 版（cad3d/）の中でスケッチ画面として開かれたとき（?embed=1）。保存はせず、js/embed.js が受け渡しする
+const EMBED = new URLSearchParams(location.search).has('embed');
 const SETTINGS_KEY = IS_PREVIEW ? 'sketchcad.preview.settings' : 'sketchcad.settings';
 const DOC_KEY = IS_PREVIEW ? 'sketchcad.preview.doc' : 'sketchcad.doc';
 if (IS_PREVIEW) {
@@ -23,9 +25,9 @@ const settings = Object.assign({
   glyphQuiet: true, allPts: false, dxfDims: true, dxfCons: false, textH: 2.5, scale: 1,
 }, safeJSON(localStorage.getItem(SETTINGS_KEY)) || {});
 // レイヤーの色で表示を標準に（以前の設定を一度だけ切り替える）
-if (!settings.layerColorV2) { settings.layerColor = true; settings.layerColorV2 = true; try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } }
+if (!EMBED && !settings.layerColorV2) { settings.layerColor = true; settings.layerColorV2 = true; try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } }
 function safeJSON(s) { try { return JSON.parse(s); } catch { return null; } }
-function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } }
+function saveSettings() { if (EMBED) return; try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } }
 
 const COL = {
   bg: '#fbfcfd', grid1: '#eef1f5', grid2: '#dde3ea', axisX: '#e46a6a', axisY: '#45ad65',
@@ -75,6 +77,7 @@ function reanalyze() {
   updateStatus();
 }
 function autosave() {
+  if (EMBED) return;
   try { localStorage.setItem(DOC_KEY, snapshot()); } catch { /* 容量オーバーなど */ }
   saveTabDoc(); saveTabIndex(); renderTabs();
 }
@@ -482,7 +485,7 @@ function traceShape(sh) {
 function render() {
   if (textDraft && textDraft.place) textDraft.place();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
+  if (EMBED) ctx.clearRect(0, 0, W, H); else { ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H); }   // 埋め込みのときは下の立体が透けて見える
   if (settings.grid) drawGrid();
   drawAxes();
   const hl = hoverRefs();
@@ -2781,6 +2784,7 @@ const RIBBON = [
 function buildRibbon() {
   const root = $('#ribbon-groups');
   for (const g of RIBBON) {
+    if (EMBED && ['ファイル', '重ね合わせ'].includes(g.group)) continue;
     const gEl = document.createElement('div'); gEl.className = 'rgroup' + (g.compact ? ' compact' : '');
     const items = document.createElement('div'); items.className = 'ritems';
     if (g.cols) items.style.gridTemplateColumns = `repeat(${g.cols}, 26px)`;
@@ -3051,6 +3055,7 @@ window.addEventListener('keydown', (ev) => {
     const kl = k.toLowerCase();
     if (kl === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
     else if (kl === 'y') { ev.preventDefault(); redo(); }
+    else if (EMBED && 'spo'.includes(kl)) ev.preventDefault();   // 保存・印刷・開くは 3D 版の側で
     else if (kl === 's') { ev.preventDefault(); saveFile(); }
     else if (kl === 'p') { ev.preventDefault(); printDrawing(); }
     else if (kl === 'o') { ev.preventDefault(); openFile(); }
@@ -3090,11 +3095,12 @@ let tabs = [], tabIdx = 0;
 const tabDocKey = (t) => TABS_KEY + '.' + t.id;
 function newTabRec(name, d) { return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, doc: d || newDoc(), undo: [], redo: [], view: { cx: 0, cy: 0, s: 3 } }; }
 function saveTabIndex() {
+  if (EMBED) return;
   if (!tabs.length) return;
   const t = tabs[tabIdx]; if (t) { t.name = fileName; t.view = { ...view }; }
   try { localStorage.setItem(TABS_KEY, JSON.stringify({ active: tabIdx, tabs: tabs.map((x) => ({ id: x.id, name: x.name, view: x.view })) })); } catch { /* */ }
 }
-function saveTabDoc() { const t = tabs[tabIdx]; if (t) try { localStorage.setItem(tabDocKey(t), snapshot()); } catch { /* 容量オーバー */ } }
+function saveTabDoc() { if (EMBED) return; const t = tabs[tabIdx]; if (t) try { localStorage.setItem(tabDocKey(t), snapshot()); } catch { /* 容量オーバー */ } }
 // 今のタブの中身をしまう
 function stashTab() {
   const t = tabs[tabIdx]; if (!t) return;
@@ -3173,6 +3179,7 @@ function renderTabs() {
   bar.appendChild(add);
 }
 function initTabs() {
+  if (EMBED) { tabs.push(newTabRec('スケッチ')); return 0; }
   const idx = safeJSON(localStorage.getItem(TABS_KEY));
   if (idx && Array.isArray(idx.tabs) && idx.tabs.length) {
     for (const r of idx.tabs) {
@@ -3205,7 +3212,7 @@ function initTabs() {
   setTool('select');
   renderTabs(); saveTabDoc(); saveTabIndex();
   if (Object.keys(doc.ents).length && !hadView) fitView();
-  cv.focus();
+  if (!EMBED) cv.focus();
 })();
 // 版の表示（どの版を開いているか確かめるため。app.js の ?v=年月日時分）
 (() => {
@@ -3216,7 +3223,7 @@ function initTabs() {
   el.textContent = '版 ' + d.toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 })();
 // アプリとしてインストール（PWA）・ネットがなくても開けるように
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+if (!EMBED && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW登録失敗', e));
 }
 // ---------- このアプリについて（ロゴをクリック）----------

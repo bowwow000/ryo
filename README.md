@@ -197,3 +197,29 @@ cad/js/strike-data.js JL の品（ストライク・エスカ SET.TK5LT）と EA
 cad/manifest.webmanifest・cad/sw.js・cad/icons/ アプリとしてインストール（PWA）
 cad/js/esc-data.js  エスカッションの形のデータ
 ```
+
+# LOCKSMITHCAD 3D（cad3d/）
+
+Fusion と同じ流れ（スケッチ → 押し出し → 履歴で直す）で使う 3D CAD。鍵屋向けの部品と取付確認が付いています。
+データはブラウザ（localStorage）だけに保存します。ファイル（.lscad3d.json）への保存・読み込みもできます。
+
+- **スケッチ**: 平面か平らな面を選んで描く。画面は 2D 版と同じ（寸法・拘束つき）。面に描くと輪郭が「投影」レイヤーに入る
+- **作成・修正**: 押し出し（片側・両側・対称・貫通、新規・結合・切り取り・交差）、回転、穴（単純・皿・ザグリ）、ミラー、パターン、フィレット、面取り、シェル、結合、移動・コピー、オフセット平面
+- **色**: ボディごとに単色を付ける（A キー、右クリック）。コピーは元の色を引き継ぐ。3MF と STEP には色も書き出す（STL は形式に色がない）
+- **履歴（下）**: ダブルクリックで数字や選んだ物を直すと、後の操作が作り直される。戻す・抑制・削除もできる
+- **検査**: 測る、断面、干渉
+- **鍵屋**: 2D 版と同じテンプレートの板（皿穴つき）、扉と錠前ケース（MIWA AU。図面で確かめていない寸法には「仮」と出る）、取付確認の画面（fit.html）
+- **入出力**: DXF をスケッチとして挿入。STL・3MF（mm）・STEP に書き出し
+- **まだできないこと**: ねじ山、ロフト、スイープ、アセンブリのジョイント、STEP の読み込み。元の面を変えても、面に描いたスケッチの「投影」の線は描いた時の形のまま
+
+```
+cad3d/index.html        メインの画面（版の番号 ?v= は index.html と fit.html で管理）
+cad3d/js/app.js         コマンド・履歴・操作
+cad3d/js/kernel.js      履歴の計算（OpenCascade）。面や角は位置と形で覚え、作り直したあとに探し直す
+cad3d/js/regions.js     スケッチの線から囲まれた領域を見つける
+cad3d/js/view.js        3D の表示・拾い上げ・ビューキューブ
+cad3d/js/case-data.js   錠前ケースの寸法
+cad/js/embed.js         2D 版をスケッチ画面として使うための受け渡し（cad/?embed=1）
+cad3d/fit.html          取付確認の画面（js/fit.js・profile.js・solid.js・step.js・export.js）
+cad3d/vendor/           three.js 0.188.0（使う部分だけ）、replicad 1.2.2、OpenCascade（replicad-opencascadejs 1.2.1、LGPL-2.1）、manifold-3d 4.0.0（取付確認用）
+```

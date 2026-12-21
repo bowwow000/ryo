@@ -264,3 +264,8 @@ button { font: inherit; color: inherit; }
 #new-dlg form.about p { margin: 0 0 6px; font-size: 12px; line-height: 1.6; }
 #new-dlg form.about p.note { color: var(--sub); font-size: 11px; }
 #new-dlg form.about p.copy { margin-top: 12px; color: var(--sub); font-size: 11px; text-align: center; }
+
+/* ---------- 3D 版の中のスケッチ画面（?embed=1）---------- */
+html.embed, html.embed body, html.embed #cv { background: transparent; }
+html.embed .app-title, html.embed #tabs, html.embed #sheet-edit { display: none; }
+@media (max-width: 760px) { html.embed #status { display: none; } }

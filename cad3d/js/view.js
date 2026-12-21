@@ -1,0 +1,198 @@
+// ============================================================
+// 3D 表示: カメラ・ビューキューブ・ボディ/スケッチ/平面の描画・拾い上げ・矢印
+//   操作は Fusion と同じ: ホイール = 拡大縮小、中ドラッグ = 画面移動、Shift+中ドラッグ = 回転
+//   （左ドラッグ・指 1 本でも回転、指 2 本で移動と拡大）
+// ============================================================
+import * as TH from '#three';
+import { V, meshOf, faceInfo, edgeInfo, toWorld, toLocal } from '#kernel';
+import { regionsOf, inRegion, piecePts } from '#regions';
+
+const v3 = (p) => new TH.Vector3(p[0], p[1], p[2]);
+const COL = { body: '#b4bcc6', edge: '#2b3440', hov: '#ffb74d', sel: '#1d7bf0', sketch: '#1d6ad6', region: '#5aa0f5', tool: { cut: '#e0433f', join: '#4f8fe0', new: '#4f8fe0', int: '#c78a1a' } };
+const dark = (c) => { if (!c) return false; const n = parseInt(c.slice(1), 16); return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 70; };
+const BIAS = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
+
+export class View {
+  constructor(cv, cubeEl) {
+    this.cv = cv; this.stage = cv.parentElement;
+    this.ren = new TH.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+    this.scene = new TH.Scene(); this.cam = new TH.OrthographicCamera(-1, 1, 1, -1, -20000, 20000); this.cam.up.set(0, 0, 1); this.cam.position.set(700, -900, 700);
+    this.scene.add(new TH.HemisphereLight('#ffffff', '#8b95a1', 2.2), this.cam);
+    const l = new TH.DirectionalLight('#ffffff', 1.7); l.position.set(-0.5, 1, 1.5); this.cam.add(l);
+    this.g = {}; for (const k of ['grid', 'planes', 'bodies', 'tool', 'sketches', 'hi', 'mark', 'arrow']) { this.g[k] = new TH.Group(); this.scene.add(this.g[k]); }
+    const c = (this.ctl = new TH.OrbitControls(this.cam, cv)); c.zoomToCursor = true; c.enableDamping = false; c.mouseButtons = { LEFT: 0, MIDDLE: 2, RIGHT: null };
+    c.addEventListener('change', () => this.draw());
+    this.half = 150; this.pickList = []; this.regions = []; this.planes = []; this.points = [];
+    this.buildCube(cubeEl); this.buildGrid();
+    new ResizeObserver(() => { this.frustum(); this.draw(); }).observe(this.stage);
+    this.frustum();
+  }
+  // ---------- カメラ ----------
+  get w() { return this.stage.clientWidth || 1; } get h() { return this.stage.clientHeight || 1; }
+  frustum() {
+    const { w, h, cam } = this, k = this.half / Math.min(w, h); this.k = k;
+    cam.left = -w * k; cam.right = w * k; cam.top = h * k; cam.bottom = -h * k; cam.updateProjectionMatrix();
+    this.ren.setPixelRatio(Math.min(2, devicePixelRatio || 1)); this.ren.setSize(w, h, false);
+  }
+  get mmPerPx() { return (2 * this.k) / this.cam.zoom; }
+  draw() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.sizeArrow(); this.ren.render(this.scene, this.cam); this.turnCube(); this.onframe?.(); }); }
+  screen(p) { const q = v3(p).project(this.cam); return [((q.x + 1) / 2) * this.w, ((1 - q.y) / 2) * this.h]; }
+  box() { const b = new TH.Box3(); for (const x of this.pickList) { const m = meshOf(x.shape).pos; for (let i = 0; i < m.length; i += 3) b.expandByPoint(new TH.Vector3(m[i], m[i + 1], m[i + 2])); } for (const r of this.sketchPts || []) b.expandByPoint(v3(r)); if (b.isEmpty()) b.set(v3([-60, -60, -20]), v3([60, 60, 40])); return b; }
+  // 向き dir（カメラのある方向）・上 up へなめらかに。fit = 全体が入る大きさに
+  look(dir, { up = [0, 0, 1], fit = true, target, zoom, ms = 260, after } = {}) {
+    const { cam, ctl } = this, b = this.box(), c = target ? v3(target) : fit ? b.getCenter(new TH.Vector3()) : ctl.target.clone(), d = v3(V.norm(dir));
+    if (Math.abs(d.z) > 0.9999 && up[2] === 1) d.add(new TH.Vector3(0, -1e-4 * 1, 0)).normalize();   // 真上・真下: 画面の上が +Y（下からは −Y）
+    const tmp = new TH.OrthographicCamera(); tmp.up.copy(v3(up)); tmp.position.copy(c).addScaledVector(d, 3000); tmp.lookAt(c); tmp.updateMatrixWorld();
+    let z1 = zoom ?? cam.zoom;
+    if (fit && zoom === undefined) { let mx = 1, my = 1; const inv = tmp.matrixWorld.clone().invert(); for (let i = 0; i < 8; i++) { const q = new TH.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(inv); mx = Math.max(mx, Math.abs(q.x)); my = Math.max(my, Math.abs(q.y)); } z1 = Math.min((this.w * this.k) / mx, (this.h * this.k) / my) / 1.25; }
+    const q0 = cam.quaternion.clone(), q1 = tmp.quaternion, t0 = ctl.target.clone(), z0 = cam.zoom, s = performance.now(); ctl.enabled = false; cancelAnimationFrame(this.anim);
+    const step = (now) => {
+      const u = ms ? Math.min(1, (now - s) / ms) : 1, e = u * u * (3 - 2 * u), t = t0.clone().lerp(c, e);
+      cam.quaternion.copy(q0).slerp(q1, e); cam.position.copy(t).add(new TH.Vector3(0, 0, 3000).applyQuaternion(cam.quaternion)); cam.zoom = z0 * (z1 / z0) ** e; cam.updateProjectionMatrix(); ctl.target.copy(t); cam.updateMatrixWorld();
+      if (u < 1) this.anim = requestAnimationFrame(step); else { cam.up.copy(v3(up)); if (up[2] === 1) { ctl.enabled = true; ctl.update(); } after?.(); }
+      this.draw();
+    };
+    step(ms ? s : s + 1);
+  }
+  // スケッチ中: 2D 画面の見ている位置（中心 cx,cy・倍率 s・画面の中心 px,py）にカメラを合わせる
+  syncSketch(f, v) {
+    const c = toWorld(f, v.cx - (v.px - this.w / 2) / v.s, v.cy + (v.py - this.h / 2) / v.s), { cam } = this;
+    cam.up.copy(v3(f.y)); cam.position.copy(v3(V.add(c, V.mul(f.z, 3000)))); cam.lookAt(v3(c)); cam.zoom = 2 * this.k * v.s; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.ctl.target.copy(v3(c)); this.draw();
+  }
+  // ---------- ビューキューブ ----------
+  buildCube(el) {
+    const F = [['上', [0, 0, 1], [1, 0, 0]], ['下', [0, 0, -1], [1, 0, 0]], ['前', [0, -1, 0], [1, 0, 0]], ['後', [0, 1, 0], [-1, 0, 0]], ['右', [1, 0, 0], [0, 1, 0]], ['左', [-1, 0, 0], [0, -1, 0]]];
+    el.innerHTML = '<div class="cube"></div><button class="home" title="斜めから全体を見る（F6）" aria-label="斜めから全体を見る">⌂</button>'; const box = el.firstChild;
+    this.cube = F.map(([t, n, r]) => { const d = document.createElement('div'); d.className = 'cf'; d.textContent = t; d.dataset.t = t; box.appendChild(d); return { d, n, r, u: V.cross(n, r) }; });
+    el.querySelector('.home').addEventListener('click', () => this.home());
+    let st = null;
+    box.addEventListener('pointerdown', (e) => { st = { x: e.clientX, y: e.clientY, f: this.cube.find((c) => c.d === e.target), ox: e.offsetX, oy: e.offsetY, moved: false }; box.setPointerCapture(e.pointerId); });
+    box.addEventListener('pointermove', (e) => {
+      if (!st) return; const dx = e.clientX - st.x, dy = e.clientY - st.y; if (!st.moved && Math.hypot(dx, dy) < 4) return; st.moved = true; st.x = e.clientX; st.y = e.clientY;
+      if (!this.ctl.enabled) return; const o = this.cam.position.clone().sub(this.ctl.target), r = o.length(); let az = Math.atan2(o.y, o.x) - dx * 0.012, el2 = Math.asin(Math.max(-1, Math.min(1, o.z / r))) + dy * 0.012; el2 = Math.max(-1.5706, Math.min(1.5706, el2));
+      this.cam.position.copy(this.ctl.target).add(new TH.Vector3(Math.cos(el2) * Math.cos(az), Math.cos(el2) * Math.sin(az), Math.sin(el2)).multiplyScalar(r)); this.ctl.update(); this.draw();
+    });
+    box.addEventListener('pointerup', () => {
+      if (st && !st.moved && st.f && this.ctl.enabled) { const s = 56, k = (o) => (o < s * 0.24 ? -1 : o > s * 0.76 ? 1 : 0), a = k(st.ox), b = -k(st.oy); this.look(V.add(st.f.n, V.add(V.mul(st.f.r, a), V.mul(st.f.u, b)))); }
+      st = null;
+    });
+  }
+  turnCube() {
+    const m = new TH.Matrix4().makeRotationFromQuaternion(this.cam.quaternion.clone().invert()), css = (a) => { const q = v3(a).applyMatrix4(m); return [q.x, -q.y, q.z]; };
+    for (const { d, n, r, u } of this.cube) { const R = css(r), U = css(V.mul(u, -1)), N = css(n); d.style.transform = `matrix3d(${[...R, 0, ...U, 0, ...N, 0, ...V.mul(N, 28), 1].map((x) => x.toFixed(5)).join()})`; d.style.zIndex = N[2] > 0 ? 1 : 0; }
+  }
+  home(ms) { this.look([0.8, -1, 0.75], { ms }); }
+  buildGrid() {
+    const g = [], n = 10, s = 10; for (let i = -n; i <= n; i++) g.push(-n * s, i * s, 0, n * s, i * s, 0, i * s, -n * s, 0, i * s, n * s, 0);
+    this.g.grid.add(this.lines(g, '#c3ccd5', 0.7), this.lines([0, 0, 0, 100, 0, 0], '#d84b4b', 1), this.lines([0, 0, 0, 0, 100, 0], '#3f9e57', 1), this.lines([0, 0, 0, 0, 0, 60], '#3a6fd8', 1));
+  }
+  lines(a, color, opacity = 1, top = false) { const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.Float32BufferAttribute(a, 3)); const l = new TH.LineSegments(g, new TH.LineBasicMaterial({ color, transparent: opacity < 1 || top, opacity, depthTest: !top })); if (top) l.renderOrder = 8; return l; }
+  clear(k) { const g = this.g[k]; g.traverse((o) => { if (!o.userData.shared) o.geometry?.dispose(); o.material?.dispose?.(); }); g.clear(); }
+  geo(shape) { const m = meshOf(shape); if (!m.geo) { m.geo = new TH.BufferGeometry(); m.geo.setAttribute('position', new TH.BufferAttribute(m.pos, 3)); m.geo.setAttribute('normal', new TH.BufferAttribute(m.nor, 3)); m.geo.setIndex(new TH.BufferAttribute(m.tri, 1)); m.lgeo = new TH.BufferGeometry(); m.lgeo.setAttribute('position', new TH.BufferAttribute(m.lines, 3)); } return m; }
+  // ---------- ボディ ----------
+  // list = 表示する [{ id, shape, color, opacity }] / picks = 拾える [{ id, shape }]（編集中は、計算前の形を拾う）
+  setBodies(list, picks = list) {
+    this.clear('bodies');
+    for (const { shape, color, opacity = 1 } of list) {
+      const m = this.geo(shape), tr = opacity < 1, me = new TH.Mesh(m.geo, new TH.MeshStandardMaterial({ color: color || COL.body, roughness: 0.55, metalness: 0.15, transparent: tr, opacity, depthWrite: !tr, side: TH.DoubleSide, ...BIAS })); me.userData.shared = true; me.renderOrder = tr ? 3 : 0;
+      const l = new TH.LineSegments(m.lgeo, new TH.LineBasicMaterial({ color: dark(color) ? '#8c98a5' : COL.edge, transparent: tr, opacity: tr ? 0.5 : 1 })); l.userData.shared = true; l.renderOrder = 1; this.g.bodies.add(me, l);
+    }
+    this.pickList = picks; this.draw();
+  }
+  setTool(shape, op) { this.clear('tool'); if (shape) { const me = new TH.Mesh(this.geo(shape).geo, new TH.MeshBasicMaterial({ color: COL.tool[op] || COL.tool.new, transparent: true, opacity: 0.28, depthWrite: false, side: TH.DoubleSide })); me.userData.shared = true; me.renderOrder = 4; this.g.tool.add(me); } this.draw(); }
+  // ---------- スケッチ・平面 ----------
+  setSketches(list) {   // [{ id, frame, doc, fill }]
+    this.clear('sketches'); this.regions = []; this.points = []; this.sketchPts = []; this.curves = [];
+    for (const { id, frame: f, doc } of list) {
+      const seg = [], cons = [];
+      for (const eid in doc.ents) {
+        const e = doc.ents[eid]; if (!['line', 'arc', 'circle'].includes(e.type)) continue; const lay = doc.layers?.find((l) => l.id === e.layer); if (lay?.visible === false || lay?.locked && e.cons) continue;
+        const p = (k) => doc.pts[e[k]]; let g; if (e.type === 'line') g = { a: p('a'), b: p('b') }; else { const c = p('c'), r = e.type === 'circle' ? e.r : G.dist(p('a'), c), a = e.type === 'circle' ? { x: c.x + r, y: c.y } : p('a'), b = e.type === 'circle' ? a : p('b'); g = { a, b, c, r, s: e.type === 'circle' ? TAU : G.wrap2pi(G.ang(G.sub(b, c)) - G.ang(G.sub(a, c))) }; }
+        const q = [...piecePts(g), [g.b.x, g.b.y]].map(([x, y]) => toWorld(f, x, y)); for (let i = 1; i < q.length; i++) (e.cons ? cons : seg).push(...q[i - 1], ...q[i]); if (!e.cons) this.sketchPts.push(...q);
+        this.curves.push({ sk: id, ent: eid, type: e.type, q });
+      }
+      if (seg.length) this.g.sketches.add(this.lines(seg, COL.sketch)); if (cons.length) this.g.sketches.add(this.lines(cons, '#d9822b', 0.6));
+      const ps = []; for (const k in doc.pts) if (doc.pts[k].user && k !== 'O') { const w = toWorld(f, doc.pts[k].x, doc.pts[k].y); ps.push(...w); this.points.push({ sk: id, pt: k, p: w }); }
+      if (ps.length) this.g.sketches.add(this.dots(ps, COL.sketch, 6));
+      for (const r of regionsOf(doc)) { const o = { sk: id, f, r }; this.regions.push(o); const me = this.fill(o, COL.region, 0.13); me.renderOrder = 2; this.g.sketches.add(me); }
+    }
+    this.draw();
+  }
+  dots(a, color, size) { const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.Float32BufferAttribute(a, 3)); const p = new TH.Points(g, new TH.PointsMaterial({ color, size, sizeAttenuation: false, depthTest: false })); p.renderOrder = 9; return p; }
+  fill({ r, f }, color, opacity, top) {
+    if (!r.tri) { const cv = (p) => p.map(([x, y]) => new TH.Vector2(x, y)); r.tri = TH.ShapeUtils.triangulateShape(cv(r.poly), r.holePolys.map(cv)); }
+    const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.Float32BufferAttribute([r.poly, ...r.holePolys].flat().flatMap(([x, y]) => toWorld(f, x, y)), 3)); g.setIndex(r.tri.flat());
+    return new TH.Mesh(g, new TH.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: !top, side: TH.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+  }
+  setPlanes(list) {   // [{ ref, frame, color, label }]
+    this.clear('planes'); this.planes = list;
+    for (const p of list) { const s = p.size || 45, c = [[-s, -s], [s, -s], [s, s], [-s, s]].map(([x, y]) => toWorld(p.frame, x, y)), g = new TH.BufferGeometry(); g.setAttribute('position', new TH.Float32BufferAttribute(c.flat(), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); const m = new TH.Mesh(g, new TH.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.2, side: TH.DoubleSide, depthWrite: false })); m.renderOrder = 5; this.g.planes.add(m, this.lines([0, 1, 2, 3].flatMap((i) => [...c[i], ...c[(i + 1) % 4]]), p.color)); }
+    this.draw();
+  }
+  // ---------- 強調 ----------
+  highlight(list, hover) {
+    this.clear('hi');
+    const add = (h, color, op) => {
+      if (!h) return;
+      if (h.k === 'region') { this.g.hi.add(this.fill(this.regions.find((r) => r.sk === h.sk && r.r === h.r) || h, color, op)); return; }
+      if (h.k === 'plane') { const p = this.planes.find((q) => JSON.stringify(q.ref) === JSON.stringify(h.ref)); if (p) { const s = p.size || 45; this.g.hi.add(this.fill({ f: p.frame, r: { poly: [[-s, -s], [s, -s], [s, s], [-s, s]], holePolys: [] } }, color, op)); } return; }
+      if (h.k === 'point') { this.g.hi.add(this.dots(h.p, color, 10)); return; }
+      if (h.k === 'curve') { const a = []; for (let i = 1; i < h.q.length; i++) a.push(...h.q[i - 1], ...h.q[i]); this.g.hi.add(this.lines(a, color, 1, true)); return; }
+      const b = this.pickList.find((x) => x.id === h.b); if (!b) return; const m = this.geo(b.shape);
+      if (h.k === 'edge') { const [s, n] = m.edges[h.i] || [0, 0]; const a = Array.from(m.lines.subarray(s * 3, (s + n) * 3)); this.g.hi.add(this.tube(a, color)); return; }
+      const g = new TH.BufferGeometry(); g.setAttribute('position', m.geo.getAttribute('position')); const [s, n] = h.k === 'face' ? m.faces[h.i] || [0, 0] : [0, m.tri.length]; g.setIndex(new TH.BufferAttribute(m.tri.slice(s, s + n), 1));
+      this.g.hi.add(new TH.Mesh(g, new TH.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, side: TH.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })));
+    };
+    for (const h of list) add(h, COL.sel, 0.5); add(hover, COL.hov, 0.5);
+    for (const o of this.g.hi.children) o.renderOrder = 6; this.draw();
+  }
+  tube(a, color) {   // 選んだ角は太い線で（画面の横と縦に少しずらして重ねる）
+    const g = new TH.Group(), px = this.mmPerPx * 0.8, r = new TH.Vector3(1, 0, 0).applyQuaternion(this.cam.quaternion), u = new TH.Vector3(0, 1, 0).applyQuaternion(this.cam.quaternion);
+    for (const [i, j] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const l = this.lines(a, color, 1, true); l.position.copy(r).multiplyScalar(i * px).addScaledVector(u, j * px); g.add(l); } return g;
+  }
+  marks(pts, line) { this.clear('mark'); if (pts.length) this.g.mark.add(this.dots(pts.flat(), '#d6177f', 9)); if (line) this.g.mark.add(this.lines(line.flat(), '#d6177f', 1, true)); this.draw(); }
+  // ---------- 拾い上げ ----------
+  ray(x, y) { const rc = new TH.Raycaster(); rc.setFromCamera(new TH.Vector2((x / this.w) * 2 - 1, 1 - (y / this.h) * 2), this.cam); return rc; }
+  hitBody(x, y) {
+    const rc = this.ray(x, y); let best = null;
+    for (const b of this.pickList) { const m = this.geo(b.shape); this.rm ??= new TH.Mesh(undefined, new TH.MeshBasicMaterial({ side: TH.DoubleSide })); this.rm.geometry = m.geo; const h = rc.intersectObject(this.rm, false)[0]; if (h && (!best || h.distance < best.d)) best = { d: h.distance, b: b.id, shape: b.shape, tri: h.faceIndex * 3, p: h.point.toArray() }; }
+    if (best) best.i = this.geo(best.shape).faces.findIndex(([s, n]) => best.tri >= s && best.tri < s + n);
+    return best;
+  }
+  pick(x, y, want, touch) {   // want: Set('region','face','edge','body','plane','curve','point')
+    const hit = this.hitBody(x, y), rc = this.ray(x, y), o = rc.ray.origin.toArray(), d = rc.ray.direction.toArray(), reach = touch ? 18 : 8, slack = this.mmPerPx * 4 + 0.02, near = (p) => V.dot(V.sub(p, o), d);
+    if (want.has('point')) { let best = null; for (const q of this.points) { const s = this.screen(q.p), r = Math.hypot(s[0] - x, s[1] - y); if (r < reach + 3 && (!best || r < best.r)) best = { r, q }; } if (best) return { k: 'point', ...best.q }; }
+    if (want.has('edge')) {
+      let best = null;
+      for (const b of this.pickList) { const m = this.geo(b.shape); m.edges.forEach(([s, n], i) => { for (let j = s; j + 1 < s + n; j += 2) { const a = [...m.lines.subarray(j * 3, j * 3 + 3)], c = [...m.lines.subarray(j * 3 + 3, j * 3 + 6)], A = this.screen(a), C = this.screen(c), t = Math.max(0, Math.min(1, ((x - A[0]) * (C[0] - A[0]) + (y - A[1]) * (C[1] - A[1])) / ((C[0] - A[0]) ** 2 + (C[1] - A[1]) ** 2 || 1))), r = Math.hypot(A[0] + (C[0] - A[0]) * t - x, A[1] + (C[1] - A[1]) * t - y); if (r > reach) continue; const z = near(V.add(a, V.mul(V.sub(c, a), t))); if (hit && z > hit.d + slack * 3) continue; if (!best || r < best.r - 1 || (r < best.r + 1 && z < best.z)) best = { r, z, b: b.id, i }; } }); }
+      if (best) return { k: 'edge', b: best.b, i: best.i };
+    }
+    if (want.has('curve')) { let best = null; for (const c of this.curves || []) { if (c.type !== 'line') continue; const [A, C] = [this.screen(c.q[0]), this.screen(c.q[1])], t = Math.max(0, Math.min(1, ((x - A[0]) * (C[0] - A[0]) + (y - A[1]) * (C[1] - A[1])) / ((C[0] - A[0]) ** 2 + (C[1] - A[1]) ** 2 || 1))), r = Math.hypot(A[0] + (C[0] - A[0]) * t - x, A[1] + (C[1] - A[1]) * t - y); if (r < reach && (!best || r < best.r)) best = { r, c }; } if (best) return { k: 'curve', ...best.c }; }
+    const onPlane = (f) => { const c = V.dot(d, f.z); if (Math.abs(c) < 1e-6) return null; const t = V.dot(V.sub(f.o, o), f.z) / c; return { t, l: toLocal(f, V.add(o, V.mul(d, t))) }; };
+    if (want.has('region')) { let best = null; for (const q of this.regions) { const h = onPlane(q.f); if (!h || !inRegion(q.r, h.l[0], h.l[1]) || (hit && h.t > hit.d + slack)) continue; if (!best || h.t < best.t - 1e-6 || (h.t < best.t + 1e-6 && q.r.area < best.q.r.area)) best = { t: h.t, q }; } if (best) return { k: 'region', sk: best.q.sk, r: best.q.r, f: best.q.f }; }
+    if (hit && want.has('face') && !(want.has('flat') && !faceInfo(hit.shape, hit.i).n)) return { k: 'face', b: hit.b, i: hit.i, p: hit.p };
+    if (hit && want.has('body')) return { k: 'body', b: hit.b, p: hit.p };
+    if (want.has('plane')) { let best = null; for (const p of this.planes) { const h = onPlane(p.frame), s = p.size || 45; if (h && Math.abs(h.l[0]) <= s && Math.abs(h.l[1]) <= s && (!best || h.t < best.t)) best = { t: h.t, p }; } if (best) return { k: 'plane', ref: best.p.ref }; }
+    return null;
+  }
+  // 測る・穴の位置に使う点: 端点・円の中心・直線の中点
+  snap(x, y, touch) {
+    const hit = this.hitBody(x, y), o = this.ray(x, y).ray, d = o.direction.toArray(), reach = touch ? 22 : 12; let best = null;
+    for (const b of this.pickList) for (let i = 0, n = this.geo(b.shape).edges.length; i < n; i++) {
+      const e = edgeInfo(b.shape, i), l = e.closed ? [] : [[e.a, '端点'], [e.b, '端点']]; if (e.t === 'CIRCLE') l.push([e.c, `φ${fmtNum(e.r * 2)} の中心`]); if (e.t === 'LINE') l.push([e.m, '中点']);
+      for (const [p, label] of l) { const s = this.screen(p), r = Math.hypot(s[0] - x, s[1] - y); if (r > reach) continue; const z = V.dot(V.sub(p, o.origin.toArray()), d); if (!best || r < best.r - 1.5 || (r < best.r + 1.5 && z < best.z - 1e-6)) best = { r, z, p, label }; }
+    }
+    return best || (hit ? { p: hit.p, label: '面の上の点' } : null);
+  }
+  // ---------- 矢印（距離をつかんで変える）----------
+  setArrow(a) {   // { p, dir, d, on(d) }
+    this.clear('arrow'); this.arrow = a; if (!a) { this.draw(); return; }
+    const m = (g) => { const x = new TH.Mesh(g, new TH.MeshBasicMaterial({ color: '#1d7bf0', depthTest: false, transparent: true })); x.renderOrder = 10; return x; };
+    this.shaft = m(new TH.CylinderGeometry(1.6, 1.6, 34, 12).translate(0, 17, 0)); this.head = m(new TH.ConeGeometry(6, 16, 20).translate(0, 42, 0)); this.g.arrow.add(this.shaft, this.head); this.draw();
+  }
+  sizeArrow() { const a = this.arrow; if (!a) return; const g = this.g.arrow, s = a.d < 0 ? -1 : 1; g.position.copy(v3(V.add(a.p, V.mul(a.dir, a.d)))); g.quaternion.setFromUnitVectors(new TH.Vector3(0, 1, 0), v3(V.mul(a.dir, s))); g.scale.setScalar(this.mmPerPx); }
+  arrowHit(x, y, touch) { const a = this.arrow; if (!a) return false; const p = V.add(a.p, V.mul(a.dir, a.d)), q = V.add(p, V.mul(a.dir, (a.d < 0 ? -50 : 50) * this.mmPerPx)), A = this.screen(p), B = this.screen(q), l = (B[0] - A[0]) ** 2 + (B[1] - A[1]) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * (B[0] - A[0]) + (y - A[1]) * (B[1] - A[1])) / l)); return Math.hypot(A[0] + (B[0] - A[0]) * t - x, A[1] + (B[1] - A[1]) * t - y) < (touch ? 22 : 11); }
+  alongArrow(x, y) {   // 画面の点に一番近い、矢印の線の上の位置
+    const a = this.arrow, r = this.ray(x, y).ray, d = r.direction.toArray(), w = V.sub(a.p, r.origin.toArray()), b = V.dot(a.dir, d), den = 1 - b * b; if (den < 1e-3) return null; return (b * V.dot(d, w) - V.dot(a.dir, w)) / den;
+  }
+}
