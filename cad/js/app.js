@@ -879,6 +879,7 @@ const hud = {
       if (inp.dataset.locked || document.activeElement === inp) continue;
       const v = vals[inp.dataset.k]; inp.value = v === undefined ? '' : fmtNum(v, 2);
     }
+    if (sp && lastPointerType === 'touch') { this.el.style.transform = 'translate(8px, 8px)'; return; }   // 指: 次のタップの邪魔にならないよう左上に
     if (sp) {
       const x = Math.min(sp.x + 18, W - this.el.offsetWidth - 6), y = Math.min(sp.y + 18, H - this.el.offsetHeight - 6);
       this.el.style.transform = `translate(${Math.max(4, x)}px, ${Math.max(4, y)}px)`;
@@ -1126,6 +1127,10 @@ TOOLS.select = () => {
       else if (t === 'e') { for (const e of connectedEnts(id)) sel.add('e:' + e); redraw(); }
     },
     reset() { st = null; },
+    abort() {   // 指 2 本の操作になったとき: 1 本目で動かしかけた分を戻す
+      if (st && st.mode === 'drag' && st.before) { restore(st.before); reanalyze(); }
+      st = null; redraw();
+    },
     draw() {
       if (!st || st.mode !== 'box') return;
       const x0 = Math.min(st.sx, st.ex), y0 = Math.min(st.sy, st.ey);
@@ -2830,7 +2835,13 @@ function buildPalette() {
 // ============================================================
 let pan = null, spaceDown = false;
 function evPos(ev) { const r = cv.getBoundingClientRect(); return { sx: ev.clientX - r.left, sy: ev.clientY - r.top }; }
+let lastPointerType = 'mouse';
 cv.addEventListener('pointerdown', (ev) => {
+  lastPointerType = ev.pointerType;
+  if (ev.pointerType === 'touch' && touchDown(ev)) return;
+  pointerDown(ev);
+});
+function pointerDown(ev) {
   const { sx, sy } = evPos(ev);
   if (textDraft && ev.button === 0 && !spaceDown) {
     // 入力中に作図領域をクリック → 確定（文字ツールならその位置に次の文字）
@@ -2845,9 +2856,84 @@ cv.addEventListener('pointerdown', (ev) => {
     cv.setPointerCapture(ev.pointerId); cv.style.cursor = 'grabbing';
     return;
   }
-  cv.setPointerCapture(ev.pointerId);
+  try { cv.setPointerCapture(ev.pointerId); } catch {}
+  // 指ではマウスのように「動かしてから押す」がないので、押した所へ動かしたことにしてから押す
+  if (ev.pointerType !== 'mouse' && tool && tool.move) tool.move(sx, sy, ev);
   if (tool && tool.down) tool.down(ev, sx, sy);
-});
+}
+
+// ---------- タッチ（iPhone・iPad）: 指 1 本 = いつものクリック・ドラッグ、指 2 本 = スクロールとピンチで拡大縮小 ----------
+const touches = new Map();
+let touchPending = null, touchGesture = null, touchRest = false;
+function touchPos(ev) { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+function flushTouch() {
+  const p = touchPending; if (!p) return;
+  clearTimeout(p.timer); touchPending = null;
+  pointerDown(p.ev);
+}
+function startGesture() {
+  const [a, b] = [...touches.values()];
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  touchGesture = { mid, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), s: view.s,
+    w: { x: view.cx + (mid.x - W / 2) / view.s, y: view.cy - (mid.y - H / 2) / view.s } };
+}
+function touchDown(ev) {
+  touches.set(ev.pointerId, touchPos(ev));
+  try { cv.setPointerCapture(ev.pointerId); } catch {}
+  if (touches.size === 1 && !touchGesture && !touchRest) {
+    // 2 本目が来るかもしれないので少しだけ待つ（来なければふつうのタップ・ドラッグ）
+    touchPending = { ev, x: touches.get(ev.pointerId).x, y: touches.get(ev.pointerId).y, timer: setTimeout(flushTouch, 90) };
+    return true;
+  }
+  if (touches.size >= 2) {
+    if (touchPending) { clearTimeout(touchPending.timer); touchPending = null; }
+    else if (!touchGesture && tool && tool.abort) tool.abort();   // 1 本目で始めたドラッグは取り消す
+    stopEdgeScroll(); startGesture();
+    return true;
+  }
+  return true;
+}
+function touchMove(ev) {
+  if (!touches.has(ev.pointerId)) return false;
+  const q = touchPos(ev); touches.set(ev.pointerId, q);
+  if (touchGesture) {
+    if (touches.size < 2) return true;
+    const [a, b] = [...touches.values()];
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    const g = touchGesture;
+    view.s = Math.max(1e-4, Math.min(1e4, g.s * d / g.d));
+    view.cx = g.w.x - (mid.x - W / 2) / view.s; view.cy = g.w.y + (mid.y - H / 2) / view.s;
+    redraw(); return true;
+  }
+  if (touchRest) return true;
+  if (touchPending) {
+    if (Math.hypot(q.x - touchPending.x, q.y - touchPending.y) < 6) return true;
+    flushTouch();
+  }
+  return false;
+}
+function touchUp(ev) {
+  if (!touches.has(ev.pointerId)) return false;
+  touches.delete(ev.pointerId);
+  if (touchGesture) {
+    if (touches.size < 2) { touchGesture = null; touchRest = touches.size > 0; }
+    else startGesture();
+    return true;
+  }
+  if (touchRest) { if (!touches.size) touchRest = false; return true; }
+  if (touchPending) {
+    // タップ: すばやく 2 回で、ダブルクリックと同じ（寸法の値の変更など）
+    const q = { x: touchPending.x, y: touchPending.y, t: performance.now() };
+    flushTouch();
+    const prev = lastTap; lastTap = q;
+    if (prev && q.t - prev.t < 400 && Math.hypot(q.x - prev.x, q.y - prev.y) < 25) {
+      lastTap = null;
+      setTimeout(() => { if (tool && tool.dbl) tool.dbl(q.x, q.y); }, 0);
+    }
+  }
+  return false;
+}
+let lastTap = null;
 // 下の操作説明は、マウスを動かしている間は消して、止まったら出す
 let hintTimer = 0;
 function hintAway() {
@@ -2857,6 +2943,7 @@ function hintAway() {
 }
 cv.addEventListener('pointerleave', () => { clearTimeout(hintTimer); const h = $('#hint'); if (h) h.classList.remove('away'); });
 cv.addEventListener('pointermove', (ev) => {
+  if (ev.pointerType === 'touch' && touchMove(ev)) return;
   hintAway();
   const { sx, sy } = evPos(ev);
   mouse.sx = sx; mouse.sy = sy; mouse.inside = true;
@@ -2905,7 +2992,9 @@ cv.addEventListener('lostpointercapture', stopEdgeScroll);
 window.addEventListener('pointerup', stopEdgeScroll, true);
 window.addEventListener('blur', stopEdgeScroll);
 document.addEventListener('visibilitychange', stopEdgeScroll);
+cv.addEventListener('pointercancel', (ev) => { if (ev.pointerType === 'touch') { touches.delete(ev.pointerId); if (touches.size < 2) touchGesture = null; if (!touches.size) touchRest = false; if (touchPending && touchPending.ev.pointerId === ev.pointerId) { clearTimeout(touchPending.timer); touchPending = null; } } });
 cv.addEventListener('pointerup', (ev) => {
+  if (ev.pointerType === 'touch' && touchUp(ev)) return;
   stopEdgeScroll();
   const { sx, sy } = evPos(ev);
   if (pan) { pan = null; cv.style.cursor = ''; return; }
