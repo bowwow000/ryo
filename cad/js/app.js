@@ -1230,6 +1230,11 @@ function boxSelect(st) {
     const ok = crossing ? !(bx.x1 < sr.x0 || bx.x0 > sr.x1 || bx.y1 < sr.y0 || bx.y0 > sr.y1) : (bx.x0 >= sr.x0 && bx.x1 <= sr.x1 && bx.y0 >= sr.y0 && bx.y1 <= sr.y1);
     if (ok) sel.add('k:' + bx.id);
   }
+  // 囲んだ図形でいちばん多いレイヤーを作図するレイヤーに
+  const cnt = new Map();
+  for (const k of sel) if (k[0] === 'e') { const l = keyLayer(k); if (l) cnt.set(l, (cnt.get(l) || 0) + 1); }
+  let best = null; for (const [l, n] of cnt) if (!best || n > cnt.get(best)) best = l;
+  if (best) followLayer('e:' + [...sel].find((k) => k[0] === 'e' && keyLayer(k) === best).slice(2));
 }
 
 // ---------- 線分（連続線・接線円弧） ----------
