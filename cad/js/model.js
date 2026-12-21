@@ -11,18 +11,74 @@
 let doc = newDoc();
 
 function newDoc() {
-  return { app: 'sketch-cad', version: 1, nid: 1, pts: { O: { id: 'O', x: 0, y: 0, fixed: true } }, ents: {}, cons: {} };
+  return {
+    app: 'sketch-cad', version: 2, nid: 1, pts: { O: { id: 'O', x: 0, y: 0, fixed: true } }, ents: {}, cons: {},
+    layers: [{ id: 'L0', name: '0', aci: 7, visible: true, locked: false }], curLayer: 'L0',
+  };
+}
+
+// ============================================================
+// レイヤー
+//   layers: [{ id, name, aci(DXFの色番号), visible, locked }]
+//   図形・ユーザー点は layer（レイヤーid）を持つ。なければ先頭のレイヤー
+// ============================================================
+const LAYER_COLORS = [
+  { aci: 7, hex: '#16191d', name: '黒' }, { aci: 1, hex: '#e03131', name: '赤' }, { aci: 3, hex: '#2f9e44', name: '緑' },
+  { aci: 5, hex: '#1c5fd4', name: '青' }, { aci: 4, hex: '#1098ad', name: '水色' }, { aci: 6, hex: '#c2255c', name: '紫' },
+  { aci: 2, hex: '#c99a06', name: '黄' }, { aci: 30, hex: '#e8590c', name: '橙' }, { aci: 8, hex: '#868e96', name: '灰' },
+];
+const aciHex = (aci) => (LAYER_COLORS.find((c) => c.aci === Math.abs(aci)) || LAYER_COLORS[0]).hex;
+function ensureLayers(d = doc) {
+  if (!Array.isArray(d.layers) || !d.layers.length) d.layers = [{ id: 'L0', name: '0', aci: 7, visible: true, locked: false }];
+  if (!d.layers.some((l) => l.id === d.curLayer)) d.curLayer = d.layers[0].id;
+  const cur = d.layers.find((l) => l.id === d.curLayer);
+  cur.visible = true; cur.locked = false;   // 作図中のレイヤーは常に表示・編集可
+}
+function layerById(id) { return doc.layers.find((l) => l.id === id) || doc.layers[0]; }
+function layerByName(name, aci = 7) {
+  let l = doc.layers.find((x) => x.name === name);
+  if (!l) { l = { id: nid('L'), name, aci, visible: true, locked: false }; doc.layers.push(l); }
+  return l;
+}
+const entLayer = (e) => layerById(e.layer);
+const entVisible = (e) => entLayer(e).visible !== false;
+const entEditable = (e) => { const l = entLayer(e); return l.visible !== false && !l.locked; };
+// 点の状態: vis = 表示中の図形の点 / edit = 編集できる図形だけに使われている点
+function ptStates() {
+  const vis = new Set(['O']), lockedUse = new Set(), editUse = new Set();
+  for (const id in doc.ents) {
+    const e = doc.ents[id]; const l = entLayer(e);
+    for (const p of entPts(e)) {
+      if (l.visible !== false) vis.add(p);
+      if (l.visible !== false && !l.locked) editUse.add(p); else lockedUse.add(p);
+    }
+  }
+  for (const id in doc.pts) {
+    const p = doc.pts[id]; if (!p.user || id === 'O') continue;
+    const l = layerById(p.layer);
+    if (l.visible !== false) vis.add(id);
+    if (l.visible !== false && !l.locked) editUse.add(id); else lockedUse.add(id);
+  }
+  const edit = new Set(['O']);
+  for (const p of editUse) if (!lockedUse.has(p)) edit.add(p);
+  return { vis, edit };
+}
+// ロックしたレイヤーの点（ソルバーで動かさない）
+function frozenPts() {
+  const s = new Set();
+  for (const id in doc.ents) { const e = doc.ents[id]; if (entLayer(e).locked) for (const p of entPts(e)) s.add(p); }
+  return s;
 }
 function nid(pfx) { return pfx + (doc.nid++); }
 const PT = (id) => doc.pts[id];
 const ENT = (id) => doc.ents[id];
 
 function addPt(x, y, extra) { const id = nid('p'); doc.pts[id] = Object.assign({ id, x, y }, extra); return id; }
-function addLine(a, b, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'line', a, b, cons }; return id; }
-function addCircle(c, r, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'circle', c, r, cons }; return id; }
-function addArc(c, a, b, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'arc', c, a, b, cons }; return id; }
+function addLine(a, b, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'line', a, b, cons, layer: doc.curLayer }; return id; }
+function addCircle(c, r, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'circle', c, r, cons, layer: doc.curLayer }; return id; }
+function addArc(c, a, b, cons = false) { const id = nid('e'); doc.ents[id] = { id, type: 'arc', c, a, b, cons, layer: doc.curLayer }; return id; }
 // 文字: 基準点 p（1行目の左下）、高さ h(mm)、角度 ang(度)、str は改行で複数行
-function addText(p, str, h, ang = 0) { const id = nid('e'); doc.ents[id] = { id, type: 'text', p, str, h, ang }; return id; }
+function addText(p, str, h, ang = 0) { const id = nid('e'); doc.ents[id] = { id, type: 'text', p, str, h, ang, layer: doc.curLayer }; return id; }
 function addCon(o) { const id = nid('k'); doc.cons[id] = Object.assign({ id }, o); return id; }
 
 const PT_FIELDS = ['p', 'q'];
@@ -207,12 +263,12 @@ function extract(entIds) {
 }
 function insertClip(clip, dx, dy) {
   const map = {};
-  for (const id in clip.pts) { const p = clip.pts[id]; map[id] = addPt(p.x + dx, p.y + dy, p.anno ? { anno: true } : p.user ? { user: true } : undefined); }
+  for (const id in clip.pts) { const p = clip.pts[id]; map[id] = addPt(p.x + dx, p.y + dy, p.anno ? { anno: true } : p.user ? { user: true, layer: doc.curLayer } : undefined); }
   const emap = {}, newIds = [];
   for (const id in clip.ents) {
     const e = { ...clip.ents[id] };
     for (const k of ['a', 'b', 'c', 'p']) if (e[k]) e[k] = map[e[k]];
-    const nidv = nid('e'); e.id = nidv; doc.ents[nidv] = e; emap[id] = nidv; newIds.push(nidv);
+    const nidv = nid('e'); e.id = nidv; e.layer = doc.curLayer; doc.ents[nidv] = e; emap[id] = nidv; newIds.push(nidv);
   }
   for (const id in clip.cons) {
     const c = JSON.parse(JSON.stringify(clip.cons[id])); delete c.id;
@@ -228,6 +284,7 @@ function docBBox(includeOrigin = true) {
   const addP = (p) => { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); };
   for (const id in doc.ents) {
     const e = doc.ents[id];
+    if (!entVisible(e)) continue;
     if (e.type === 'circle') { const c = PT(e.c); addP({ x: c.x - e.r, y: c.y - e.r }); addP({ x: c.x + e.r, y: c.y + e.r }); }
     else for (const p of entSamples(e, 16)) addP(p);
   }

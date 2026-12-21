@@ -10,7 +10,11 @@ function exportDXF(opts) {
   const out = [];
   const g = (code, val) => { out.push(String(code), String(val)); };
   const num = (v) => (Math.round(v * 1e6) / 1e6).toString();
-  const layers = ['0', 'CONSTRUCTION', 'DIM', 'TEXT'];
+  // レイヤー表: スケッチのレイヤー + 作図線・寸法用
+  const layers = doc.layers.map((l) => ({ name: l.name, aci: l.aci || 7, on: l.visible !== false, locked: !!l.locked, lt: 'CONTINUOUS' }));
+  if (!layers.some((l) => l.name === 'CONSTRUCTION')) layers.push({ name: 'CONSTRUCTION', aci: 30, on: true, lt: 'DASHED' });
+  if (!layers.some((l) => l.name === 'DIM')) layers.push({ name: 'DIM', aci: 3, on: true, lt: 'CONTINUOUS' });
+  const lname = (e) => entLayer(e).name;
 
   g(0, 'SECTION'); g(2, 'HEADER');
   g(9, '$ACADVER'); g(1, 'AC1009');
@@ -26,8 +30,7 @@ function exportDXF(opts) {
   g(0, 'LTYPE'); g(2, 'DASHED'); g(70, 0); g(3, '__ __ __'); g(72, 65); g(73, 2); g(40, 9); g(49, 6); g(49, -3);
   g(0, 'ENDTAB');
   g(0, 'TABLE'); g(2, 'LAYER'); g(70, layers.length);
-  const lcolor = { '0': 7, CONSTRUCTION: 30, DIM: 3, TEXT: 7 };
-  for (const l of layers) { g(0, 'LAYER'); g(2, l); g(70, 0); g(62, lcolor[l]); g(6, l === 'CONSTRUCTION' ? 'DASHED' : 'CONTINUOUS'); }
+  for (const l of layers) { g(0, 'LAYER'); g(2, l.name); g(70, l.locked ? 4 : 0); g(62, l.on ? l.aci : -l.aci); g(6, l.lt); }
   g(0, 'ENDTAB');
   g(0, 'ENDSEC');
 
@@ -39,13 +42,13 @@ function exportDXF(opts) {
       textLines(e).forEach((str, i) => {
         if (!str) return;
         const p = textToWorld(e, { x: 0, y: -i * TEXT_LINE * e.h });
-        g(0, 'TEXT'); g(8, 'TEXT'); g(10, num(p.x)); g(20, num(p.y)); g(30, 0); g(40, num(e.h)); g(1, str);
+        g(0, 'TEXT'); g(8, lname(e)); g(10, num(p.x)); g(20, num(p.y)); g(30, 0); g(40, num(e.h)); g(1, str);
         if (e.ang) g(50, num(e.ang));
       });
       continue;
     }
     if (e.cons && !opts.construction) continue;
-    const layer = e.cons ? 'CONSTRUCTION' : '0';
+    const layer = e.cons ? 'CONSTRUCTION' : lname(e);
     if (e.type === 'line') line(PT(e.a), PT(e.b), layer);
     else if (e.type === 'circle') { const c = PT(e.c); g(0, 'CIRCLE'); g(8, layer); g(10, num(c.x)); g(20, num(c.y)); g(30, 0); g(40, num(e.r)); }
     else {
@@ -57,7 +60,7 @@ function exportDXF(opts) {
   for (const id in doc.pts) {
     const p = doc.pts[id];
     if (!p.user) continue;
-    g(0, 'POINT'); g(8, '0'); g(10, num(p.x)); g(20, num(p.y)); g(30, 0);
+    g(0, 'POINT'); g(8, layerById(p.layer).name); g(10, num(p.x)); g(20, num(p.y)); g(30, 0);
   }
   if (opts.dims) {
     const th = opts.textH;   // 文字高さ（図面上の mm）
@@ -149,6 +152,20 @@ function parseDXF(text) {
     } else if (cur) cur.g.push([code, val]);
   }
   if (cur) ents.push(cur);
+  // レイヤー表（色・表示）
+  const layers = [];
+  for (let k = 0; k + 1 < pairs.length; k++) {
+    if (pairs[k][0] !== 0 || pairs[k][1] !== 'LAYER' || pairs[k + 1][0] === 2 && pairs[k + 1][1] === 'LAYER') continue;
+    const l = { name: null, aci: 7, visible: true, locked: false };
+    for (let j = k + 1; j < pairs.length && pairs[j][0] !== 0; j++) {
+      const [c, v] = pairs[j];
+      if (c === 2) l.name = v;
+      else if (c === 62) { const n = parseInt(v, 10); l.aci = Math.abs(n) || 7; l.visible = n >= 0; }
+      else if (c === 70) l.locked = (parseInt(v, 10) & 4) === 4;
+    }
+    if (l.name !== null) layers.push(l);
+  }
+  ents.layers = layers;
   return ents;
 }
 
@@ -175,6 +192,8 @@ function importDXF(text) {
   };
   for (let k = 0; k < raw.length; k++) {
     const e = raw[k];
+    const n0 = shapes.length;
+    const lay = e.g.find((p) => p[0] === 8)?.[1] ?? '0';
     switch (e.type) {
       case 'LINE':
         shapes.push({ type: 'line', a: { x: first(e, 10), y: first(e, 20) }, b: { x: first(e, 11), y: first(e, 21) } });
@@ -231,7 +250,9 @@ function importDXF(text) {
         break;
       }
     }
+    for (let q = n0; q < shapes.length; q++) shapes[q].layer = lay;
   }
+  shapes.layers = raw.layers;
   return shapes;
 }
 
@@ -245,15 +266,29 @@ function addShapes(shapes) {
     const id = addPt(p.x, p.y); grid.set(k, id); return id;
   };
   let n = 0;
+  // レイヤーを名前で作成（既にあれば共有）
+  const tbl = new Map((shapes.layers || []).map((l) => [l.name, l]));
+  const layerFor = (name) => {
+    if (name === undefined || name === null) return doc.curLayer;
+    const t = tbl.get(name);
+    const existed = doc.layers.some((l) => l.name === name);
+    const l = layerByName(name, t ? t.aci : 7);
+    if (!existed && t) { l.visible = t.visible; l.locked = t.locked; }
+    return l.id;
+  };
+  const keepCur = doc.curLayer;
   for (const s of shapes) {
+    doc.curLayer = layerFor(s.layer);   // add* は現在のレイヤーに作る
     if (s.type === 'line') { if (G.dist(s.a, s.b) < 1e-9) continue; addLine(ptAt(s.a), ptAt(s.b)); n++; }
     else if (s.type === 'circle') { if (s.r <= 0) continue; addCircle(addPt(s.c.x, s.c.y), s.r); n++; }
     else if (s.type === 'arc') {
       if (s.r <= 0) continue;
       const pa = G.add(s.c, G.polar(s.r, s.a0)), pb = G.add(s.c, G.polar(s.r, s.a1));
       addArc(addPt(s.c.x, s.c.y), ptAt(pa), ptAt(pb)); n++;
-    } else if (s.type === 'point') { addPt(s.p.x, s.p.y, { user: true }); n++; }
+    } else if (s.type === 'point') { addPt(s.p.x, s.p.y, { user: true, layer: doc.curLayer }); n++; }
     else if (s.type === 'text') { addText(addPt(s.p.x, s.p.y, { anno: true }), s.str, s.h > 0 ? s.h : 2.5, s.ang || 0); n++; }
   }
+  doc.curLayer = keepCur;
+  ensureLayers();
   return n;
 }

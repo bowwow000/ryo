@@ -21,6 +21,11 @@
       <button id="pal-toggle" title="パレットを開く／閉じる">スケッチパレット</button>
       <div class="pal-body">
         <section>
+          <h3 class="lay-head">レイヤー <button id="lay-add" title="レイヤーを追加">＋ 追加</button></h3>
+          <div id="layer-list"></div>
+          <label><input type="checkbox" data-setting="layerColor"> レイヤーの色で表示</label>
+        </section>
+        <section>
           <h3>表示</h3>
           <label><input type="checkbox" data-setting="grid"> グリッド</label>
           <label><input type="checkbox" data-setting="glyphs"> 拘束記号</label>
@@ -66,6 +71,7 @@
             <tr><td>中ボタン / Space+ドラッグ</td><td>画面移動</td></tr>
             <tr><td>F6</td><td>全体表示</td></tr>
           </table>
+          <p class="note">レイヤー: 行をクリックで作図するレイヤーに切替。目のボタンで表示／非表示、鍵のボタンでロック（選択・編集できなくなります）。名前はダブルクリックで変更、「⋯」で選択した図形の移動や削除。</p>
           <p class="note">青い線はまだ動ける（拘束が足りない）線、黒い線は形と位置が完全に決まった線です。寸法をダブルクリックすると値を変えられます。</p>
         </details>
       </div>
@@ -76,6 +82,7 @@
 
   <footer id="status">
     <span id="st-xy">X 0  Y 0</span>
+    <span id="st-layer"></span>
     <span id="st-dof"></span>
     <span class="unit">単位: mm</span>
   </footer>
