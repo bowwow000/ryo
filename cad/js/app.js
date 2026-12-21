@@ -2746,7 +2746,16 @@ cv.addEventListener('pointerdown', (ev) => {
   cv.setPointerCapture(ev.pointerId);
   if (tool && tool.down) tool.down(ev, sx, sy);
 });
+// 下の操作説明は、マウスを動かしている間は消して、止まったら出す
+let hintTimer = 0;
+function hintAway() {
+  const h = $('#hint'); if (!h) return;
+  h.classList.add('away');
+  clearTimeout(hintTimer); hintTimer = setTimeout(() => h.classList.remove('away'), 1200);
+}
+cv.addEventListener('pointerleave', () => { clearTimeout(hintTimer); const h = $('#hint'); if (h) h.classList.remove('away'); });
 cv.addEventListener('pointermove', (ev) => {
+  hintAway();
   const { sx, sy } = evPos(ev);
   mouse.sx = sx; mouse.sy = sy; mouse.inside = true;
   const w = toW(sx, sy);
