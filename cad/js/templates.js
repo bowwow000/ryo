@@ -59,18 +59,28 @@ function buildTemplate(t, opt = {}) {
     if (t.note !== false) addText(P(R + 15, -R, { anno: true }), templateNote(t), 3.5);
     return made;
   }
-  // ---- 長方形のプレート ----
-  const W = o.W, H = o.H;
-  const plate = box(0, 0, W, H, opt.at ? null : 'O');
+  // ---- 長方形（taper: 下の幅 W・上の幅 Wt の台形、左右対称）のプレート ----
+  const W = o.W, H = o.H, off = o.type === 'taper' ? (W - o.Wt) / 2 : 0;
+  let plate;
+  if (off) {
+    const a = opt.at ? P(0, 0) : 'O', b = P(W, 0), c = P(W - off, H), d = P(off, H);
+    const ls = [L(a, b), L(b, c), L(c, d), L(d, a)];
+    addCon({ type: 'hor', e: ls[0] });   // 上の辺は直列寸法の所で水平に揃える
+    plate = { pts: [a, b, c, d], lines: ls };
+  } else plate = box(0, 0, W, H, opt.at ? null : 'O');
   const [p00, pW0, pWH, p0H] = plate.pts;
   // 寸法: 1 段目 = 端から穴・ビスまでを直列（差の寸法を一直線）、2 段目 = 全体（参考寸法）
   const STEP = 7;
   // 角 R
-  const r = t.cornerR ?? ESC_RULE.cornerR;
-  if (r > 0) roundBox(plate, r, (arc) => {
-    const c = PT(ENT(arc).c), sx = c.x - ox < W / 2 ? -1 : 1, sy = c.y - oy < H / 2 ? -1 : 1;
-    return { x: c.x - ox + sx * r * 2.2, y: c.y - oy + sy * r * 2.2 };
-  }, t.corners);
+  // cornerRs: 角ごとの R（0 右下・1 右上・2 左上・3 左下）。同じ R の角どうしは「等しい」でまとめる
+  const rs = t.cornerRs || [0, 1, 2, 3].map((i) => (!t.corners || t.corners.includes(i)) ? (t.cornerR ?? ESC_RULE.cornerR) : 0);
+  for (const r of new Set(rs)) {
+    if (!(r > 0)) continue;
+    roundBox(plate, r, (arc) => {
+      const c = PT(ENT(arc).c), sx = c.x - ox < W / 2 ? -1 : 1, sy = c.y - oy < H / 2 ? -1 : 1;
+      return { x: c.x - ox + sx * r * 2.2, y: c.y - oy + sy * r * 2.2 };
+    }, [0, 1, 2, 3].filter((i) => rs[i] === r));
+  }
 
   // ---- 加工穴 ----
   const ctx0 = { x0: 0, y0: 0, W, H, top: p0H, bottom: p00 };
@@ -81,6 +91,7 @@ function buildTemplate(t, opt = {}) {
     if (xs.has(kx)) addCon({ type: 'ver', p: xs.get(kx), q: pid }); else xs.set(kx, pid);
     if (ys.has(ky)) addCon({ type: 'hor', p: ys.get(ky), q: pid }); else ys.set(ky, pid);
   }
+  if (off) { xs.set(Math.round(off * 100), p0H); place(pWH, W - off, H); }
   function addFeature(f, cx) {
     if (f.type === 'circle') {
       if (cx.centered) {
@@ -95,6 +106,12 @@ function buildTemplate(t, opt = {}) {
       place(c, f.x, f.y);
       dim({ type: 'dia', e: ce }, { x: f.x + f.d * 0.38 + 7, y: f.y + f.d * 0.38 + 7 });
       return ce;
+    }
+    if (f.type === 'mark') {   // 穴の寸法がない所: 中心の点と名前だけ
+      const m = P(f.x, f.y, { user: true });
+      place(m, f.x, f.y);
+      made.push(addText(P(f.x + 3, f.y + 3, { anno: true }), f.label || 'レバー中心', 3));
+      return null;
     }
     if (f.type === 'rect' || f.type === 'slot') {
       const w = f.w, h = f.h, x0 = f.x - w / 2, y0 = f.y - h / 2;
@@ -139,6 +156,7 @@ function buildTemplate(t, opt = {}) {
   // 全体寸法: 直列で決まるので参考寸法（間が 1 つだけなら直列がそのまま全体）
   if (kxs.length > 2) dim({ type: 'hdist', p: p0H, q: pWH }, { x: W / 2, y: H + STEP * 2 }, true);
   if (kys.length > 2) dim({ type: 'vdist', p: p00, q: p0H }, { x: -STEP * 2, y: H / 2 }, true);
+  if (off) dim({ type: 'hdist', p: p00, q: pW0 }, { x: W / 2, y: -STEP }, true);   // 台形: 下の幅も参考寸法で
   if (t.note !== false) addText(P(W + 20, 0, { anno: true }), templateNote(t), 3.5);
   return made;
 }
@@ -146,8 +164,9 @@ function templateNote(t) {
   const lines = [t.name];
   if (t.code) lines.push('商品コード ' + t.code);
   if (t.material) lines.push(t.material);
-  if (t.outline.type === 'rect') {
-    const r = t.cornerR ?? ESC_RULE.cornerR, corner = t.corners && t.corners.length < 4 ? `角 R${r}（${t.corners.length} か所）` : `角 R${r}`;
+  if (t.outline.type === 'rect' || t.outline.type === 'taper') {
+    const r = t.cornerR ?? ESC_RULE.cornerR;
+    const corner = t.cornerRs ? '角 ' + [...new Set(t.cornerRs)].filter((x) => x > 0).map((x) => 'R' + x).join('・') : t.corners && t.corners.length < 4 ? `角 R${r}（${t.corners.length} か所）` : `角 R${r}`;
     lines.push(corner + (t.screws === false ? '' : t.screwPos ? `・${ESC_RULE.screwNote} ${t.screwPos.length} か所` : `・四隅 ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）`));
   }
   if (t.memo) lines.push('※' + t.memo);
@@ -159,7 +178,7 @@ function templateDialog() {
   closeNewDialog();
   if (!TEMPLATES.length) { toast('テンプレートがありません'); return; }
   const dlg = document.createElement('div'); dlg.id = 'new-dlg';
-  const size = (t) => t.outline.type === 'circle' ? `φ${t.outline.D}` : `${t.outline.W}×${t.outline.H}`;
+  const size = (t) => t.outline.type === 'circle' ? `φ${t.outline.D}` : t.outline.type === 'taper' ? `${t.outline.Wt}/${t.outline.W}×${t.outline.H}` : `${t.outline.W}×${t.outline.H}`;
   dlg.innerHTML = `<form class="tpl">
     <h3>テンプレート</h3>
     <input name="q" placeholder="絞り込み（例: AU、LA、90×250、φ55）" autocomplete="off">
