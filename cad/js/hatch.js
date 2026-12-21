@@ -68,7 +68,7 @@ function findFaces() {
   const faces = [];
   for (const id in doc.ents) {
     const e = doc.ents[id];
-    if (e.cons || !entVisible(e)) continue;
+    if (e.cons || !entVisible(e) || entLayer(e).frame) continue;   // 図枠は境界にしない
     if (e.type === 'line') {
       const a = PT(e.a), b = PT(e.b);
       add(e.a, { e: id, r: false, to: e.b, ang: G.ang(G.sub(b, a)) });

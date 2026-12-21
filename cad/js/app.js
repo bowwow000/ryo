@@ -2210,13 +2210,56 @@ function download(name, data, type) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+// 新規作成: 図枠（用紙・縮尺・表題欄）を選ぶ
 function newFile() {
-  if (Object.keys(doc.ents).length && !confirm('現在のスケッチを破棄して新規作成しますか？\n（保存していない変更は失われます）')) return;
-  const before = snapshot();
-  doc = newDoc(); sel.clear(); pushUndo(before); reanalyze();
-  fileName = 'スケッチ'; view.cx = 0; view.cy = 0; view.s = 3;
-  setTool('select');
+  closeNewDialog();
+  const last = settings.sheet || { size: 'A3', scale: 1 };
+  const dlg = document.createElement('div');
+  dlg.id = 'new-dlg';
+  const opt = (v, l) => `<option value="${v}"${last.size === v ? ' selected' : ''}>${l}</option>`;
+  dlg.innerHTML = `<form>
+    <h3>新規作成</h3>
+    <div class="grid">
+      <label>用紙</label><select name="size">${Object.entries(SHEET_SIZES).map(([k, v]) => opt(k, v.label + '（図枠つき）')).join('')}${opt('none', '図枠なし')}</select>
+      <label>縮尺</label><span>1 / <input name="scale" type="number" min="1" step="1" value="${last.scale || 1}"></span>
+      <label>件名</label><input name="title" placeholder="例: ○○様邸 玄関錠交換">
+      <label>図面名</label><input name="name" placeholder="例: 扉 加工図">
+      <label>日付</label><input name="date" value="${todayStr()}">
+      <label>作成者</label><input name="author" value="${escHtml(settings.author || '')}">
+      <label>会社名</label><input name="company" value="${escHtml(settings.company || '')}">
+      <label>図番</label><input name="number">
+    </div>
+    <p class="note">図枠は「図枠」レイヤー（ロック中）に入ります。図面は実寸（mm）で描けば、縮尺に合わせて図枠が大きくなります。</p>
+    <div class="btns"><button type="button" class="cancel">キャンセル</button><button type="submit" class="ok">作成</button></div>
+  </form>`;
+  document.body.appendChild(dlg);
+  const form = dlg.querySelector('form');
+  const sync = () => { const none = form.size.value === 'none'; form.querySelectorAll('.grid input').forEach((i) => { i.disabled = none; }); };
+  form.size.addEventListener('change', sync); sync();
+  dlg.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') closeNewDialog(); });
+  dlg.querySelector('.cancel').addEventListener('click', closeNewDialog);
+  dlg.addEventListener('pointerdown', (ev) => { if (ev.target === dlg) closeNewDialog(); });
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const size = form.size.value, scale = Math.max(1, Math.round(evalExpr(form.scale.value)) || 1);
+    const fields = {}; for (const k of ['title', 'name', 'date', 'author', 'company', 'number']) fields[k] = form[k].value.trim();
+    if (Object.keys(doc.ents).length && !confirm('現在の図面を破棄して新規作成しますか？\n（保存していない変更は失われます）')) return;
+    closeNewDialog();
+    settings.sheet = { size, scale }; settings.author = fields.author; settings.company = fields.company;
+    if (size !== 'none') settings.scale = scale;
+    saveSettings();
+    const sc = document.querySelector('[data-setting="scale"]'); if (sc) sc.value = settings.scale;
+    const before = snapshot();
+    doc = newDoc();
+    if (size !== 'none') buildSheet({ size, scale, fields });
+    sel.clear(); pushUndo(before); reanalyze(); renderLayers();
+    fileName = fields.title || 'スケッチ';
+    setTool('select');
+    if (size !== 'none') fitView(); else { view.cx = 0; view.cy = 0; view.s = 3; redraw(); }
+  });
+  setTimeout(() => form.title.focus(), 0);
 }
+function closeNewDialog() { const d = $('#new-dlg'); if (d) d.remove(); if (typeof cv !== 'undefined') cv.focus(); }
 function saveFile() {
   download(fileName + '.json', JSON.stringify(doc, null, 1), 'application/json');
   toast('保存しました（' + fileName + '.json）');
@@ -2561,6 +2604,7 @@ const KEYS = {
   h: () => setTool('con', 'hv'), s: () => setTool('select'), T: () => setTool('text'), H: () => setTool('hatch'),
 };
 window.addEventListener('keydown', (ev) => {
+  if ($('#new-dlg')) { if (ev.key === 'Escape') closeNewDialog(); return; }   // ダイアログ中はショートカット無効
   const tg = ev.target;
   if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'SELECT' || tg.tagName === 'TEXTAREA')) return;
   const mod = ev.ctrlKey || ev.metaKey;

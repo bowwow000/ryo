@@ -181,3 +181,17 @@ button { font: inherit; color: inherit; }
 #pop-menu i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); }
 #pop-menu hr { border: 0; border-top: 1px solid #edf0f3; margin: 3px 0; }
 #st-layer { color: var(--text); }
+
+/* 新規作成ダイアログ */
+#new-dlg { position: fixed; inset: 0; z-index: 50; background: rgba(20, 30, 40, .28); display: flex; align-items: center; justify-content: center; }
+#new-dlg form { width: 380px; background: #fff; border-radius: 8px; box-shadow: 0 8px 30px rgba(0, 0, 0, .25); padding: 14px 16px 12px; }
+#new-dlg h3 { margin: 0 0 10px; font-size: 15px; }
+#new-dlg .grid { display: grid; grid-template-columns: 64px 1fr; gap: 6px 8px; align-items: center; }
+#new-dlg .grid > label { font-size: 12px; color: var(--sub); }
+#new-dlg input, #new-dlg select { width: 100%; box-sizing: border-box; padding: 4px 6px; border: 1px solid #c8d1da; border-radius: 4px; font: inherit; }
+#new-dlg input:disabled { background: #f3f5f7; color: #aab3bd; }
+#new-dlg input[name="scale"] { width: 80px; }
+#new-dlg .note { font-size: 11px; color: var(--sub); margin: 10px 0 0; line-height: 1.5; }
+#new-dlg .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+#new-dlg .btns button { padding: 5px 14px; border-radius: 5px; border: 1px solid #c8d1da; background: #fff; cursor: pointer; font: inherit; }
+#new-dlg .btns .ok { background: var(--accent); border-color: var(--accent); color: #fff; }
