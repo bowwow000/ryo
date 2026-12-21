@@ -72,7 +72,10 @@ function reanalyze() {
   try { analysis = analyzeDoc(); } catch (e) { console.error(e); }
   updateStatus();
 }
-function autosave() { try { localStorage.setItem(DOC_KEY, snapshot()); } catch { /* 容量オーバーなど */ } }
+function autosave() {
+  try { localStorage.setItem(DOC_KEY, snapshot()); } catch { /* 容量オーバーなど */ }
+  saveTabDoc(); saveTabIndex(); renderTabs();
+}
 function pushUndo(before) {
   geoVer++;
   undoStack.push(before); if (undoStack.length > 300) undoStack.shift();
@@ -2286,7 +2289,7 @@ function selectAll() { sel = new Set(Object.keys(doc.ents).filter((id) => entEdi
 function copySel() {
   const ents = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
   if (!ents.length) return false;
-  clipboard = extract(ents); toast(`${ents.length} 個の図形をコピーしました`);
+  clipboard = extract(ents); toast(`${ents.length} 個の図形をコピーしました${tabs.length > 1 ? '（別のタブでも Ctrl+V で貼り付けられます）' : ''}`);
   return true;
 }
 function pasteClip() { if (clipboard) setTool('paste'); }
@@ -2375,11 +2378,12 @@ function sheetDialog(edit) {
       }
       return;
     }
+    fileName = fields.title || 'スケッチ';
+    const fresh = useTabFor(fileName);   // 何か描いてあるタブは残して、新しいタブで作る
     const before = snapshot();
     doc = newDoc();
     if (size !== 'none') buildSheet({ size, scale, fields });
-    sel.clear(); pushUndo(before); reanalyze(); renderLayers();
-    fileName = fields.title || 'スケッチ';
+    sel.clear(); if (fresh) autosave(); else pushUndo(before); reanalyze(); renderLayers();
     setTool('select');
     if (size !== 'none') fitView(); else { view.cx = 0; view.cy = 0; view.s = 3; redraw(); }
   });
@@ -2403,19 +2407,22 @@ async function onFileChosen(file) {
   if (/\.dxf$/i.test(file.name)) {
     const shapes = importDXF(decodeDXF(buf));
     if (!shapes.length) { toast('読み込める図形がありませんでした'); return; }
-    const replace = !Object.keys(doc.ents).length || confirm('DXF を新しいスケッチとして開きますか？\n［キャンセル］で現在のスケッチに追加します');
+    useTabFor(name);   // 新しいタブで開く（今のタブが空ならそこに）
     let n = 0;
-    commit(() => { if (replace) doc = newDoc(); n = addShapes(shapes); });
-    if (replace) fileName = name;
-    toast(`DXF から ${n} 個の図形を読み込みました`);
+    commit(() => { doc = newDoc(); n = addShapes(shapes); });
+    fileName = name; autosave();
+    toast(`DXF から ${n} 個の図形を読み込みました（別のタブへはコピー＆貼り付けで）`);
     sel.clear(); fitView();
   } else {
     const d = safeJSON(new TextDecoder().decode(buf));
     if (!d || !d.pts || !d.ents || !d.cons) { toast('LOCKSMITHCAD のファイルではありません'); return; }
+    const fresh = useTabFor(name);
     const before = snapshot();
     doc = d; if (!doc.pts.O) doc.pts.O = { id: 'O', x: 0, y: 0, fixed: true };
     ensureLayers();
-    pushUndo(before); sel.clear(); reanalyze(); fileName = name; fitView();
+    fileName = name;
+    if (fresh) autosave(); else pushUndo(before);
+    sel.clear(); reanalyze(); renderLayers(); fitView();
     toast('開きました: ' + file.name);
   }
 }
@@ -2805,16 +2812,124 @@ stage.addEventListener('dragover', (ev) => { ev.preventDefault(); });
 stage.addEventListener('drop', (ev) => { ev.preventDefault(); onFileChosen(ev.dataTransfer.files[0]); });
 
 // ============================================================
+// タブ（複数の図面を同時に開く）
+// ============================================================
+const TABS_KEY = IS_PREVIEW ? 'sketchcad.preview.tabs' : 'sketchcad.tabs';
+let tabs = [], tabIdx = 0;
+const tabDocKey = (t) => TABS_KEY + '.' + t.id;
+function newTabRec(name, d) { return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, doc: d || newDoc(), undo: [], redo: [], view: { cx: 0, cy: 0, s: 3 } }; }
+function saveTabIndex() {
+  if (!tabs.length) return;
+  const t = tabs[tabIdx]; if (t) { t.name = fileName; t.view = { ...view }; }
+  try { localStorage.setItem(TABS_KEY, JSON.stringify({ active: tabIdx, tabs: tabs.map((x) => ({ id: x.id, name: x.name, view: x.view })) })); } catch { /* */ }
+}
+function saveTabDoc() { const t = tabs[tabIdx]; if (t) try { localStorage.setItem(tabDocKey(t), snapshot()); } catch { /* 容量オーバー */ } }
+// 今のタブの中身をしまう
+function stashTab() {
+  const t = tabs[tabIdx]; if (!t) return;
+  t.name = fileName; t.doc = doc; t.view = { ...view };
+  t.undo = undoStack.splice(0); t.redo = redoStack.splice(0);
+}
+function loadTab(i) {
+  tabIdx = i; const t = tabs[i];
+  doc = t.doc; fileName = t.name;
+  undoStack.push(...t.undo); redoStack.push(...t.redo); t.undo = []; t.redo = [];
+  Object.assign(view, t.view);
+  sel.clear(); hoverKey = null;
+  ensureLayers(); reanalyze(); renderLayers();
+  if (typeof cv !== 'undefined') setTool('select');
+  saveTabIndex(); renderTabs(); redraw();
+}
+function switchTab(i) {
+  if (i === tabIdx || !tabs[i]) return;
+  closeMenu(); closeNewDialog();
+  stashTab(); loadTab(i);
+}
+function newTab(name, d) {
+  stashTab();
+  tabs.push(newTabRec(name || 'スケッチ', d));
+  loadTab(tabs.length - 1); saveTabDoc();
+}
+const isBlankDoc = () => !Object.keys(doc.ents).length;
+// ファイルを開く・新規作成の行き先: 今のタブが空ならそこ、何かあれば新しいタブ。新しいタブなら true
+function useTabFor(name) {
+  if (isBlankDoc()) { fileName = name; undoStack.length = 0; redoStack.length = 0; return true; }
+  newTab(name); return true;
+}
+function closeTab(i) {
+  const t = tabs[i]; if (!t) return;
+  const d = i === tabIdx ? doc : t.doc;
+  if (Object.keys(d.ents).length && !confirm(`「${i === tabIdx ? fileName : t.name}」を閉じますか？\n（保存していない内容は消えます）`)) return;
+  try { localStorage.removeItem(tabDocKey(t)); } catch { /* */ }
+  if (tabs.length === 1) {   // 最後の1枚は空の図面にする
+    tabs[0] = newTabRec('スケッチ'); undoStack.length = 0; redoStack.length = 0; loadTab(0); saveTabDoc(); return;
+  }
+  if (i === tabIdx) {
+    undoStack.length = 0; redoStack.length = 0;
+    tabs.splice(i, 1); loadTab(Math.min(i, tabs.length - 1));
+  } else {
+    stashTab(); tabs.splice(i, 1);
+    if (i < tabIdx) tabIdx--;
+    loadTab(tabIdx);
+  }
+}
+function renameTab(i) {
+  const cur = i === tabIdx ? fileName : tabs[i].name;
+  const v = prompt('タブ（ファイル）の名前', cur);
+  if (!v || !v.trim()) return;
+  if (i === tabIdx) fileName = v.trim(); else tabs[i].name = v.trim();
+  saveTabIndex(); renderTabs();
+}
+function renderTabs() {
+  const bar = $('#tabs'); if (!bar || !tabs.length) return;
+  bar.innerHTML = '';
+  tabs.forEach((t, i) => {
+    const b = document.createElement('div');
+    b.className = 'tab' + (i === tabIdx ? ' on' : '');
+    const name = i === tabIdx ? fileName : t.name;
+    b.title = name + '（ダブルクリックで名前を変更）';
+    b.innerHTML = `<span>${escHtml(name)}</span><button class="tab-x" title="閉じる">×</button>`;
+    b.addEventListener('pointerdown', (ev) => { if (ev.button === 1) { ev.preventDefault(); closeTab(i); } });
+    b.addEventListener('click', (ev) => { if (ev.target.closest('.tab-x')) closeTab(i); else switchTab(i); });
+    b.addEventListener('dblclick', (ev) => { if (!ev.target.closest('.tab-x')) renameTab(i); });
+    bar.appendChild(b);
+  });
+  const add = document.createElement('button');
+  add.className = 'tab-add'; add.title = '新しいタブ'; add.textContent = '+';
+  add.addEventListener('click', () => { newTab('スケッチ'); newFile(); });
+  bar.appendChild(add);
+}
+function initTabs() {
+  const idx = safeJSON(localStorage.getItem(TABS_KEY));
+  if (idx && Array.isArray(idx.tabs) && idx.tabs.length) {
+    for (const r of idx.tabs) {
+      const d = safeJSON(localStorage.getItem(TABS_KEY + '.' + r.id));
+      if (!d || !d.pts || !d.ents || !d.cons) continue;
+      ensureLayers(d);
+      tabs.push({ id: r.id, name: r.name || 'スケッチ', doc: d, undo: [], redo: [], view: r.view || { cx: 0, cy: 0, s: 3 } });
+    }
+  }
+  if (!tabs.length) {   // 以前の版の保存データ（1枚だけ）から
+    const saved = safeJSON(localStorage.getItem(DOC_KEY));
+    tabs.push(newTabRec('スケッチ', saved && saved.pts && saved.ents && saved.cons ? saved : null));
+    return 0;
+  }
+  return Math.min(Math.max(0, (idx && idx.active) | 0), tabs.length - 1);
+}
+
+// ============================================================
 // 起動
 // ============================================================
 (function init() {
-  const saved = safeJSON(localStorage.getItem(DOC_KEY));
-  if (saved && saved.pts && saved.ents && saved.cons) doc = saved;
+  const ti = initTabs();
+  tabIdx = ti; doc = tabs[ti].doc; fileName = tabs[ti].name; Object.assign(view, tabs[ti].view);
+  const hadView = !!(safeJSON(localStorage.getItem(TABS_KEY)));
   ensureLayers();
   buildRibbon(); buildPalette();
   resize();
   reanalyze();
   setTool('select');
-  if (Object.keys(doc.ents).length) fitView();
+  renderTabs(); saveTabDoc(); saveTabIndex();
+  if (Object.keys(doc.ents).length && !hadView) fitView();
   cv.focus();
 })();
