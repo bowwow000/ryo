@@ -38,6 +38,16 @@ function exportDXF(opts) {
   const line = (a, b, layer) => { g(0, 'LINE'); g(8, layer); g(10, num(a.x)); g(20, num(a.y)); g(30, 0); g(11, num(b.x)); g(21, num(b.y)); g(31, 0); };
   for (const id in doc.ents) {
     const e = doc.ents[id];
+    if (e.type === 'hatch') {   // 模様は線（塗りつぶしは SOLID の三角形）に分解して出力
+      if (e.pat === 'solid') {
+        for (const [p, q, r] of triangulate(hatchPolys(e))) {
+          g(0, 'SOLID'); g(8, lname(e));
+          g(10, num(p.x)); g(20, num(p.y)); g(30, 0); g(11, num(q.x)); g(21, num(q.y)); g(31, 0);
+          g(12, num(r.x)); g(22, num(r.y)); g(32, 0); g(13, num(r.x)); g(23, num(r.y)); g(33, 0);
+        }
+      } else for (const [p, q] of hatchLines(e, 20000)) line(p, q, lname(e));
+      continue;
+    }
     if (e.type === 'text') {
       textLines(e).forEach((str, i) => {
         if (!str) return;

@@ -22,11 +22,12 @@ function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringif
 const COL = {
   bg: '#fbfcfd', grid1: '#eef1f5', grid2: '#dde3ea', axisX: '#e46a6a', axisY: '#45ad65',
   free: '#1d6ad6', full: '#16191d', cons: '#e0861b', sel: '#00a2ff', hover: '#6fb8ff',
-  dim: '#30363d', text: '#16191d', preview: '#1d6ad6', fixed: '#c0392b', trim: '#e5242b', snap: '#ff8a00',
+  dim: '#30363d', text: '#16191d', hatch: '#5d6b7a', preview: '#1d6ad6', fixed: '#c0392b', trim: '#e5242b', snap: '#ff8a00',
 };
 
 let sel = new Set();        // 'p:<id>' | 'e:<id>' | 'k:<id>'
 let hoverKey = null;
+let geoVer = 0;         // 形が変わるたびに増える（ハッチングの面探索キャッシュ用）
 let analysis = { dof: 0, redundant: 0, freePts: new Set(), freeR: new Set() };
 const undoStack = [], redoStack = [];
 let tool = null;
@@ -55,11 +56,13 @@ function resize() {
 const snapshot = () => JSON.stringify(doc);
 function restore(s) { doc = JSON.parse(s); }
 function reanalyze() {
+  geoVer++;
   try { analysis = analyzeDoc(); } catch (e) { console.error(e); }
   updateStatus();
 }
 function autosave() { try { localStorage.setItem(DOC_KEY, snapshot()); } catch { /* 容量オーバーなど */ } }
 function pushUndo(before) {
+  geoVer++;
   undoStack.push(before); if (undoStack.length > 300) undoStack.shift();
   redoStack.length = 0; autosave();
 }
@@ -115,6 +118,7 @@ function redo() {
   afterHistory();
 }
 function afterHistory() {
+  geoVer++;
   pruneSel(); reanalyze(); autosave();
   if (tool && tool.reset) tool.reset();
   redraw();
@@ -141,12 +145,18 @@ function pick(sx, sy, f = {}) {
   if (f.ents) {
     const w = toW(sx, sy);
     bd = 7;
+    let hatch = null, hArea = Infinity;
     for (const id in doc.ents) {
       const e = doc.ents[id];
       if (!entEditable(e) || (f.entFilter && !f.entFilter(e))) continue;
+      if (e.type === 'hatch') {   // ハッチングは他に何もないときだけ（小さい方を優先）
+        if (nearestOnEnt(e, w).d === 0) { const ps = hatchPolys(e); const ar = Math.abs(polyArea(ps[0])); if (ar < hArea) { hArea = ar; hatch = 'e:' + id; } }
+        continue;
+      }
       const d = nearestOnEnt(e, w).d * view.s;
       if (d < bd) { bd = d; best = 'e:' + id; }
     }
+    if (!best) best = hatch;
   }
   return best;
 }
@@ -429,7 +439,8 @@ function render() {
 
   // 図形（作図線 → 通常線の順）
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const order = Object.values(doc.ents).sort((a, b) => (b.cons ? 1 : 0) - (a.cons ? 1 : 0));
+  const rank = (e) => (e.type === 'hatch' ? 0 : e.cons ? 1 : 2);
+  const order = Object.values(doc.ents).sort((a, b) => rank(a) - rank(b));
   for (const e of order) {
     const k = 'e:' + e.id;
     const lay = entLayer(e);
@@ -440,6 +451,10 @@ function render() {
     if (e.type === 'text') {
       if (textDraft && textDraft.editId === e.id) continue;
       drawText(e, isSel ? COL.sel : isHov ? COL.hover : lcol || COL.text, isSel || isHov);
+      continue;
+    }
+    if (e.type === 'hatch') {
+      drawHatch(hatchPolys(e), e, isSel ? COL.sel : isHov ? COL.hover : lcol || COL.hatch, isSel || isHov);
       continue;
     }
     if (isSel || isHov) {
@@ -485,6 +500,45 @@ function render() {
     drawText({ type: 'text', str: textDraft.str, h: textDraft.h, ang: textDraft.ang, p: '__draft' }, COL.preview, true, textDraft.pos);
   }
   drawSnap();
+}
+
+// ハッチングの描画（画面座標で境界をクリップして模様の線を引く）
+function hatchPath(polys) {
+  ctx.beginPath();
+  for (const poly of polys) {
+    poly.forEach((p, i) => { const s = toS(p); if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); });
+    ctx.closePath();
+  }
+}
+function drawHatch(polys, h, color, hi) {
+  if (!polys.length) return;
+  ctx.save();
+  hatchPath(polys);
+  if (hi) { ctx.fillStyle = 'rgba(0,162,255,.10)'; ctx.fill('evenodd'); }
+  ctx.fillStyle = color;
+  if (h.pat === 'solid') { ctx.globalAlpha *= 0.55; ctx.fill('evenodd'); ctx.restore(); return; }
+  ctx.clip('evenodd');
+  const fams = h.pat === 'cross' ? [h.ang, h.ang + 90] : [h.ang];
+  const gap = h.space * view.s;
+  ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([]);
+  for (const deg of fams) {
+    const a = deg * Math.PI / 180;
+    const u = { x: Math.cos(a), y: Math.sin(a) }, n = { x: -u.y, y: u.x };
+    let d0 = Infinity, d1 = -Infinity, t0 = Infinity, t1 = -Infinity;
+    for (const p of polys[0]) { const d = G.dot(p, n), t = G.dot(p, u); d0 = Math.min(d0, d); d1 = Math.max(d1, d); t0 = Math.min(t0, t); t1 = Math.max(t1, t); }
+    const k0 = Math.ceil(d0 / h.space), k1 = Math.floor(d1 / h.space);
+    if (gap < 2.5 || k1 - k0 > 4000) {   // 細かすぎる → 薄く塗るだけ
+      ctx.globalAlpha *= 0.25; ctx.fillRect(0, 0, W, H); break;
+    }
+    ctx.beginPath();
+    for (let k = k0; k <= k1; k++) {
+      const base = G.mul(n, k * h.space);
+      const A = toS(G.add(base, G.mul(u, t0))), B = toS(G.add(base, G.mul(u, t1)));
+      ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // 文字の描画（pos を渡すと基準点の代わりに使う＝入力中のプレビュー）
@@ -827,6 +881,7 @@ TOOLS.select = () => {
       const [t, id] = splitKey(k);
       if (t === 'k' && isDim(doc.cons[id])) editDim(id);
       else if (t === 'e' && ENT(id).type === 'text') openTextEditor(PT(ENT(id).p), id);
+      else if (t === 'e' && ENT(id).type === 'hatch') setTool('hatch', id);
       else if (t === 'e') { for (const e of connectedEnts(id)) sel.add('e:' + e); redraw(); }
     },
     reset() { st = null; },
@@ -883,7 +938,10 @@ function beginDrag(st) {
   for (const k of keys) {
     const [kt, kid] = splitKey(k);
     if (kt === 'p') pts.add(kid);
-    else if (kt === 'e' && doc.ents[kid]) entPts(doc.ents[kid]).forEach((p) => pts.add(p));
+    else if (kt === 'e' && doc.ents[kid]) {
+      const e = doc.ents[kid];
+      for (const x of e.type === 'hatch' ? hatchEnts(e) : [kid]) if (doc.ents[x]) entPts(doc.ents[x]).forEach((p) => pts.add(p));
+    }
   }
   for (const p of [...pts]) if (doc.pts[p].fixed) pts.delete(p);
   if (!pts.size) { st.mode = 'none'; toast('固定されているため動かせません'); return; }
@@ -1354,6 +1412,81 @@ TOOLS.text = () => ({
   stop() { closeTextEditor(true); },
 });
 
+// ---------- ハッチング ----------
+let lastHatch = null;   // { pat, ang, space }
+TOOLS.hatch = (editId) => {
+  let region = null;
+  const P = lastHatch ? { ...lastHatch } : { pat: 'line', ang: 45, space: niceNum(12 / view.s) };
+  if (editId && ENT(editId)) { const e = ENT(editId); Object.assign(P, { pat: e.pat, ang: e.ang, space: e.space }); sel.clear(); sel.add('e:' + editId); }
+  let box = null;
+  const apply = () => {
+    lastHatch = { ...P };
+    if (editId && ENT(editId)) {
+      const e = ENT(editId);
+      if (e.pat !== P.pat || e.ang !== P.ang || e.space !== P.space) commit(() => { Object.assign(ENT(editId), P); });
+    }
+    redraw();
+  };
+  const T = {
+    hint: editId ? '模様・角度・間隔を変更できます（Esc で終了）／別の閉じた領域をクリックすると新しく追加' : '閉じた領域の内側をクリックしてハッチング（内側の閉じた図形は穴になります）。Esc で終了',
+    start() {
+      box = document.createElement('div');
+      box.id = 'hatch-opts';
+      box.innerHTML = `<div class="ttl">ハッチング${editId ? 'の編集' : ''}</div>
+        <div class="pats">${HATCH_PATTERNS.map((p) => `<button data-p="${p.v}" title="${p.label}">${p.label}</button>`).join('')}</div>
+        <label>角度 <input data-k="ang" type="text" inputmode="decimal"> °</label>
+        <label>間隔 <input data-k="space" type="text" inputmode="decimal"> mm</label>`;
+      stage.appendChild(box);
+      const sync = () => {
+        box.querySelectorAll('[data-p]').forEach((b) => b.classList.toggle('on', b.dataset.p === P.pat));
+        box.querySelector('[data-k="ang"]').value = fmtNum(P.ang, 2);
+        box.querySelector('[data-k="space"]').value = fmtNum(P.space, 4);
+        box.querySelectorAll('label').forEach((l) => l.classList.toggle('dis', P.pat === 'solid' && l.querySelector('[data-k="space"]')));
+      };
+      box.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { P.pat = b.dataset.p; sync(); apply(); cv.focus(); }));
+      for (const inp of box.querySelectorAll('input')) {
+        const k = inp.dataset.k;
+        const set = () => { const v = evalExpr(inp.value); if (isFinite(v) && (k !== 'space' || v > 0)) { P[k] = v; apply(); } sync(); };
+        inp.addEventListener('change', set);
+        inp.addEventListener('keydown', (ev) => {
+          ev.stopPropagation();
+          if (ev.key === 'Enter') { ev.preventDefault(); set(); cv.focus(); }
+          else if (ev.key === 'Escape') { ev.preventDefault(); sync(); cv.focus(); }
+        });
+      }
+      sync();
+    },
+    stop() { if (box) box.remove(); box = null; },
+    reset() { region = null; },
+    down(ev, sx, sy) {
+      if (ev.button !== 0) return;
+      const w = toW(sx, sy);
+      const r = regionAt(w, facesCached(geoVer));
+      if (!r) { toast('閉じた領域が見つかりません（線の端点がつながっているか確認してください）'); return; }
+      const key = (loops) => loops.map((l) => l.map((x) => x.e).sort().join(',')).sort().join('|');
+      const k0 = key(r.loops);
+      for (const id in doc.ents) {
+        const e = doc.ents[id];
+        if (e.type === 'hatch' && key(e.loops) === k0) { editId = id; Object.assign(P, { pat: e.pat, ang: e.ang, space: e.space }); sel.clear(); sel.add('e:' + id); T.stop(); T.start(); redraw(); return; }
+      }
+      const id = commit(() => addHatch(r.loops, P.pat, P.ang, P.space));
+      if (id) { lastHatch = { ...P }; editId = id; sel.clear(); sel.add('e:' + id); T.stop(); T.start(); }
+      region = null; redraw();
+    },
+    move(sx, sy) {
+      region = regionAt(toW(sx, sy), facesCached(geoVer));
+      redraw();
+    },
+    draw() {
+      if (!region) return;
+      hatchPath(region.polys);
+      ctx.fillStyle = 'rgba(29,106,214,.12)'; ctx.fill('evenodd');
+      ctx.strokeStyle = COL.preview; ctx.lineWidth = 2; ctx.setLineDash([]); ctx.stroke();
+    },
+  };
+  return T;
+};
+
 // ---------- スケッチ寸法 ----------
 TOOLS.dim = () => {
   let picks = [];   // { k, w }
@@ -1797,18 +1930,27 @@ TOOLS.mirror = () => {
         // 円弧を先に: 円弧の端点の1つは「中点が軸上」だけにする（残りは円弧の条件で決まる）
         list.sort((x, y) => (ENT(x).type === 'arc' ? 0 : 1) - (ENT(y).type === 'arc' ? 0 : 1));
         const keepCur = doc.curLayer;
+        const emap = {};
         for (const id of list) {
           const e = ENT(id);
           doc.curLayer = e.layer || keepCur;   // 元の図形と同じレイヤーに作る
+          if (e.type === 'hatch') continue;
           if (e.type === 'text') { const q = refl(PT(e.p)); addText(addPt(q.x, q.y, { anno: true }), e.str, e.h, e.ang); continue; }
-          if (e.type === 'line') addLine(mp(e.a), mp(e.b), e.cons);
-          else if (e.type === 'circle') { const n = addCircle(mp(e.c), e.r, e.cons); addCon({ type: 'equal', e: id, f: n }); }
+          if (e.type === 'line') emap[id] = addLine(mp(e.a), mp(e.b), e.cons);
+          else if (e.type === 'circle') { const n = emap[id] = addCircle(mp(e.c), e.r, e.cons); addCon({ type: 'equal', e: id, f: n }); }
           else {
             mp(e.c);
             if (!map[e.b] && !onAxis(e.b)) { mp(e.a); mp(e.b, true); }
             else if (!map[e.a] && !onAxis(e.a)) { mp(e.b); mp(e.a, true); }
-            addArc(mp(e.c), mp(e.b), mp(e.a), e.cons);
+            emap[id] = addArc(mp(e.c), mp(e.b), mp(e.a), e.cons);
           }
+        }
+        // ハッチングは境界ごと選ばれていればミラー（円弧は向きが逆になる）
+        for (const id of list) {
+          const e = ENT(id);
+          if (e.type !== 'hatch' || !hatchEnts(e).every((x) => emap[x])) continue;
+          doc.curLayer = e.layer || keepCur;
+          addHatch(e.loops.map((l) => l.map((x) => ({ e: emap[x.e], r: ENT(x.e).type === 'arc' ? !x.r : x.r }))), e.pat, -e.ang + 2 * G.ang(u) * 180 / Math.PI, e.space);
         }
         doc.curLayer = keepCur;
         sel.clear();
@@ -1839,6 +1981,7 @@ TOOLS.paste = () => {
         const e = clipboard.ents[id]; const P = (pid) => ({ x: clipboard.pts[pid].x + off.x, y: clipboard.pts[pid].y + off.y });
         if (e.type === 'line') strokePreview({ type: 'line', a: P(e.a), b: P(e.b) });
         else if (e.type === 'text') drawText(e, COL.preview, false, P(e.p));
+        else if (e.type === 'hatch') continue;
         else if (e.type === 'circle') strokePreview({ type: 'circle', c: P(e.c), r: e.r });
         else { const c = P(e.c), a = P(e.a), b = P(e.b); strokePreview({ type: 'arc', c, r: G.dist(a, c), a0: G.ang(G.sub(a, c)), a1: G.ang(G.sub(b, c)) }); }
       }
@@ -2221,6 +2364,7 @@ const SVG = {
   arc: '<path d="M4 18a9 9 0 0 1 16 0"/><rect x="2" y="16" width="4" height="4" fill="#fff"/><rect x="18" y="16" width="4" height="4" fill="#fff"/>',
   point: '<path d="M12 5v14M5 12h14"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/>',
   text: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
+  hatch: '<rect x="4" y="4" width="16" height="16"/><path d="M4 12l8-8M4 20L20 4M12 20l8-8"/>',
   trim: '<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M7.7 16L17 4M16.3 16L7 4"/>',
   offset: '<path d="M4 19V9a5 5 0 0 1 5-5h11"/><path d="M8.5 20v-9a3 3 0 0 1 3-3H20" stroke-dasharray="2.5 2"/>',
   fillet: '<path d="M4 4v6a10 10 0 0 0 10 10h6"/><path d="M4 12v8h8" stroke-dasharray="2 2"/>',
@@ -2249,6 +2393,7 @@ const RIBBON = [
     { id: 'arc', label: '3点円弧', icon: 'arc', tool: 'arc', key: 'A' },
     { id: 'point', label: '点', icon: 'point', tool: 'point', key: 'P' },
     { id: 'text', label: 'テキスト', icon: 'text', tool: 'text', key: 'Shift+T', tip: '文字を記入（ダブルクリックで編集）' },
+    { id: 'hatch', label: 'ハッチング', icon: 'hatch', tool: 'hatch', key: 'Shift+H', tip: '閉じた領域に斜線・塗りつぶし（ダブルクリックで編集）' },
   ] },
   { group: '修正', items: [
     { id: 'trim', label: 'トリム', icon: 'trim', tool: 'trim', key: 'T' },
@@ -2363,7 +2508,7 @@ const KEYS = {
   l: () => setTool('line'), r: () => setTool('rect'), R: () => setTool('rect', true), c: () => setTool('circle'),
   a: () => setTool('arc'), p: () => setTool('point'), d: () => setTool('dim'), t: () => setTool('trim'),
   o: () => setTool('offset'), f: () => setTool('fillet'), m: () => setTool('mirror'), x: toggleConstruction,
-  h: () => setTool('con', 'hv'), s: () => setTool('select'), T: () => setTool('text'),
+  h: () => setTool('con', 'hv'), s: () => setTool('select'), T: () => setTool('text'), H: () => setTool('hatch'),
 };
 window.addEventListener('keydown', (ev) => {
   const tg = ev.target;

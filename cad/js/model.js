@@ -87,8 +87,9 @@ const DIM_TYPES = new Set(['dist', 'hdist', 'vdist', 'pldist', 'rad', 'dia', 'an
 const isDim = (c) => DIM_TYPES.has(c.type);
 const isCirc = (e) => e && (e.type === 'circle' || e.type === 'arc');
 
-function entPts(e) { return e.type === 'line' ? [e.a, e.b] : e.type === 'circle' ? [e.c] : e.type === 'text' ? [e.p] : [e.c, e.a, e.b]; }
-const isGeo = (e) => e && e.type !== 'text';
+function entPts(e) { return e.type === 'line' ? [e.a, e.b] : e.type === 'circle' ? [e.c] : e.type === 'text' ? [e.p] : e.type === 'hatch' ? [] : [e.c, e.a, e.b]; }
+const isGeo = (e) => e && e.type !== 'text' && e.type !== 'hatch';
+const hatchEnts = (h) => h.loops.flat().map((x) => x.e);
 
 // ---------- 文字の大きさ ----------
 const TEXT_FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif';
@@ -129,6 +130,12 @@ function conEnts(c) { const r = []; for (const k of ENT_FIELDS) if (c[k]) r.push
 
 // ---------- 図形上の最近点・交点 ----------
 function nearestOnEnt(e, p) {
+  if (e.type === 'hatch') {
+    const polys = hatchPolys(e);
+    if (!polys.length) return { p, d: Infinity };
+    let ins = false; for (const q of polys) if (pip(p, q)) ins = !ins;
+    return { p, d: ins ? 0 : Infinity, t: 0 };
+  }
   if (e.type === 'text') {
     const b = textLocalBox(e), q = textToLocal(e, p);
     const c = { x: Math.max(b.x0, Math.min(b.x1, q.x)), y: Math.max(b.y0, Math.min(b.y1, q.y)) };
@@ -183,6 +190,7 @@ function entIntersections(e1, e2) {
 function entSamples(e, n = 32) {
   if (e.type === 'line') return [PT(e.a), PT(e.b)];
   if (e.type === 'text') { const c = textCorners(e); return [...c, c[0]]; }
+  if (e.type === 'hatch') { const ps = hatchPolys(e); return ps.length ? [...ps[0], ps[0][0]] : []; }
   const { c, r, a0, sweep } = arcInfo(e);
   const out = [];
   for (let i = 0; i <= n; i++) out.push(G.add(c, G.polar(r, a0 + sweep * i / n)));
@@ -193,8 +201,17 @@ function cleanup() {
   for (const id in doc.ents) {
     const e = doc.ents[id];
     if (entPts(e).some((p) => !doc.pts[p])) { delete doc.ents[id]; continue; }
+    if (e.type === 'hatch') continue;
     if ((e.type === 'line' || e.type === 'arc') && e.a === e.b) delete doc.ents[id];
     else if (e.type === 'arc' && (e.c === e.a || e.c === e.b)) delete doc.ents[id];
+  }
+  // 境界がなくなったハッチングを消す
+  for (const id in doc.ents) {
+    const e = doc.ents[id];
+    if (e.type !== 'hatch') continue;
+    const ok = (l) => l.every((x) => doc.ents[x.e] && isGeo(doc.ents[x.e]));
+    if (!e.loops.length || !ok(e.loops[0])) { delete doc.ents[id]; continue; }
+    if (!e.loops.every(ok)) e.loops = e.loops.filter(ok);   // 穴の境界が消えたら穴だけなくす
   }
   // 図形・ユーザー点に使われていない点を消す
   const used = new Set(['O']);
@@ -253,7 +270,8 @@ const splitKey = (k) => [k[0], k.slice(2)];
 // ---------- コピー＆貼り付け ----------
 function extract(entIds) {
   const ents = {}, pts = {}, cons = {};
-  for (const id of entIds) { const e = doc.ents[id]; if (!e) continue; ents[id] = { ...e }; for (const p of entPts(e)) pts[p] = { ...doc.pts[p] }; }
+  for (const id of entIds) { const e = doc.ents[id]; if (!e) continue; ents[id] = JSON.parse(JSON.stringify(e)); for (const p of entPts(e)) pts[p] = { ...doc.pts[p] }; }
+  for (const id in ents) if (ents[id].type === 'hatch' && hatchEnts(ents[id]).some((x) => !ents[x])) delete ents[id];   // 境界ごと選ばれたときだけ
   for (const id in doc.cons) {
     const c = doc.cons[id];
     if (conEnts(c).every((e) => ents[e]) && conPts(c).every((p) => pts[p]) && (conEnts(c).length || conPts(c).length)) cons[id] = JSON.parse(JSON.stringify(c));
@@ -270,6 +288,7 @@ function insertClip(clip, dx, dy) {
     for (const k of ['a', 'b', 'c', 'p']) if (e[k]) e[k] = map[e[k]];
     const nidv = nid('e'); e.id = nidv; e.layer = doc.curLayer; doc.ents[nidv] = e; emap[id] = nidv; newIds.push(nidv);
   }
+  for (const id of newIds) { const e = doc.ents[id]; if (e.type === 'hatch') e.loops = e.loops.map((l) => l.map((x) => ({ e: emap[x.e], r: x.r }))); }
   for (const id in clip.cons) {
     const c = JSON.parse(JSON.stringify(clip.cons[id])); delete c.id;
     for (const k of PT_FIELDS) if (c[k]) c[k] = map[c[k]];

@@ -25,7 +25,7 @@ button { font: inherit; color: inherit; }
 }
 .app-title b { color: var(--accent); margin-left: 2px; }
 #ribbon-groups { display: flex; gap: 2px; }
-.rgroup { display: flex; flex-direction: column; border-right: 1px solid var(--line); padding: 0 6px; }
+.rgroup { display: flex; flex-direction: column; border-right: 1px solid var(--line); padding: 0 2px; }
 .rgroup:last-child { border-right: 0; }
 .ritems { display: flex; gap: 1px; flex: 1; align-items: flex-start; }
 .rgroup.compact .ritems { display: grid; grid-template-columns: repeat(6, 26px); grid-auto-rows: 26px; gap: 2px; padding-top: 2px; }
@@ -131,6 +131,19 @@ button { font: inherit; color: inherit; }
 #text-edit .row input { width: 52px; padding: 2px 4px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; font: 12px ui-monospace, Consolas, monospace; }
 #text-edit .ok { margin-left: auto; padding: 3px 12px; border: 0; border-radius: 4px; background: var(--accent); color: #fff; cursor: pointer; }
 #text-edit .tip { font-size: 10px; color: var(--sub); margin-top: 4px; }
+
+/* ハッチング */
+#hatch-opts {
+  position: absolute; z-index: 6; left: 10px; top: 10px; padding: 7px 8px; width: 190px;
+  background: #fff; border: 1px solid #9cc1ef; border-radius: 6px; box-shadow: 0 3px 12px rgba(0, 0, 0, .15); font-size: 11px; color: var(--sub);
+}
+#hatch-opts .ttl { font-weight: 600; color: var(--text, #222); margin-bottom: 5px; }
+#hatch-opts .pats { display: flex; gap: 3px; margin-bottom: 6px; }
+#hatch-opts .pats button { flex: 1; padding: 3px 0; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 11px; cursor: pointer; }
+#hatch-opts .pats button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+#hatch-opts label { display: flex; align-items: center; gap: 4px; margin-top: 3px; }
+#hatch-opts label.dis { opacity: .4; }
+#hatch-opts input { width: 70px; margin-left: auto; padding: 2px 4px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; font: 12px ui-monospace, Consolas, monospace; }
 
 /* レイヤー */
 .lay-head { display: flex; align-items: center; justify-content: space-between; }
