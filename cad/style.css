@@ -239,3 +239,12 @@ button { font: inherit; color: inherit; }
 #tidy-opts .cmp-row select { flex: 1; min-width: 0; font-size: 12px; padding: 1px 2px; }
 #tidy-opts .cmp-row span { white-space: nowrap; }
 #tidy-opts .cmp-row input[type=number] { width: 64px; font-size: 12px; }
+#new-dlg form.tpl { width: 460px; }
+#new-dlg .tpl-list { max-height: 50vh; overflow-y: auto; margin-top: 8px; border: 1px solid #e3e8ee; border-radius: 4px; }
+#new-dlg .tpl-list label { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 12px; cursor: pointer; border-bottom: 1px solid #f0f3f6; }
+#new-dlg .tpl-list label:hover { background: #f3f8ff; }
+#new-dlg .tpl-list label.on { background: #e5f0ff; }
+#new-dlg .tpl-list input { width: auto; margin: 0; }
+#new-dlg .tpl-list span { flex: 1; }
+#new-dlg .tpl-list b { font-weight: 400; color: var(--sub); font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+#new-dlg .tpl-list i { color: #e8590c; font-style: normal; }

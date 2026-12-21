@@ -1,0 +1,222 @@
+// ============================================================
+// テンプレート: エスカッションなどを寸法・拘束つきで描く
+// ============================================================
+// 共通の決まり（エスカッション）
+const ESC_RULE = { cornerR: 5, screwEdge: 10, screwD: 4, screwCsk: 6, screwNote: 'M4 皿ビス（φ4・皿φ6）' };
+
+// 形のデータ: 原点 = プレートの左下、x 右・y 上（mm）
+// outline: { type: 'rect', W, H } / { type: 'circle', D }（中心が原点）
+// features: { type: 'circle', d, x, y } / { type: 'rect', w, h, x, y, r }（x,y は中心）/ { type: 'slot', w, h, x, y }
+// screws: false で四隅のビス穴なし
+const TEMPLATES = (typeof ESC_DATA !== 'undefined' ? ESC_DATA : []);
+
+function templateById(id) { return TEMPLATES.find((t) => t.id === id); }
+
+// t を今の図面に描く。opt.at = 左下の位置（省略で原点にくっつけて完全拘束）。戻り値: 作った図形の id
+function buildTemplate(t, opt = {}) {
+  const made = [];
+  const ox = opt.at ? opt.at.x : 0, oy = opt.at ? opt.at.y : 0;
+  const P = (x, y, extra) => addPt(ox + x, oy + y, extra);
+  const W0 = (w) => ({ x: ox + w.x, y: oy + w.y });   // 寸法の文字位置（プレート基準 → 図面）
+  const L = (a, b, c) => { const id = addLine(a, b, c); made.push(id); return id; };
+  const C = (c, r) => { const id = addCircle(c, r); made.push(id); return id; };
+  const dim = (o, at, ref) => { const id = addCon(o); const c = doc.cons[id]; measureDim(c); if (ref) c.ref = true; setDimLabel(c, W0(at)); return c; };
+  // 角を丸める（フィレットと同じ: 角の点は「仮想の角」として残し、寸法の基準に使える）
+  const round = (i1, i2, r) => {
+    const p = filletPlan(i1, i2, r); if (!p || p.tooBig) return null;
+    const e1 = ENT(p.i1), e2 = ENT(p.i2);
+    const t1 = P(p.T1.x, p.T1.y), t2 = P(p.T2.x, p.T2.y), c = P(p.C.x, p.C.y);
+    e1[p.n1] = t1; e2[p.n2] = t2;
+    const arc = p.ccw ? addArc(c, t1, t2, e1.cons) : addArc(c, t2, t1, e1.cons);
+    made.push(arc);
+    addCon(makeTan(p.i1, arc)); addCon(makeTan(p.i2, arc));
+    if (p.shared) { PT(p.shared).user = true; addCon({ type: 'on', p: p.shared, e: p.i1 }); addCon({ type: 'on', p: p.shared, e: p.i2 }); }
+    return arc;
+  };
+  // 長方形（4 本の線・水平垂直）。戻り値 { pts:[左下,右下,右上,左上], lines:[下,右,上,左] }
+  const box = (x0, y0, x1, y1, p0) => {
+    const a = p0 || P(x0, y0), b = P(x1, y0), c = P(x1, y1), d = P(x0, y1);
+    const ls = [L(a, b), L(b, c), L(c, d), L(d, a)];
+    addCon({ type: 'hor', e: ls[0] }); addCon({ type: 'ver', e: ls[1] }); addCon({ type: 'hor', e: ls[2] }); addCon({ type: 'ver', e: ls[3] });
+    return { pts: [a, b, c, d], lines: ls };
+  };
+  const roundBox = (bx, r, dimAt) => {
+    const arcs = [];
+    for (let i = 0; i < 4; i++) arcs.push(round(bx.lines[i], bx.lines[(i + 1) % 4], r));
+    if (arcs[0]) {
+      dim({ type: 'rad', e: arcs[0] }, dimAt(arcs[0]));
+      for (const a of arcs.slice(1)) if (a) addCon({ type: 'equal', e: arcs[0], f: a });
+    }
+  };
+
+  const o = t.outline;
+  if (o.type === 'circle') {
+    const R = o.D / 2;
+    const c0 = opt.at ? P(0, 0) : 'O';
+    const ce = C(c0, R);
+    dim({ type: 'dia', e: ce }, { x: R * 0.75 + 8, y: R * 0.75 + 8 });
+    for (const f of t.features || []) addFeature(f, { ref: c0, x0: 0, y0: 0, W: 0, H: 0, centered: true });
+    if (t.note !== false) addText(P(R + 15, -R, { anno: true }), templateNote(t), 3.5);
+    return made;
+  }
+  // ---- 長方形のプレート ----
+  const W = o.W, H = o.H;
+  const plate = box(0, 0, W, H, opt.at ? null : 'O');
+  const [p00, pW0, pWH, p0H] = plate.pts;
+  // 寸法の段: 1 段目 = ビス穴、2 段目から穴の位置、いちばん外 = 全体
+  const STEP = 7, sc = t.screws !== false ? 1 : 0;
+  const fpos = (t.features || []).filter((f) => f.type !== 'other');
+  const nx = new Set(fpos.map((f) => Math.round(f.x * 100))).size, ny = new Set(fpos.map((f) => Math.round(f.y * 100))).size;
+  dim({ type: 'hdist', p: p0H, q: pWH }, { x: W / 2, y: H + STEP * (sc + nx + 1) });
+  dim({ type: 'vdist', p: p00, q: p0H }, { x: -STEP * (sc + ny + 1), y: H / 2 });
+  // 角 R
+  const r = t.cornerR ?? ESC_RULE.cornerR;
+  if (r > 0) roundBox(plate, r, (arc) => { const c = PT(ENT(arc).c); return { x: c.x - ox + r * 2.2, y: c.y - oy - r * 2.2 }; });
+
+  // ---- 加工穴 ----
+  const ctx0 = { x0: 0, y0: 0, W, H, top: p0H, bottom: p00 };
+  const xs = new Map(), ys = new Map();   // 同じ x / y の穴は揃える拘束でまとめる（寸法を減らす）
+  function place(pid, x, y) {
+    const kx = Math.round(x * 100), ky = Math.round(y * 100);
+    if (xs.has(kx)) addCon({ type: 'ver', p: xs.get(kx), q: pid });
+    else { xs.set(kx, pid); dim({ type: 'hdist', p: p0H, q: pid }, { x: x / 2, y: H + STEP * (sc + xs.size) }, false); }
+    if (ys.has(ky)) addCon({ type: 'hor', p: ys.get(ky), q: pid });
+    else { ys.set(ky, pid); dim({ type: 'vdist', p: pid, q: p0H }, { x: -STEP * (sc + ys.size), y: (y + H) / 2 }, false); }
+  }
+  function addFeature(f, cx) {
+    if (f.type === 'circle') {
+      if (cx.centered) {
+        const c = f.x || f.y ? P(f.x, f.y) : cx.ref;
+        const ce = C(c, f.d / 2);
+        if (c !== cx.ref) { dim({ type: 'hdist', p: cx.ref, q: c }, { x: f.x / 2, y: f.y - f.d }); dim({ type: 'vdist', p: cx.ref, q: c }, { x: f.x - f.d, y: f.y / 2 }); }
+        dim({ type: 'dia', e: ce }, { x: f.x + f.d * 0.4 + 6, y: f.y + f.d * 0.4 + 6 });
+        return;
+      }
+      const c = P(f.x, f.y);
+      const ce = C(c, f.d / 2);
+      place(c, f.x, f.y);
+      dim({ type: 'dia', e: ce }, { x: f.x + f.d * 0.38 + 7, y: f.y + f.d * 0.38 + 7 });
+      return ce;
+    }
+    if (f.type === 'rect' || f.type === 'slot') {
+      const w = f.w, h = f.h, x0 = f.x - w / 2, y0 = f.y - h / 2;
+      const bx = box(x0, y0, x0 + w, y0 + h);
+      dim({ type: 'hdist', p: bx.pts[3], q: bx.pts[2] }, { x: f.x, y: y0 + h + 6 });
+      dim({ type: 'vdist', p: bx.pts[1], q: bx.pts[2] }, { x: x0 + w + 6, y: f.y });
+      // 中心: 対角の作図線の中点
+      const ctr = P(f.x, f.y);
+      const dg = L(bx.pts[0], bx.pts[2], true);
+      addCon({ type: 'mid', p: ctr, e: dg });
+      place(ctr, f.x, f.y);
+      const rr = f.type === 'slot' ? Math.min(w, h) / 2 - 1e-3 : f.r || 0;
+      if (rr > 0) roundBox(bx, rr, (arc) => { const c = PT(ENT(arc).c); return { x: c.x - ox + rr + 6, y: c.y - oy + rr + 6 }; });
+      return null;
+    }
+    return null;
+  }
+  for (const f of t.features || []) addFeature(f, ctx0);
+
+  // ---- 四隅のビス穴（各辺から 10）----
+  if (t.screws !== false) {
+    const e = ESC_RULE.screwEdge, d = ESC_RULE.screwD;
+    const k1 = P(e, H - e), k2 = P(W - e, H - e), k3 = P(e, e), k4 = P(W - e, e);
+    const q = [k1, k2, k3, k4].map((k) => C(k, d / 2));
+    const cs = ESC_RULE.screwCsk ? [k1, k2, k3, k4].map((k) => C(k, ESC_RULE.screwCsk / 2)) : [];
+    dim({ type: 'hdist', p: p0H, q: k1 }, { x: e / 2, y: H + STEP });
+    dim({ type: 'vdist', p: k1, q: p0H }, { x: -STEP, y: H - e / 2 });
+    dim({ type: 'hdist', p: k2, q: pWH }, { x: W - e / 2, y: H + STEP });
+    dim({ type: 'vdist', p: p00, q: k3 }, { x: -STEP, y: e / 2 });
+    addCon({ type: 'hor', p: k1, q: k2 }); addCon({ type: 'ver', p: k1, q: k3 });
+    addCon({ type: 'hor', p: k3, q: k4 }); addCon({ type: 'ver', p: k2, q: k4 });
+    dim({ type: 'dia', e: q[0] }, { x: e + 9, y: H - e - 9 });
+    for (const x of q.slice(1)) addCon({ type: 'equal', e: q[0], f: x });
+    if (cs.length) {
+      dim({ type: 'dia', e: cs[0] }, { x: e + 12, y: H - e + 4 });
+      for (const x of cs.slice(1)) addCon({ type: 'equal', e: cs[0], f: x });
+    }
+  }
+  if (t.note !== false) addText(P(W + 20, 0, { anno: true }), templateNote(t), 3.5);
+  return made;
+}
+function templateNote(t) {
+  const lines = [t.name];
+  if (t.code) lines.push('商品コード ' + t.code);
+  if (t.material) lines.push(t.material);
+  if (t.outline.type === 'rect') lines.push(`角 R${t.cornerR ?? ESC_RULE.cornerR}` + (t.screws !== false ? `・四隅 ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）` : ''));
+  if (t.memo) lines.push('※' + t.memo);
+  return lines.join('\n');
+}
+
+// ---------- テンプレートを選ぶ画面 ----------
+function templateDialog() {
+  closeNewDialog();
+  if (!TEMPLATES.length) { toast('テンプレートがありません'); return; }
+  const dlg = document.createElement('div'); dlg.id = 'new-dlg';
+  const size = (t) => t.outline.type === 'circle' ? `φ${t.outline.D}` : `${t.outline.W}×${t.outline.H}`;
+  dlg.innerHTML = `<form class="tpl">
+    <h3>テンプレート</h3>
+    <input name="q" placeholder="絞り込み（例: AU、LA、90×250、φ55）" autocomplete="off">
+    <div class="tpl-list"></div>
+    <p class="note">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし）。寸法はあとから変えられます。</p>
+    <div class="btns"><button type="button" class="cancel">閉じる</button><button type="button" class="new">新しい図面で開く</button><button type="submit" class="ok">今の図面に追加</button></div>
+  </form>`;
+  document.body.appendChild(dlg);
+  const form = dlg.querySelector('form'), list = dlg.querySelector('.tpl-list');
+  let cur = null;
+  const render = () => {
+    const q = form.q.value.trim().toLowerCase().replace(/[xｘ]/g, '×');
+    const hit = TEMPLATES.filter((t) => !q || (t.name + ' ' + (t.code || '') + ' ' + size(t) + ' ' + (t.memo || '')).toLowerCase().includes(q));
+    list.innerHTML = hit.map((t) => `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${escHtml(t.name)}</span><b>${size(t)}</b>${t.memo ? `<i title="${escHtml(t.memo)}">※</i>` : ''}</label>`).join('') || '<p class="note">見つかりません</p>';
+    list.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => { cur = r.value; render(); }));
+    list.querySelectorAll('label').forEach((l) => l.addEventListener('dblclick', () => { cur = l.querySelector('input').value; insertTemplate(cur, false); }));
+  };
+  form.q.addEventListener('input', render);
+  render();
+  dlg.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') closeNewDialog(); });
+  dlg.querySelector('.cancel').addEventListener('click', closeNewDialog);
+  dlg.addEventListener('pointerdown', (ev) => { if (ev.target === dlg) closeNewDialog(); });
+  dlg.querySelector('.new').addEventListener('click', () => { if (cur) insertTemplate(cur, true); else toast('テンプレートを選んでください'); });
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); if (cur) insertTemplate(cur, false); else toast('テンプレートを選んでください'); });
+  setTimeout(() => form.q.focus(), 0);
+}
+// newTab: true = 新しいタブ（原点に固定・完全拘束）/ false = 今の図面の空いている所に、別レイヤーで
+function insertTemplate(id, newTab) {
+  const t = templateById(id); if (!t) return;
+  closeNewDialog();
+  const lname = t.layer || t.name;
+  if (newTab) {
+    const fresh = useTabFor(t.name);
+    const before = snapshot();
+    let ok = false;
+    try {
+      doc = newDoc(); fileName = t.name;
+      const l = layerByName(lname, 7); doc.curLayer = l.id;
+      buildTemplate(t); cleanup(); solveAll(); ok = true;
+    } catch (e) { console.error(e); toast('作れませんでした: ' + e.message); }
+    if (!ok) { restore(before); reanalyze(); redraw(); return; }
+    sel.clear(); if (fresh) autosave(); else pushUndo(before);
+    reanalyze(); renderLayers(); setTool('select'); fitView();
+    toast(`${t.name} を新しい図面で開きました`);
+    return;
+  }
+  // 今の図面: 描いてある図形の右側に置く
+  let x1 = -Infinity, y0 = Infinity;
+  for (const k in doc.ents) {
+    const e = doc.ents[k]; if (!entVisible(e) || entLayer(e).frame) continue;
+    for (const p of entSamples(e, 8)) { x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); }
+  }
+  const at = isFinite(x1) ? { x: Math.ceil((x1 + 40) / 10) * 10, y: Math.floor(y0 / 10) * 10 } : { x: 0, y: 0 };
+  if (t.outline.type === 'circle') { at.x += t.outline.D / 2; at.y += t.outline.D / 2; }
+  let made = [];
+  const keep = doc.curLayer;
+  let name = lname; for (let k = 2; doc.layers.some((l) => l.name === name); k++) name = lname + ' (' + k + ')';
+  const ok = commit(() => {
+    const l = layerByName(name, 5); doc.curLayer = l.id;
+    made = buildTemplate(t, { at });
+    doc.curLayer = keep;
+  });
+  if (!ok) return;
+  sel = new Set(made.filter((m) => doc.ents[m]).map((m) => 'e:' + m));
+  renderLayers(); setTool('select'); fitView();
+  toast(`${t.name} をレイヤー「${name}」に追加しました（選択中。「移動」で位置を合わせられます）`);
+}

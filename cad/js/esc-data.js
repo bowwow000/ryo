@@ -1,0 +1,55 @@
+// エスカッション（NLS）の形のデータ。Notion「NLS エスカッション 商品・定価・仕入」の図面画像から読み取り（2026/12）
+// 原点 = プレートの左下（丸座は中心）、x 右・y 上、単位 mm。角 R と四隅のビス穴は templates.js の共通ルールで付ける
+// memo: 図面に寸法がなく推定した所など（テンプレートの一覧に ※ で表示）
+const ESC_DATA = (() => {
+const MAT = 'SUS304 t1.5 ヘアーライン（片面・縦方向）';
+const c = (d, x, y) => ({ type: 'circle', d, x, y });
+const cross12 = (x, y, d = 12, p = 22) => [c(d, x - p, y), c(d, x + p, y), c(d, x, y + p), c(d, x, y - p)];
+return [
+  { no: 1, code: 'NL00240', name: 'No.1 HM用 大', outline: { type: 'rect', W: 90, H: 250 }, features: [c(55, 45, 125)] },
+  { no: 2, code: 'NL00340', name: 'No.2 MM用', outline: { type: 'rect', W: 90, H: 250 }, features: [c(32, 45, 170), c(55, 45, 95)] },
+  { no: 3, code: 'NL00430', name: 'No.3 ALT(S)', outline: { type: 'rect', W: 90, H: 250 }, features: [c(32, 45, 175), c(55, 45, 78)] },
+  { no: 4, code: 'NL00450', name: 'No.4 ALTA用', outline: { type: 'rect', W: 90, H: 250 }, features: [c(55, 45, 78)] },
+  { no: 10, code: 'NL00250', name: 'No.10 加工用 小', outline: { type: 'rect', W: 75, H: 220 }, features: [] },
+  { no: 11, code: 'NL00260', name: 'No.11 加工用 大', outline: { type: 'rect', W: 90, H: 250 }, features: [] },
+  { no: 12, code: 'NL00270', name: 'No.12 HM用 小', outline: { type: 'rect', W: 82, H: 190 }, features: [c(55, 41, 95)] },
+  { no: 14, code: 'NL00280', name: 'No.14 シリンダー丸座 32', outline: { type: 'circle', D: 55 }, features: [c(32, 0, 0)] },
+  { no: 15, code: 'NL00290', name: 'No.15 シリンダー丸座 28', outline: { type: 'circle', D: 55 }, features: [c(28, 0, 0)] },
+  { no: 16, code: 'NL00300', name: 'No.16 シリンダー丸座 25', outline: { type: 'circle', D: 55 }, features: [c(25, 0, 0)] },
+  { no: 18, code: 'NL00320', name: 'No.18 2FD・FF用', outline: { type: 'rect', W: 75, H: 200 }, features: [c(32, 37.5, 129)] },
+  { no: 19, code: 'NL00330', name: 'No.19 MA用', outline: { type: 'rect', W: 80, H: 200 }, features: [c(32, 40, 140), c(55, 40, 60)] },
+  { no: 20, code: 'NL00350', name: 'No.20 MIWA LA / GOAL LG用', outline: { type: 'rect', W: 75, H: 180 }, features: [c(34, 37.5, 130), c(25, 37.5, 50), c(8, 20.5, 50), c(8, 54.5, 50)] },
+  { no: 21, code: 'NL00360', name: 'No.21 LH用', outline: { type: 'rect', W: 90, H: 250 }, features: [c(38, 45, 178), c(45, 45, 83)] },
+  { no: 22, code: 'NL00370', name: 'No.22 キーレックス 2100用', outline: { type: 'rect', W: 90, H: 250 },
+    features: [c(15, 45, 224), c(12, 21.5, 210), c(12, 68.5, 210), c(12, 45, 86), c(27, 45, 52), c(12, 25, 30), c(12, 65, 30)],
+    memo: '穴の縦位置は図面に寸法がなく、図から測った推定値（±2〜3mm）。実物か型紙で確認してください' },
+  { no: 23, code: 'NL00380', name: 'No.23 AH用 130×65', outline: { type: 'rect', W: 65, H: 130 }, features: [c(32, 32.5, 80)] },
+  { no: 24, code: 'NL00390', name: 'No.24 AH用 120×50', outline: { type: 'rect', W: 50, H: 120 }, features: [c(32, 25, 80)] },
+  { no: 25, code: 'NL00400', name: 'No.25 シリンダー用', outline: { type: 'rect', W: 50, H: 93 }, features: [c(32, 25, 58)] },
+  { no: 26, code: 'NL00410', name: 'No.26 共用丸座 アルミ製', outline: { type: 'circle', D: 100 }, features: [c(55, 0, 0)], material: 'アルミ t3' },
+  { no: 27, code: 'NL00420', name: 'No.27 HK用 アルミ製', outline: { type: 'circle', D: 90 }, features: [c(55, 0, 0)], material: 'アルミ t3' },
+  { no: 30, code: 'NL00440', name: 'No.30 MIWA LAT-2A / GOAL LG用 穴無し', outline: { type: 'rect', W: 75, H: 180 }, features: [c(25, 37.5, 50), c(8, 20.5, 50), c(8, 54.5, 50)] },
+  { no: 31, code: 'NL00441', name: 'No.31 MH・AM・AU用（新）', outline: { type: 'rect', W: 90, H: 250 }, features: [c(38, 45, 178), c(30, 45, 83), ...cross12(45, 83)] },
+  { no: 32, code: 'NL00442', name: 'No.32 AMTA・AMRA用', outline: { type: 'rect', W: 90, H: 250 }, features: [c(30, 45, 83), ...cross12(45, 83)] },
+  { no: 37, code: 'NL00447', name: 'No.37 隠し丸座 55φ', outline: { type: 'circle', D: 55 }, features: [] },
+  { no: 38, code: 'NL00448', name: 'No.38 TK4L用 2枚組 B/S100→64変更用', outline: { type: 'rect', W: 130, H: 329 },
+    features: [c(11, 28, 289), c(11, 62, 289), c(38, 45, 215), c(11, 45, 184), c(34, 45, 160), c(20, 45, 80), c(11, 28, 80), c(11, 62, 80), c(11, 45, 40)],
+    memo: '同じ形 2 枚組。上段 φ11 の横位置は図面に寸法がなく、下の φ11（ピッチ34）と同じ縦線上と推定' },
+  { no: 39, code: 'NL00449', name: 'No.39 HM100→AL・AU用 CY・TH穴無し（左）', outline: { type: 'rect', W: 120, H: 250 }, features: [c(55, 42.5, 82)],
+    memo: '左右 2 枚組の図示の 1 枚。左右の区別は図面になく仮' },
+  { no: 39.5, code: 'NL00449', name: 'No.39 HM100→AL・AU用 CY・TH穴無し（右）', outline: { type: 'rect', W: 120, H: 250 }, features: [c(55, 77.5, 82)],
+    memo: '図面に描かれていないもう 1 枚。図示の左右反転と推定' },
+  { no: 40, code: 'NL00451', name: 'No.40 HM100→AL・AU用 CY・TH穴有り（左）', outline: { type: 'rect', W: 120, H: 250 }, features: [c(34, 42.5, 179), c(55, 42.5, 82)],
+    memo: '左右 2 枚組の図示の 1 枚。左右の区別は図面になく仮' },
+  { no: 40.5, code: 'NL00451', name: 'No.40 HM100→AL・AU用 CY・TH穴有り（右）', outline: { type: 'rect', W: 120, H: 250 }, features: [c(34, 77.5, 179), c(55, 77.5, 82)],
+    memo: '図面に描かれていないもう 1 枚。図示の左右反転と推定' },
+  { no: 41, code: 'NL00452', name: 'No.41 TK4L→AU', outline: { type: 'rect', W: 116, H: 320 }, features: [c(38, 58, 182), c(30, 58, 87), c(11, 36, 87), c(11, 80, 87)],
+    memo: '穴の横位置は図面に寸法がなく中央と推定' },
+  { no: 42, code: 'NL00453', name: 'No.42 MH・LH用 穴無し', outline: { type: 'rect', W: 90, H: 250 }, features: [c(45, 45, 83)],
+    memo: '穴の横位置は図面に寸法がなく中央と推定' },
+  { no: 43, code: 'NL00454', name: 'No.43 TK4L→LA 1枚入り', outline: { type: 'rect', W: 80, H: 300 }, features: [c(38, 40, 135), c(15, 40, 55), c(8, 23, 55), c(8, 57, 55)],
+    memo: '穴の横位置は図面に寸法がなく中央と推定' },
+  { no: 44, code: 'NL00455', name: 'No.44 AU B/S76→TK4L(T) B/S64', outline: { type: 'rect', W: 104, H: 329 },
+    features: [c(11, 29.5, 289), c(11, 74.5, 289), c(38, 52, 215), c(11, 52, 184), c(34, 52, 160), c(20, 52, 80), c(11, 35, 80), c(11, 69, 80), c(11, 52, 40)] },
+].map((t) => ({ id: 'esc' + t.no, material: MAT, ...t, name: 'エスカッション ' + t.name, layer: t.name }));
+})();
