@@ -2836,8 +2836,13 @@ const EDGE = 24, EDGE_WAIT = 250;
 let edgeRun = null;
 function edgeScroll(ev, sx, sy) {
   const cl = (d) => Math.max(-EDGE * 2, Math.min(EDGE * 2, d));   // 外へ大きく出ても速くなりすぎない
-  const dx = cl(sx < EDGE ? sx - EDGE : sx > W - EDGE ? sx - (W - EDGE) : 0);
-  const dy = cl(sy < EDGE ? sy - EDGE : sy > H - EDGE ? sy - (H - EDGE) : 0);
+  // 作図エリアの端か、パソコン画面の端（窓が画面からはみ出していてエリアの端に届かないとき）
+  const sc = window.screen || {}, sl = sc.availLeft || 0, st = sc.availTop || 0;
+  const scrR = sc.availWidth ? sl + sc.availWidth - 1 : Infinity, scrB = sc.availHeight ? st + sc.availHeight - 1 : Infinity;
+  const ex = (a, lo, hi) => a < lo + EDGE ? a - (lo + EDGE) : a > hi - EDGE ? a - (hi - EDGE) : 0;
+  const pick2 = (a, b) => Math.abs(a) >= Math.abs(b) ? a : b;
+  const dx = cl(pick2(ex(sx, 0, W), ev.screenX ? ex(ev.screenX, sl, scrR) : 0));
+  const dy = cl(pick2(ex(sy, 0, H), ev.screenY ? ex(ev.screenY, st, scrB) : 0));
   if (!(ev.buttons & 1) || spaceDown || pan || (!dx && !dy)) { stopEdgeScroll(); return; }
   if (edgeRun) { edgeRun.dx = dx; edgeRun.dy = dy; edgeRun.ev = ev; return; }
   const run = edgeRun = { dx, dy, ev, t0: performance.now() };
