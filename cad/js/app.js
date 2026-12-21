@@ -2831,32 +2831,37 @@ cv.addEventListener('pointermove', (ev) => {
   if (tool && tool.move) tool.move(sx, sy, ev);
   edgeScroll(ev, sx, sy);
 });
-// ドラッグしたまま画面の端（外も含む）まで来たら、その方向へ自動でスクロール
-const EDGE = 28;
+// ドラッグしたまま画面の端（外も含む）まで来て少し止めると、その方向へゆっくり自動スクロール
+const EDGE = 24, EDGE_WAIT = 250;
 let edgeRun = null;
 function edgeScroll(ev, sx, sy) {
-  const dx = sx < EDGE ? sx - EDGE : sx > W - EDGE ? sx - (W - EDGE) : 0;
-  const dy = sy < EDGE ? sy - EDGE : sy > H - EDGE ? sy - (H - EDGE) : 0;
-  if (!(ev.buttons & 1) || spaceDown || (!dx && !dy)) { stopEdgeScroll(); return; }
-  const first = !edgeRun;
-  edgeRun = { dx, dy, ev };
-  if (!first) return;
-  let last = performance.now();
+  const cl = (d) => Math.max(-EDGE * 2, Math.min(EDGE * 2, d));   // 外へ大きく出ても速くなりすぎない
+  const dx = cl(sx < EDGE ? sx - EDGE : sx > W - EDGE ? sx - (W - EDGE) : 0);
+  const dy = cl(sy < EDGE ? sy - EDGE : sy > H - EDGE ? sy - (H - EDGE) : 0);
+  if (!(ev.buttons & 1) || spaceDown || pan || (!dx && !dy)) { stopEdgeScroll(); return; }
+  if (edgeRun) { edgeRun.dx = dx; edgeRun.dy = dy; edgeRun.ev = ev; return; }
+  const run = edgeRun = { dx, dy, ev, t0: performance.now() };
+  let last = run.t0;
   const step = (now) => {
-    if (!edgeRun) return;
+    if (edgeRun !== run) return;
     const dt = Math.min(50, now - last); last = now;
-    // 端からの深さに応じて速く（最大 1200px/秒）
-    const sp = (d) => Math.sign(d) * Math.min(1200, 150 + Math.abs(d) * 20) * dt / 1000;
-    view.cx += sp(edgeRun.dx) / view.s; view.cy -= sp(edgeRun.dy) / view.s;
-    const cx = Math.max(0, Math.min(W, mouse.sx)), cy = Math.max(0, Math.min(H, mouse.sy));
-    if (tool && tool.move) tool.move(cx, cy, edgeRun.ev); else redraw();
-    redraw();
+    if (now - run.t0 > EDGE_WAIT) {
+      // 端からの深さに応じて 150〜500px/秒
+      const sp = (d) => d ? Math.sign(d) * (150 + Math.min(1, Math.abs(d) / (EDGE * 2)) * 350) * dt / 1000 : 0;
+      view.cx += sp(run.dx) / view.s; view.cy -= sp(run.dy) / view.s;
+      const cx = Math.max(0, Math.min(W, mouse.sx)), cy = Math.max(0, Math.min(H, mouse.sy));
+      if (tool && tool.move) tool.move(cx, cy, run.ev);
+      redraw();
+    }
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
 function stopEdgeScroll() { edgeRun = null; }
 cv.addEventListener('lostpointercapture', stopEdgeScroll);
+window.addEventListener('pointerup', stopEdgeScroll, true);
+window.addEventListener('blur', stopEdgeScroll);
+document.addEventListener('visibilitychange', stopEdgeScroll);
 cv.addEventListener('pointerup', (ev) => {
   stopEdgeScroll();
   const { sx, sy } = evPos(ev);
