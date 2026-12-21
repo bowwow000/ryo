@@ -270,6 +270,21 @@ $('dimbox').addEventListener('change', (e) => { if (cmd?.feat) readNum(e.target,
 // 検査・挿入など（履歴に残らないコマンド）
 // ============================================================
 let mpts = [];
+// 色の見本をボディ（立体か左の一覧）へドラッグ＆ドロップ。マウスと指の両方で使えるように pointer で処理する
+$('cmd').addEventListener('pointerdown', (e) => {
+  const src = e.target.closest('.sw [data-color], input[type=color]'); if (cmd?.type !== 'color' || !src || e.button || !e.isPrimary) return;
+  const c = src.dataset.color ?? src.value, id = e.pointerId, x0 = e.clientX, y0 = e.clientY, touch = e.pointerType === 'touch'; let g = null, at = null;
+  const under = (x, y) => { const el = document.elementFromPoint(x, y), i = el?.closest?.('.bi[data-k=body]'); if (i) return visible(i.dataset.id) ? i.dataset.id : null; if (el !== cv) return null; const q = cv.getBoundingClientRect(); return view.pick(x - q.left, y - q.top, new Set(['body']), touch)?.b || null; };
+  const mark = (b) => { at = b; view.highlight([], b ? { k: 'body', b } : null, c, 0.9); for (const i of $('browser').querySelectorAll('.bi')) i.classList.toggle('drop', !!b && i.dataset.id === b); g.classList.toggle('ok', !!b); };
+  const move = (q) => {
+    if (q.pointerId !== id) return; if (!g) { if (Math.hypot(q.clientX - x0, q.clientY - y0) < 6) return; g = document.createElement('div'); g.className = 'chip'; g.style.background = c; document.body.append(g); mark(null); }
+    q.preventDefault(); g.style.left = q.clientX + 'px'; g.style.top = q.clientY + 'px'; const b = under(q.clientX, q.clientY); if (b !== at) mark(b);
+  };
+  const stop = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', stop); removeEventListener('keydown', key, true); if (!g) return; g.remove(); for (const i of $('browser').querySelectorAll('.drop')) i.classList.remove('drop'); paint(); const no = (q) => { q.preventDefault(); q.stopPropagation(); }; addEventListener('click', no, { capture: true, once: true }); setTimeout(() => removeEventListener('click', no, true), 0); };   // 離した時のクリックは数えない
+  const up = (q) => { if (q.pointerId !== id) return; const b = g && under(q.clientX, q.clientY); stop(); if (b && cmd?.type === 'color') cmd.drop(b, c); }, key = (q) => { if (g && q.key === 'Escape') { q.preventDefault(); q.stopPropagation(); stop(); } };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', stop); addEventListener('keydown', key, true);
+});
+$('cmd').addEventListener('dragstart', (e) => e.preventDefault());
 const SPECIAL = {
   measure() { mpts = []; cmd = { type: 'measure', title: '測る', html: () => { if (mpts.length < 2) return `<p class="note">${mpts.length ? `1 点目: ${mpts[0].label}。2 点目をクリック` : '1 点目をクリック。端点・中点・円の中心にくっつきます'}</p>`; const d = V.sub(mpts[1].p, mpts[0].p).map(Math.abs); return `<div class="res">距離 <b>${fmtNum(V.len(d))}</b> mm<br>X ${fmtNum(d[0])}　Y ${fmtNum(d[1])}　Z ${fmtNum(d[2])}</div><p class="note">${mpts[0].label} → ${mpts[1].label}</p>`; } }; cmdPanel(); $('hint').textContent = '2 点をクリックして距離を測る'; ribbon(); },
   section() {
@@ -292,12 +307,13 @@ const SPECIAL = {
     const bs = stateAt(end()).bodies; if (!bs.size) { toast('ボディがありません'); return; }
     let ids = [...new Set(sel.filter((s) => s.b && bs.has(s.b)).map((s) => s.b))]; const shown = [...bs.keys()].filter(visible); if (!ids.length && shown.length === 1) ids = shown;
     sel = ids.map((b) => ({ k: 'body', b }));
-    const set = (c) => { if (!sel.length) { toast('先に色を付けるボディをクリックしてください'); return; } for (const s of sel) { delete D.colors[s.b]; if (c !== colorOf(s.b)) D.colors[s.b] = c; } cmd.done = true; hover = null; commit(); cmdPanel(); };
+    const set = (c) => { if (!sel.length) { toast('先に色を付けるボディをクリックしてください'); return; } for (const s of sel) D.colors[s.b] = c; cmd.done = true; hover = null; commit(); cmdPanel(); };
     cmd = { type: 'color', title: '色', done: false,
       html: () => { const cs = [...new Set(sel.map((s) => colorOf(s.b)))], now = cs.length === 1 ? cs[0] : null; return `<div class="row"><span>ボディ</span><b class="cname">${sel.length === 1 ? esc(bodyName(sel[0].b)) : sel.length ? `${sel.length} 個 選択` : 'クリックで選択'}</b></div><div class="sw">${COLORS.map(([c, n]) => `<button data-color="${c}" style="background:${c}" title="${n}" aria-label="${n}" class="${now === c ? 'on' : ''}"></button>`).join('')}</div><label class="row"><span>ほかの色</span><input type="color" value="${now || '#b4bcc6'}"></label><div class="row"><span></span><button data-color="">元の色に戻す</button></div>`; },
       click: (d) => { if (d.color !== undefined) set(d.color); }, change: (t) => { if (t.type === 'color') set(t.value); },
+      drop: (b, c) => { sel = [{ k: 'body', b }]; set(c); },
       pick: (b, add) => { const i = sel.findIndex((s) => s.b === b), p = { k: 'body', b }; if (add) i >= 0 ? sel.splice(i, 1) : sel.push(p); else sel = [p]; cmd.done = false; paint(); browser(); cmdPanel(); } };
-    show(); browser(); cmdPanel(); $('hint').textContent = 'ボディをクリックして色を選ぶ（Shift で続けて選択）';
+    show(); browser(); cmdPanel(); $('hint').textContent = 'ボディをクリックして色を選ぶか、色をボディまで引っぱって落とす';
   },
   tpl: tplDialog, export: exportDialog, fit() { location.href = 'fit.html'; },
 };
@@ -523,7 +539,7 @@ function exportDialog(pre) {
   for (const b of dlg.querySelectorAll('[data-x]')) b.addEventListener('click', () => { const r = exportFile(b.dataset.x, [...dlg.querySelectorAll('input:checked')].map((i) => i.value)); if (!r) { toast('ボディを選んでください'); return; } save(r.data, r.name, 'application/octet-stream'); toast(`${r.name} を書き出しました`); dlg.close(); }); dlg.showModal();
 }
 function helpDialog() {
-  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）'], ['ホイール', '拡大・縮小'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示']];
+  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）'], ['ホイール', '拡大・縮小'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示']];
   dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。スケッチ中の操作は 2D 版と同じです。</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><div class="btns"><button class="cancel">閉じる</button></div>`; dlg.showModal();
 }
 

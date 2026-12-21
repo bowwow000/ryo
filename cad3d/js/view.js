@@ -130,7 +130,7 @@ export class View {
     this.draw();
   }
   // ---------- 強調 ----------
-  highlight(list, hover) {
+  highlight(list, hover, hovCol = COL.hov, hovOp = 0.5) {
     this.clear('hi');
     const add = (h, color, op) => {
       if (!h) return;
@@ -143,7 +143,7 @@ export class View {
       const g = new TH.BufferGeometry(); g.setAttribute('position', m.geo.getAttribute('position')); const [s, n] = h.k === 'face' ? m.faces[h.i] || [0, 0] : [0, m.tri.length]; g.setIndex(new TH.BufferAttribute(m.tri.slice(s, s + n), 1));
       this.g.hi.add(new TH.Mesh(g, new TH.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, side: TH.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })));
     };
-    for (const h of list) add(h, COL.sel, 0.5); add(hover, COL.hov, 0.5);
+    for (const h of list) add(h, COL.sel, 0.5); add(hover, hovCol, hovOp);
     for (const o of this.g.hi.children) o.renderOrder = 6; this.draw();
   }
   tube(a, color) {   // 選んだ角は太い線で（画面の横と縦に少しずらして重ねる）
