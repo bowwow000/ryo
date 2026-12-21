@@ -193,3 +193,25 @@ cad/js/strike-data.js JL の品（ストライク・エスカ SET.TK5LT）と EA
 cad/manifest.webmanifest・cad/sw.js・cad/icons/ アプリとしてインストール（PWA）
 cad/js/esc-data.js  エスカッションの形のデータ
 ```
+
+# LOCKSMITHCAD 3D（cad3d/）
+
+扉・錠前ケース・板（エスカッションなど）を立体で重ねて、取付（穴の位置・重なり・厚み）を確かめ、3D プリント用に書き出すアプリ。
+データはブラウザ（localStorage）だけに保存します。
+
+- **扉とケース**: 扉の厚み（最初は 40）、バックセット（64 / 76・自由入力）、先端の左右。ケースは MIWA AU（箱＋フロント＋穴の簡単な形）。図面で確かめていない寸法には「仮」と出る（cad3d/js/case-data.js）
+- **板**: 2D 版と同じテンプレート、2D 版で開いている図面、DXF から。閉じた輪郭を押し出し、内側の輪郭は穴、同じ中心の二重円は皿穴（90°）になる。外・内に付けるか単品で表示
+- **取付の確認**: シリンダー・ハンドルの穴に板がかぶらないか、前の錠の穴が隠れるか、扉の先端からのはみ出し、ビスがケースの上に来ないか
+- **断面・測る**: 横位置・高さ・厚みの向きで切って見る。2 点の距離（穴の中心・角にくっつく）
+- **書き出し**: STL・3MF（mm）と STEP（穴・皿は正確な円筒・円すい。Fusion で続きを編集できる）
+
+```
+cad3d/index.html        画面（版の番号 ?v= はこのファイルだけで管理）
+cad3d/js/profile.js     板の形（テンプレート・2D の図面・DXF → 輪郭と穴）
+cad3d/js/solid.js       立体の計算（manifold-3d: 押し出し・切り取り・断面・重なり）
+cad3d/js/step.js        STEP の書き出し
+cad3d/js/export.js      STL・3MF の書き出し
+cad3d/js/case-data.js   錠前ケースの寸法
+cad3d/js/app.js         画面・表示・操作
+cad3d/vendor/           three.js 0.188.0（使う部分だけまとめた物）・manifold-3d 4.0.0
+```

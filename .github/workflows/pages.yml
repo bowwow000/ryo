@@ -25,7 +25,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      # 試し版: 開発ブランチの cad/ を /preview/cad/ に置く（本番の /cad/ は main のまま）
+      # 試し版: 開発ブランチの cad/・cad3d/ を /preview/ の下に置く（本番の /cad/・/cad3d/ は main のまま）
       - name: Checkout preview branch
         uses: actions/checkout@v4
         with:
@@ -41,6 +41,10 @@ jobs:
             if [ -f preview/cad/manifest.webmanifest ]; then
               sed -i 's/"name": "LOCKSMITHCAD"/"name": "LOCKSMITHCAD 試し版"/; s/"short_name": "LOCKSMITHCAD"/"short_name": "LSCAD試し版"/' preview/cad/manifest.webmanifest
             fi
+          fi
+          if [ -d _preview/cad3d ]; then
+            mkdir -p preview
+            cp -r _preview/cad3d preview/cad3d
           fi
           rm -rf _preview
       - uses: actions/configure-pages@v5
