@@ -564,6 +564,6 @@ try {
   view = new View(cv, $('viewcube')); view.onframe = () => { const a = view.arrow, b = $('dimbox'); if (!a || b.hidden) return; const s = view.screen(V.add(a.p, V.mul(a.dir, a.d + (a.d < 0 ? -1 : 1) * 40 * view.mmPerPx))); b.style.left = s[0] + 'px'; b.style.top = s[1] + 'px'; };
   listen(); try { rebuild(); } catch (e) { console.error(e); toast('前回のデザインを開けなかったので、新しく始めます'); D = blank(); rebuild(); }
   view.home(0); $('busy').hidden = true;
-  const fr = $('sk'); fr.hidden = false; fr.addEventListener('load', () => { SK = fr.contentWindow.SKETCH || null; if (!sketching && document.activeElement === fr) cv.focus(); if (!SK) toast('スケッチ画面を読み込めませんでした'); }); fr.src = `../cad/?embed=1&v=${ver?.[0] || ''}`;
+  const fr = $('sk'), src = `../cad/?embed=1&v=${ver?.[1] ? ver[0].slice(2) : ''}`; let tries = 0; fr.hidden = false; fr.addEventListener('load', () => { SK = fr.contentWindow.SKETCH || null; if (!sketching && document.activeElement === fr) cv.focus(); if (!SK) { if (tries++ < 3) setTimeout(() => { fr.src = src + '&r=' + tries; }, 800 * tries); else toast('スケッチ画面を読み込めませんでした。ページを読み込み直してください'); } }); fr.src = src;
   window.cad3d = { K, get D() { return D; }, get view() { return view; }, get cmd() { return cmd; }, get SK() { return SK; }, get hist() { return hist; }, get sel() { return sel; }, stateAt, end, startCmd, okCmd, endCmd, exportFile, reset, blank, load, TPL, addTemplate, regionsOf };   // 動作確認用
 } catch (e) { console.error(e); $('busy').innerHTML = '<p>3D を表示できませんでした。</p><p class="s">通信を確かめて読み込み直すか、別のブラウザで開いてください。</p>'; }
