@@ -76,7 +76,7 @@ function exportDXF(opts) {
     const th = opts.textH;   // 文字高さ（図面上の mm）
     for (const id in doc.cons) {
       const c = doc.cons[id];
-      if (!isDim(c)) continue;
+      if (!isDim(c) || c.noPrint) continue;
       const dg = dimGeom(c, th / 3);
       if (!dg) continue;
       for (const [a, b] of dg.segs) line(a, b, 'DIM');

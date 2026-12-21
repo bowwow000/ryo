@@ -59,6 +59,7 @@ function buildSystem(lock) {
 
   for (const cid in doc.cons) {
     const c = doc.cons[cid];
+    if (c.ref) continue;   // 参照寸法は形を決めない（測って表示するだけ）
     const deps = depsOf(conPts(c), conEnts(c));
     const E = c.e && doc.ents[c.e], F = c.f && doc.ents[c.f];
     switch (c.type) {

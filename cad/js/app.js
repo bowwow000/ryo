@@ -28,7 +28,7 @@ function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringif
 const COL = {
   bg: '#fbfcfd', grid1: '#eef1f5', grid2: '#dde3ea', axisX: '#e46a6a', axisY: '#45ad65',
   free: '#1d6ad6', full: '#16191d', cons: '#e0861b', sel: '#00a2ff', hover: '#6fb8ff',
-  dim: '#30363d', text: '#16191d', hatch: '#5d6b7a', preview: '#1d6ad6', fixed: '#c0392b', trim: '#e5242b', snap: '#ff8a00',
+  dim: '#30363d', refDim: '#6b7785', text: '#16191d', hatch: '#5d6b7a', preview: '#1d6ad6', fixed: '#c0392b', trim: '#e5242b', snap: '#ff8a00',
 };
 
 let sel = new Set();        // 'p:<id>' | 'e:<id>' | 'k:<id>'
@@ -63,6 +63,7 @@ const snapshot = () => JSON.stringify(doc);
 function restore(s) { doc = JSON.parse(s); }
 function reanalyze() {
   geoVer++;
+  for (const id in doc.cons) { const c = doc.cons[id]; if (c.ref && isDim(c)) try { measureDim(c); } catch { /* */ } }
   try { analysis = analyzeDoc(); } catch (e) { console.error(e); }
   updateStatus();
 }
@@ -296,10 +297,9 @@ function setDimLabel(c, w) {
   c.pos = { t: G.dot(d, F.u), h: G.dot(d, F.n) };
 }
 function dimText(c) {
-  if (c.type === 'rad') return 'R' + fmtNum(c.v, 2);
-  if (c.type === 'dia') return 'φ' + fmtNum(c.v, 2);
-  if (c.type === 'ang') return fmtNum(c.v, 2) + '°';
-  return fmtNum(c.v, 2);
+  const v = c.ref ? measureDim({ ...c }).v : c.v;   // 参照寸法はいつも今の形を測る
+  const t = c.type === 'rad' ? 'R' + fmtNum(v, 2) : c.type === 'dia' ? 'φ' + fmtNum(v, 2) : c.type === 'ang' ? fmtNum(v, 2) + '°' : fmtNum(v, 2);
+  return c.ref ? '(' + t + ')' : t;
 }
 // k = 1px あたりの長さ（画面用）/ DXF では文字高さから決める
 function dimGeom(c, k) {
@@ -601,7 +601,9 @@ function drawArrowS(at, dir, color) {
   ctx.lineTo(s.x - d.x * L - n.x * Wd, s.y - d.y * L - n.y * Wd);
   ctx.closePath(); ctx.fillStyle = color; ctx.fill();
 }
-function drawDimGeom(dg, color, key) {
+function drawDimGeom(dg, color, key, faint) {
+  ctx.save();
+  if (faint) { ctx.globalAlpha = 0.45; ctx.setLineDash([4, 3]); }
   ctx.strokeStyle = color; ctx.lineWidth = 1;
   ctx.beginPath();
   for (const [a, b] of dg.segs) { const sa = toS(a), sb = toS(b); ctx.moveTo(sa.x, sa.y); ctx.lineTo(sb.x, sb.y); }
@@ -617,6 +619,7 @@ function drawDimGeom(dg, color, key) {
   ctx.fillStyle = 'rgba(251,252,253,.92)'; ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
   ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(dg.str, s.x, s.y + 0.5);
+  ctx.restore();
   if (key) dimBoxes.push({ id: key, ...box });
 }
 // 拘束・寸法の対象が非表示レイヤーなら描かない
@@ -631,7 +634,7 @@ function drawDims() {
     if (!isDim(c) || !conVisible(c, vis)) continue;
     const dg = dimGeom(c, px(1)); if (!dg) continue;
     const k = 'k:' + id;
-    drawDimGeom(dg, sel.has(k) ? COL.sel : hoverKey === k ? COL.hover : COL.dim, id);
+    drawDimGeom(dg, sel.has(k) ? COL.sel : hoverKey === k ? COL.hover : c.ref ? COL.refDim : COL.dim, id, !!c.noPrint);
   }
 }
 
@@ -802,6 +805,37 @@ const hud = {
   },
 };
 
+// 寸法をダブルクリック: 参照寸法なら駆動寸法にできるか試してから値を編集
+function openDim(cid) {
+  const c = doc.cons[cid];
+  if (c.ref && !setDimRef([cid], false, true)) { toast('形が決まっているので値は変えられません（参照寸法）'); return; }
+  editDim(cid);
+}
+// 駆動寸法 ⇔ 参照寸法
+function setDimRef(ids, ref, quiet) {
+  return commit(() => {
+    for (const id of ids) { const c = doc.cons[id]; if (ref) c.ref = true; else { measureDim(c); delete c.ref; } }
+  }, ref ? {} : { check: true, quiet });
+}
+function dimMenu(cid, x, y) {
+  const k = 'k:' + cid;
+  if (!sel.has(k)) { sel.clear(); sel.add(k); }
+  const ids = [...sel].filter((s) => s[0] === 'k' && doc.cons[s.slice(2)] && isDim(doc.cons[s.slice(2)])).map((s) => s.slice(2));
+  const c = doc.cons[cid];
+  redraw();
+  popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [
+    { label: '値を変更', act: () => openDim(cid) },
+    c.ref
+      ? { label: '駆動寸法にする（形を決める）', act: () => setDimRef(ids, false) }
+      : { label: '参照寸法にする（測って表示するだけ）', act: () => setDimRef(ids, true) },
+    c.noPrint
+      ? { label: '図面に表示する', act: () => commit(() => { for (const id of ids) delete doc.cons[id].noPrint; }) }
+      : { label: '図面に表示しない（DXFに出さない）', act: () => commit(() => { for (const id of ids) doc.cons[id].noPrint = true; }) },
+    { sep: true },
+    { label: '削除', danger: true, act: () => { commit(() => deleteItems(ids.map((i) => 'k:' + i))); sel.clear(); } },
+  ]);
+}
+
 // 寸法値の編集ボックス
 function editDim(cid) {
   const c = doc.cons[cid]; if (!c) return;
@@ -854,7 +888,7 @@ function setTool(name, arg) {
 TOOLS.select = () => {
   let st = null;
   const T = {
-    hint: 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法をダブルクリックで値を変更',
+    hint: 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法: ダブルクリックで値を変更・右クリックでメニュー',
     down(ev, sx, sy) {
       if (ev.button !== 0) return;
       const k = pick(sx, sy);
@@ -885,7 +919,7 @@ TOOLS.select = () => {
       const k = pick(sx, sy);
       if (!k) return;
       const [t, id] = splitKey(k);
-      if (t === 'k' && isDim(doc.cons[id])) editDim(id);
+      if (t === 'k' && isDim(doc.cons[id])) openDim(id);
       else if (t === 'e' && ENT(id).type === 'text') openTextEditor(PT(ENT(id).p), id);
       else if (t === 'e' && ENT(id).type === 'hatch') setTool('hatch', id);
       else if (t === 'e') { for (const e of connectedEnts(id)) sel.add('e:' + e); redraw(); }
@@ -1565,9 +1599,13 @@ TOOLS.dim = () => {
     create() {
       const c = temp; temp = null;
       let id = null;
-      const ok = commit(() => { id = addCon(c); }, { check: true });
+      let ok = commit(() => { id = addCon(c); }, { check: true, quiet: true });
+      if (!ok) {   // 形がもう決まっている → 測って表示するだけの参照寸法にする
+        ok = commit(() => { id = addCon({ ...c, ref: true }); });
+        if (ok) toast('形が決まっているので参照寸法（括弧付き）として追加しました');
+      }
       picks = []; sel.clear();
-      if (ok && id) editDim(id);
+      if (ok && id && !doc.cons[id].ref) editDim(id);
       redraw();
     },
     esc() { if (picks.length) { T.reset(); redraw(); return true; } return false; },
@@ -2500,7 +2538,13 @@ cv.addEventListener('pointerup', (ev) => {
 });
 cv.addEventListener('pointerleave', () => { mouse.inside = false; });
 cv.addEventListener('dblclick', (ev) => { const { sx, sy } = evPos(ev); if (tool && tool.dbl) tool.dbl(sx, sy); });
-cv.addEventListener('contextmenu', (ev) => ev.preventDefault());
+cv.addEventListener('contextmenu', (ev) => {
+  ev.preventDefault();
+  if (!tool || tool.name !== 'select') return;
+  const { sx, sy } = evPos(ev);
+  const k = pick(sx, sy, { pts: false, ents: false, glyphs: false });
+  if (k && isDim(doc.cons[k.slice(2)])) dimMenu(k.slice(2), ev.clientX, ev.clientY);
+});
 cv.addEventListener('wheel', (ev) => {
   ev.preventDefault();
   const { sx, sy } = evPos(ev);
