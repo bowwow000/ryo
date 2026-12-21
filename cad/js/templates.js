@@ -63,25 +63,20 @@ function buildTemplate(t, opt = {}) {
   const W = o.W, H = o.H;
   const plate = box(0, 0, W, H, opt.at ? null : 'O');
   const [p00, pW0, pWH, p0H] = plate.pts;
-  // 寸法の段: 1 段目 = ビス穴、2 段目から穴の位置、いちばん外 = 全体
-  const STEP = 7, sc = t.screws !== false ? 1 : 0;
-  const fpos = (t.features || []).filter((f) => f.type !== 'other');
-  const nx = new Set(fpos.map((f) => Math.round(f.x * 100))).size, ny = new Set(fpos.map((f) => Math.round(f.y * 100))).size;
-  dim({ type: 'hdist', p: p0H, q: pWH }, { x: W / 2, y: H + STEP * (sc + nx + 1) });
-  dim({ type: 'vdist', p: p00, q: p0H }, { x: -STEP * (sc + ny + 1), y: H / 2 });
+  // 寸法: 1 段目 = 端から穴・ビスまでを直列（差の寸法を一直線）、2 段目 = 全体（参考寸法）
+  const STEP = 7;
   // 角 R
   const r = t.cornerR ?? ESC_RULE.cornerR;
   if (r > 0) roundBox(plate, r, (arc) => { const c = PT(ENT(arc).c); return { x: c.x - ox + r * 2.2, y: c.y - oy - r * 2.2 }; });
 
   // ---- 加工穴 ----
   const ctx0 = { x0: 0, y0: 0, W, H, top: p0H, bottom: p00 };
-  const xs = new Map(), ys = new Map();   // 同じ x / y の穴は揃える拘束でまとめる（寸法を減らす）
+  // 同じ x / y の点は揃える拘束でまとめ、違う x / y は最後に直列寸法でつなぐ
+  const xs = new Map([[0, p00], [Math.round(W * 100), pW0]]), ys = new Map([[0, p00], [Math.round(H * 100), p0H]]);
   function place(pid, x, y) {
     const kx = Math.round(x * 100), ky = Math.round(y * 100);
-    if (xs.has(kx)) addCon({ type: 'ver', p: xs.get(kx), q: pid });
-    else { xs.set(kx, pid); dim({ type: 'hdist', p: p0H, q: pid }, { x: x / 2, y: H + STEP * (sc + xs.size) }, false); }
-    if (ys.has(ky)) addCon({ type: 'hor', p: ys.get(ky), q: pid });
-    else { ys.set(ky, pid); dim({ type: 'vdist', p: pid, q: p0H }, { x: -STEP * (sc + ys.size), y: (y + H) / 2 }, false); }
+    if (xs.has(kx)) addCon({ type: 'ver', p: xs.get(kx), q: pid }); else xs.set(kx, pid);
+    if (ys.has(ky)) addCon({ type: 'hor', p: ys.get(ky), q: pid }); else ys.set(ky, pid);
   }
   function addFeature(f, cx) {
     if (f.type === 'circle') {
@@ -122,12 +117,7 @@ function buildTemplate(t, opt = {}) {
     const k1 = P(e, H - e), k2 = P(W - e, H - e), k3 = P(e, e), k4 = P(W - e, e);
     const q = [k1, k2, k3, k4].map((k) => C(k, d / 2));
     const cs = ESC_RULE.screwCsk ? [k1, k2, k3, k4].map((k) => C(k, ESC_RULE.screwCsk / 2)) : [];
-    dim({ type: 'hdist', p: p0H, q: k1 }, { x: e / 2, y: H + STEP });
-    dim({ type: 'vdist', p: k1, q: p0H }, { x: -STEP, y: H - e / 2 });
-    dim({ type: 'hdist', p: k2, q: pWH }, { x: W - e / 2, y: H + STEP });
-    dim({ type: 'vdist', p: p00, q: k3 }, { x: -STEP, y: e / 2 });
-    addCon({ type: 'hor', p: k1, q: k2 }); addCon({ type: 'ver', p: k1, q: k3 });
-    addCon({ type: 'hor', p: k3, q: k4 }); addCon({ type: 'ver', p: k2, q: k4 });
+    for (const [k, x, y] of [[k1, e, H - e], [k2, W - e, H - e], [k3, e, e], [k4, W - e, e]]) place(k, x, y);
     dim({ type: 'dia', e: q[0] }, { x: e + 9, y: H - e - 9 });
     for (const x of q.slice(1)) addCon({ type: 'equal', e: q[0], f: x });
     if (cs.length) {
@@ -135,6 +125,15 @@ function buildTemplate(t, opt = {}) {
       for (const x of cs.slice(1)) addCon({ type: 'equal', e: cs[0], f: x });
     }
   }
+  // ---- 直列寸法（上側に横、左側に縦）----
+  const kxs = [...xs.keys()].sort((a, b) => a - b), kys = [...ys.keys()].sort((a, b) => a - b);
+  for (let i = 1; i < kxs.length; i++)
+    dim({ type: 'hdist', p: xs.get(kxs[i - 1]), q: xs.get(kxs[i]) }, { x: (kxs[i - 1] + kxs[i]) / 200, y: H + STEP });
+  for (let i = 1; i < kys.length; i++)
+    dim({ type: 'vdist', p: ys.get(kys[i - 1]), q: ys.get(kys[i]) }, { x: -STEP, y: (kys[i - 1] + kys[i]) / 200 });
+  // 全体寸法: 直列で決まるので参考寸法（間が 1 つだけなら直列がそのまま全体）
+  if (kxs.length > 2) dim({ type: 'hdist', p: p0H, q: pWH }, { x: W / 2, y: H + STEP * 2 }, true);
+  if (kys.length > 2) dim({ type: 'vdist', p: p00, q: p0H }, { x: -STEP * 2, y: H / 2 }, true);
   if (t.note !== false) addText(P(W + 20, 0, { anno: true }), templateNote(t), 3.5);
   return made;
 }
