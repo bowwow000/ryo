@@ -1097,6 +1097,7 @@ TOOLS.select = () => {
         if (add) { if (sel.has(k)) sel.delete(k); else sel.add(k); }
         else if (!sel.has(k)) { sel.clear(); sel.add(k); }
         st = { mode: 'press', k, sx, sy, w: toW(sx, sy), add };
+        followLayer(k);   // 触った図形のレイヤーを作図するレイヤーに
       } else {
         if (!add) sel.clear();
         st = { mode: 'box', sx, sy, ex: sx, ey: sy, w0: toW(sx, sy) };   // 始点は図面の位置で覚える（自動スクロールしてもずれない）
@@ -2558,6 +2559,26 @@ function renderLayers() {
     list.appendChild(row);
   }
   const st = $('#st-layer'); if (st) st.textContent = 'レイヤー: ' + layerById(doc.curLayer).name;
+}
+// 選んだもの（図形・点・寸法）のレイヤー。寸法などは使っている図形か点から
+function keyLayer(k) {
+  const [t, id] = splitKey(k);
+  if (t === 'e' && doc.ents[id]) return doc.ents[id].layer;
+  if (t === 'p' && doc.pts[id]) {
+    if (doc.pts[id].layer) return doc.pts[id].layer;
+    for (const eid in doc.ents) if (entPts(doc.ents[eid]).includes(id)) return doc.ents[eid].layer;
+  }
+  if (t === 'k' && doc.cons[id]) {
+    const c = doc.cons[id];
+    for (const eid of conEnts(c)) if (doc.ents[eid]) return doc.ents[eid].layer;
+    for (const pid of conPts(c)) { const l = pid !== 'O' && keyLayer('p:' + pid); if (l) return l; }
+  }
+  return null;
+}
+function followLayer(k) {
+  const l = keyLayer(k); if (!l || l === doc.curLayer) return;
+  const L = doc.layers.find((x) => x.id === l); if (!L || L.locked || L.frame || L.visible === false) return;
+  doc.curLayer = l; renderLayers();
 }
 function setCurLayer(id) { commit(() => { doc.curLayer = id; ensureLayers(); }); }
 function addLayer() {
