@@ -339,10 +339,16 @@ function dimGeom(c, k) {
     case 'rad': case 'dia': {
       const e = ENT(c.e); const C = PT(e.c), r = radius(e);
       let dir = G.sub(L, C); dir = G.len(dir) < 1e-12 ? { x: 1, y: 0 } : G.norm(dir);
-      const E2 = G.add(C, G.mul(dir, r));
-      const far = G.dist(L, C) > r ? L : E2;
-      if (c.type === 'rad') { segs.push([C, far]); arrows.push({ at: E2, dir }); }
-      else { const E1 = G.sub(C, G.mul(dir, r)); segs.push([E1, far]); arrows.push({ at: E1, dir: G.mul(dir, -1) }, { at: E2, dir }); }
+      const E2 = G.add(C, G.mul(dir, r)), E1 = G.sub(C, G.mul(dir, r));
+      if (c.place === 'out') {   // 外側: 円の外から中心へ向かう矢印
+        const ext = 14 * k, tail = G.add(C, G.mul(dir, Math.max(G.dist(L, C), r + ext)));
+        if (c.type === 'rad') { segs.push([E2, tail]); arrows.push({ at: E2, dir: G.mul(dir, -1) }); }
+        else { segs.push([G.sub(E1, G.mul(dir, ext)), tail]); arrows.push({ at: E1, dir }, { at: E2, dir: G.mul(dir, -1) }); }
+      } else {
+        const far = G.dist(L, C) > r ? L : E2;
+        if (c.type === 'rad') { segs.push([C, far]); arrows.push({ at: E2, dir }); }
+        else { segs.push([E1, far]); arrows.push({ at: E1, dir: G.mul(dir, -1) }, { at: E2, dir }); }
+      }
       textAng = G.ang(dir);
       if (textAng > Math.PI / 2) textAng -= Math.PI; else if (textAng <= -Math.PI / 2) textAng += Math.PI;
       break;
@@ -371,7 +377,8 @@ function dimGeom(c, k) {
       break;
     }
   }
-  return { segs, arrows, arcs, text, textAng, str: dimText(c) };
+  if (c.tdir === 'h') textAng = 0; else if (c.tdir === 'v') textAng = Math.PI / 2;
+  return { segs, arrows, arcs, text, textAng, end: c.end || 'arrow', str: dimText(c) };
 }
 
 // 現在の形から寸法値を測る（新しく寸法を付けるとき）
@@ -476,6 +483,7 @@ function render() {
     ctx.strokeStyle = isSel ? COL.sel : isHov ? COL.hover : e.cons ? COL.cons : lcol || (isFull(e) ? COL.full : COL.free);
     ctx.setLineDash(e.cons ? [6, 4] : []);
     ctx.stroke();
+    for (const a of lineArrows(e)) drawEndS(a.at, a.dir, e.arwSt || 'arrow', ctx.strokeStyle, 1.5);
   }
   ctx.globalAlpha = 1;
   ctx.setLineDash([]);
@@ -597,6 +605,37 @@ function drawAxes() {
   ctx.strokeStyle = COL.axisY; ctx.beginPath(); ctx.moveTo(Math.round(o.x) + 0.5, 0); ctx.lineTo(Math.round(o.x) + 0.5, H); ctx.stroke();
 }
 
+// 線の端の印（寸法の端末・矢印付きの線）。size は矢印の長さ（図面の単位）
+const END_STYLES = [
+  { id: 'arrow', label: '▶ 矢印' }, { id: 'open', label: '＞ 開き矢印' }, { id: 'tick', label: '／ 斜線' },
+  { id: 'dot', label: '● 黒丸' }, { id: 'none', label: '― なし' },
+];
+function endMarks(at, dir, style, size) {
+  const out = { lines: [], tris: [], dots: [] };
+  const n = G.perp(dir), back = G.sub(at, G.mul(dir, size)), w = size * 0.36;
+  if (style === 'arrow') out.tris.push([at, G.add(back, G.mul(n, w)), G.sub(back, G.mul(n, w))]);
+  else if (style === 'open') out.lines.push([at, G.add(back, G.mul(n, w))], [at, G.sub(back, G.mul(n, w))]);
+  else if (style === 'tick') { const t = G.mul(G.norm(G.add(dir, n)), size * 0.5); out.lines.push([G.sub(at, t), G.add(at, t)]); }
+  else if (style === 'dot') out.dots.push({ c: at, r: size * 0.3 });
+  return out;
+}
+function drawEndS(at, dir, style, color, lw) {
+  const m = endMarks(at, dir, style, px(9));
+  ctx.save(); ctx.setLineDash([]); ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = lw || 1.2;
+  for (const [a, b, c] of m.tris) { const A = toS(a), B = toS(b), C = toS(c); ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(C.x, C.y); ctx.closePath(); ctx.fill(); }
+  for (const [a, b] of m.lines) { const A = toS(a), B = toS(b); ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke(); }
+  for (const d of m.dots) { const s = toS(d.c); ctx.beginPath(); ctx.arc(s.x, s.y, d.r * view.s, 0, TAU); ctx.fill(); }
+  ctx.restore();
+}
+// 線の端の矢印: e.arw = 'a' | 'b' | 'ab'
+function lineArrows(e) {
+  if (e.type !== 'line' || !e.arw) return [];
+  const a = PT(e.a), b = PT(e.b); if (G.dist(a, b) < 1e-9) return [];
+  const u = G.norm(G.sub(b, a)), out = [];
+  if (e.arw.includes('b')) out.push({ at: b, dir: u });
+  if (e.arw.includes('a')) out.push({ at: a, dir: G.mul(u, -1) });
+  return out;
+}
 function drawArrowS(at, dir, color) {
   const s = toS(at); const d = { x: dir.x, y: -dir.y };
   const L = 9, Wd = 3.2; const n = { x: -d.y, y: d.x };
@@ -617,7 +656,7 @@ function drawDimGeom(dg, color, key, faint) {
     const s = toS(ar.c); ctx.beginPath();
     ctx.arc(s.x, s.y, ar.r * view.s, -ar.a0, -(ar.a0 + ar.sweep), ar.sweep > 0); ctx.stroke();
   }
-  for (const a of dg.arrows) drawArrowS(a.at, a.dir, color);
+  for (const a of dg.arrows) drawEndS(a.at, a.dir, dg.end, color, 1);
   ctx.font = '12px system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif';
   const s = toS(dg.text); const tw = ctx.measureText(dg.str).width;
   const box = { x0: s.x - tw / 2 - 4, y0: s.y - 9, x1: s.x + tw / 2 + 4, y1: s.y + 9 };
@@ -845,13 +884,64 @@ function dimMenu(cid, x, y) {
   const c = doc.cons[cid];
   redraw();
   const chk = (on) => (on ? '✓ ' : '\u3000 ');
+  const setAll = (fn) => commit(() => { for (const id of ids) fn(doc.cons[id]); });
+  const opt = (key, val, dflt) => (cc) => { if (val === dflt) delete cc[key]; else cc[key] = val; };
+  const circ = c.type === 'rad' || c.type === 'dia';
+  const style = [
+    { row: '端末', opts: END_STYLES.map((s) => ({ label: s.label, on: (c.end || 'arrow') === s.id, act: () => setAll(opt('end', s.id, 'arrow')) })) },
+    { row: '文字の向き', opts: [['', '線に沿う'], ['h', '水平'], ['v', '垂直']].map(([v, l]) => ({ label: l, on: (c.tdir || '') === v, act: () => setAll(opt('tdir', v, '')) })) },
+  ];
+  if (circ) {
+    const C = PT(ENT(c.e).c);
+    const ang0 = G.ang(G.sub(dimLabel(c), C));
+    // 内側・外側: 文字も円の内・外へ移す
+    const place = (where) => setAll((cc) => {
+      if (cc.type !== 'rad' && cc.type !== 'dia') return;
+      const e = ENT(cc.e), C2 = PT(e.c), r2 = radius(e);
+      const a = G.ang(G.sub(dimLabel(cc), C2));
+      if (where === 'out') cc.place = 'out'; else delete cc.place;
+      setDimLabel(cc, G.add(C2, G.polar(where === 'out' ? r2 + px(26) : r2 * (cc.type === 'rad' ? 0.55 : 0.45), a)));
+    });
+    style.push({ row: '配置', opts: [{ label: '◎ 内側', on: c.place !== 'out', act: () => place('in') }, { label: '○→ 外側', on: c.place === 'out', act: () => place('out') }] });
+    // 配置角度: 中心からの向きを 45° きざみで
+    const arrowsCh = ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'];
+    style.push({ row: '角度', opts: arrowsCh.map((ch, i) => ({
+      label: ch, title: (i * 45) + '°', on: Math.abs(G.wrapPi(ang0 - i * Math.PI / 4)) < 1e-3,
+      act: () => setAll((cc) => {
+        if (cc.type !== 'rad' && cc.type !== 'dia') return;
+        const C2 = PT(ENT(cc.e).c);
+        setDimLabel(cc, G.add(C2, G.polar(G.dist(dimLabel(cc), C2), i * Math.PI / 4)));
+      }),
+    })) });
+  }
   popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [
     { label: c.ref ? '値を変更（参照寸法は不可）' : '値を変更', disabled: !!c.ref, act: () => openDim(cid) },
+    { sep: true },
+    ...style,
     { sep: true },
     { label: chk(!c.ref) + '形を決める（オフ: 参照寸法＝測って表示するだけ）', act: () => { if (!setDimRef(ids, !c.ref)) toast('形がもう決まっているので、形を決める寸法にはできません'); } },
     { label: chk(!c.noPrint) + '図面に出す（オフ: 画面だけ・DXFに出さない）', act: () => commit(() => { for (const id of ids) { if (c.noPrint) delete doc.cons[id].noPrint; else doc.cons[id].noPrint = true; } }) },
     { sep: true },
     { label: '削除', danger: true, act: () => { commit(() => deleteItems(ids.map((i) => 'k:' + i))); sel.clear(); } },
+  ]);
+}
+
+// 線の右クリック: 矢印にする
+function lineMenu(eid, x, y) {
+  const k = 'e:' + eid;
+  if (!sel.has(k)) { sel.clear(); sel.add(k); }
+  const ids = [...sel].filter((s) => s[0] === 'e' && ENT(s.slice(2)) && ENT(s.slice(2)).type === 'line').map((s) => s.slice(2));
+  const e = ENT(eid);
+  redraw();
+  const setAll = (fn) => commit(() => { for (const id of ids) fn(ENT(id)); });
+  popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [
+    { row: '矢印', opts: [['', '― なし'], ['b', '→ 終点'], ['a', '← 始点'], ['ab', '↔ 両端']].map(([v, l]) => ({
+      label: l, on: (e.arw || '') === v, act: () => setAll((ee) => { if (v) ee.arw = v; else { delete ee.arw; delete ee.arwSt; } }),
+    })) },
+    { row: '形', opts: END_STYLES.filter((s) => s.id !== 'none').map((s) => ({
+      label: s.label, on: (e.arwSt || 'arrow') === s.id,
+      act: () => setAll((ee) => { if (!ee.arw) ee.arw = 'b'; if (s.id === 'arrow') delete ee.arwSt; else ee.arwSt = s.id; }),
+    })) },
   ]);
 }
 
@@ -907,7 +997,7 @@ function setTool(name, arg) {
 TOOLS.select = () => {
   let st = null;
   const T = {
-    hint: 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法: ダブルクリックで値を変更・右クリックでメニュー',
+    hint: 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法: ダブルクリックで値を変更・右クリックで表示（端末・文字の向き・内側外側・角度）／線: 右クリックで矢印',
     down(ev, sx, sy) {
       if (ev.button !== 0) return;
       const k = pick(sx, sy);
@@ -2441,6 +2531,17 @@ function popMenu(anchor, items) {
   const m = document.createElement('div'); m.id = 'pop-menu';
   for (const it of items) {
     if (it.sep) { m.appendChild(document.createElement('hr')); continue; }
+    if (it.row) {   // 見出し + すぐ選べるボタンの列
+      const r = document.createElement('div'); r.className = 'row';
+      const h = document.createElement('span'); h.textContent = it.row; r.appendChild(h);
+      for (const o of it.opts) {
+        const b = document.createElement('button'); b.className = 'chip' + (o.on ? ' on' : '');
+        b.textContent = o.label; if (o.title) b.title = o.title;
+        b.addEventListener('click', () => { closeMenu(); o.act(); });
+        r.appendChild(b);
+      }
+      m.appendChild(r); continue;
+    }
     const b = document.createElement('button');
     b.className = it.danger ? 'danger' : '';
     b.disabled = !!it.disabled;
@@ -2632,7 +2733,9 @@ cv.addEventListener('contextmenu', (ev) => {
   if (!tool || tool.name !== 'select') return;
   const { sx, sy } = evPos(ev);
   const k = pick(sx, sy, { pts: false, ents: false, glyphs: false });
-  if (k && isDim(doc.cons[k.slice(2)])) dimMenu(k.slice(2), ev.clientX, ev.clientY);
+  if (k && isDim(doc.cons[k.slice(2)])) { dimMenu(k.slice(2), ev.clientX, ev.clientY); return; }
+  const ke = pick(sx, sy, { pts: false, glyphs: false, dims: false });
+  if (ke && ke[0] === 'e' && ENT(ke.slice(2)) && ENT(ke.slice(2)).type === 'line') lineMenu(ke.slice(2), ev.clientX, ev.clientY);
 });
 cv.addEventListener('wheel', (ev) => {
   ev.preventDefault();

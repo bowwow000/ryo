@@ -36,6 +36,24 @@ function exportDXF(opts) {
 
   g(0, 'SECTION'); g(2, 'ENTITIES');
   const line = (a, b, layer) => { g(0, 'LINE'); g(8, layer); g(10, num(a.x)); g(20, num(a.y)); g(30, 0); g(11, num(b.x)); g(21, num(b.y)); g(31, 0); };
+  // 端の印（矢印・斜線・黒丸）
+  const marks = (m, layer) => {
+    for (const [a, b] of m.lines) line(a, b, layer);
+    for (const [p, q, r] of m.tris) {
+      g(0, 'SOLID'); g(8, layer);
+      g(10, num(p.x)); g(20, num(p.y)); g(30, 0); g(11, num(q.x)); g(21, num(q.y)); g(31, 0);
+      g(12, num(r.x)); g(22, num(r.y)); g(32, 0); g(13, num(r.x)); g(23, num(r.y)); g(33, 0);
+    }
+    for (const d of m.dots) {   // 塗った丸 = 太さ付きの円は R12 にないので小さな SOLID を並べる
+      const N = 12;
+      for (let i = 0; i < N; i++) {
+        const p = G.add(d.c, G.polar(d.r, i * TAU / N)), q = G.add(d.c, G.polar(d.r, (i + 1) * TAU / N));
+        g(0, 'SOLID'); g(8, layer);
+        g(10, num(d.c.x)); g(20, num(d.c.y)); g(30, 0); g(11, num(p.x)); g(21, num(p.y)); g(31, 0);
+        g(12, num(q.x)); g(22, num(q.y)); g(32, 0); g(13, num(q.x)); g(23, num(q.y)); g(33, 0);
+      }
+    }
+  };
   for (const id in doc.ents) {
     const e = doc.ents[id];
     if (e.type === 'hatch') {   // 模様は線（塗りつぶしは SOLID の三角形）に分解して出力
@@ -59,7 +77,10 @@ function exportDXF(opts) {
     }
     if (e.cons && !opts.construction) continue;
     const layer = e.cons ? 'CONSTRUCTION' : lname(e);
-    if (e.type === 'line') line(PT(e.a), PT(e.b), layer);
+    if (e.type === 'line') {
+      line(PT(e.a), PT(e.b), layer);
+      for (const ar of lineArrows(e)) marks(endMarks(ar.at, ar.dir, e.arwSt || 'arrow', (opts.textH || 2.5) * 0.9), layer);
+    }
     else if (e.type === 'circle') { const c = PT(e.c); g(0, 'CIRCLE'); g(8, layer); g(10, num(c.x)); g(20, num(c.y)); g(30, 0); g(40, num(e.r)); }
     else {
       const { c, r, a0, a1 } = arcInfo(e);
@@ -85,12 +106,7 @@ function exportDXF(opts) {
         g(0, 'ARC'); g(8, 'DIM'); g(10, num(ar.c.x)); g(20, num(ar.c.y)); g(30, 0); g(40, num(ar.r));
         g(50, num(G.wrap2pi(s0) * 180 / Math.PI)); g(51, num(G.wrap2pi(s1) * 180 / Math.PI));
       }
-      for (const a of dg.arrows) {
-        const L = th * 0.9, W = th * 0.3;
-        const back = G.sub(a.at, G.mul(a.dir, L)), n = G.perp(a.dir);
-        line(a.at, G.add(back, G.mul(n, W)), 'DIM');
-        line(a.at, G.sub(back, G.mul(n, W)), 'DIM');
-      }
+      for (const a of dg.arrows) marks(endMarks(a.at, a.dir, dg.end, th * 0.9), 'DIM');
       // 文字（寸法線に沿わせ、中央下揃え）
       let rot = dg.textAng * 180 / Math.PI;
       const tp = G.add(dg.text, G.mul(G.perp(G.polar(1, dg.textAng)), th * 0.3));

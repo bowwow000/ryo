@@ -179,6 +179,10 @@ button { font: inherit; color: inherit; }
 #pop-menu button:disabled { color: #aab3bd; cursor: default; }
 #pop-menu button.danger { color: #c92a2a; }
 #pop-menu i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); }
+#pop-menu .row { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; padding: 3px 6px; max-width: 330px; }
+#pop-menu .row > span { width: 58px; flex: none; color: var(--sub); font-size: 11px; }
+#pop-menu .row button.chip { width: auto; padding: 3px 7px; border: 1px solid #d5dce3; border-radius: 4px; background: #fff; white-space: nowrap; }
+#pop-menu .row button.chip.on { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
 #pop-menu hr { border: 0; border-top: 1px solid #edf0f3; margin: 3px 0; }
 #st-layer { color: var(--text); }
 
