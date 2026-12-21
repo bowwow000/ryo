@@ -6,6 +6,8 @@ if (EMBED) {
   const draw0 = render;
   // 描くたびに見ている位置を知らせる（3D 側がカメラを合わせる）
   render = function () { draw0(); if (window.SKETCH?.onview) { const r = stage.getBoundingClientRect(); window.SKETCH.onview({ cx: view.cx, cy: view.cy, s: view.s, px: r.left + W / 2, py: r.top + H / 2, w: W, h: H }); } };
+  // 文字は、立体にする時と同じ書体で見せる
+  new FontFace('LSCAD Text', 'url(../cad3d/vendor/mplus1p-bold.ttf?v=1)').load().then((f) => { document.fonts.add(f); TEXT_FONT = '"LSCAD Text", ' + TEXT_FONT; _measureCtx = null; redraw(); }).catch((e) => console.error(e));
   window.SKETCH = {
     onview: null,
     start(d, v) {

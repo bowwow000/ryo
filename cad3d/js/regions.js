@@ -2,17 +2,20 @@
 // スケッチの線から、押し出しに使える「囲まれた領域」（プロファイル）を全部見つける
 //   交わる線は交点で分ける（Fusion と同じように、線で区切られた所がそれぞれ選べる）
 //   region = { outer: [piece], holes: [[piece]], ents: [外側の図形 id], poly, holePolys, area, pt }
-//   piece  = { a, b } | { a, b, c, r, s }   s = 回る角度（+ が反時計回り）。円まるごとは a と b が同じ
+//   文字は 1 つの文字列が 1 つの領域（text: true、shapes = 部分ごとの { outer, holes, poly, holePolys }。poly は拾いやすいように全体の枠）
+//   piece  = { a, b } | { a, b, q: [制御点] } | { a, b, c, r, s }   s = 回る角度（+ が反時計回り）。円まるごとは a と b が同じ
 // ============================================================
+import { textReady, isTextProfile, textShapes } from '#text';
 const TOL = 1e-4;
 const at = (g, t) => (g.c ? { x: g.c.x + g.r * Math.cos(g.a0 + g.s * t), y: g.c.y + g.r * Math.sin(g.a0 + g.s * t) } : G.lerp(g.a, g.b, t));
 export function piecePts(g, dev = 0.05) {   // 始点を含み終点は含まない折れ線
+  if (g.q) { const p = [g.a, ...g.q, g.b]; return Array.from({ length: 10 }, (_, i) => { let l = p; for (const t = i / 10; l.length > 1;) l = l.slice(1).map((b, k) => ({ x: l[k].x + (b.x - l[k].x) * t, y: l[k].y + (b.y - l[k].y) * t })); return [l[0].x, l[0].y]; }); }
   if (!g.c) return [[g.a.x, g.a.y]];
   const n = Math.max(2, Math.ceil(Math.abs(g.s) / Math.min(0.2, 2 * Math.acos(1 - Math.min(0.5, dev / g.r))))), a0 = Math.atan2(g.a.y - g.c.y, g.a.x - g.c.x);
   return Array.from({ length: n }, (_, i) => [g.c.x + g.r * Math.cos(a0 + (g.s * i) / n), g.c.y + g.r * Math.sin(a0 + (g.s * i) / n)]);
 }
 const rev = (g) => (g.c ? { ...g, a: g.b, b: g.a, s: -g.s } : { ...g, a: g.b, b: g.a });
-const area = (p) => { let s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += p[j][0] * p[i][1] - p[i][0] * p[j][1]; return s / 2; };
+export const area = (p) => { let s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += p[j][0] * p[i][1] - p[i][0] * p[j][1]; return s / 2; };
 export function inPoly(x, y, p) {
   let ins = false;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) ins = !ins;
@@ -108,6 +111,13 @@ export function regionsOf(d) {
   }
   const out = faces.map((f) => ({ outer: f.pieces, holes: (f.holes || []).map((h) => h.pieces), poly: f.poly, holePolys: (f.holes || []).map((h) => h.poly), ents: [...new Set(f.pieces.map((p) => p.id))].sort(), area: f.area - (f.holes || []).reduce((s, h) => s + h.area, 0) }));
   for (const r of out) r.pt = insidePoint(r);
+  const lay = new Map((d.layers || []).map((l) => [l.id, l])), txt = Object.values(d.ents).filter((e) => isTextProfile(d, e) && lay.get(e.layer)?.visible !== false && !lay.get(e.layer)?.frame);
+  if (txt.length && !textReady()) return out;   // 書体を読み込むまでは文字なし（覚えておかない）
+  for (const e of txt) {
+    const sh = textShapes(d, e); if (!sh.length) continue; const all = sh.flatMap((q) => q.poly), t = ((e.ang || 0) * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
+    const u = all.map(([x, y]) => x * c + y * s), v = all.map(([x, y]) => y * c - x * s), [u0, u1, v0, v1] = [Math.min(...u), Math.max(...u), Math.min(...v), Math.max(...v)], W = (a, b) => [a * c - b * s, a * s + b * c], m = W((u0 + u1) / 2, (v0 + v1) / 2);
+    out.push({ text: true, shapes: sh, outer: [], holes: [], poly: [W(u0, v0), W(u1, v0), W(u1, v1), W(u0, v1)], holePolys: [], ents: [e.id], area: sh.reduce((q, x) => q + x.a, 0), pt: { x: m[0], y: m[1] } });
+  }
   cache.set(d, out); return out;
 }
 function insidePoint(r) {   // 領域の内側の点（いちばん広く空いている水平線の中央）

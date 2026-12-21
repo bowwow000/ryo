@@ -2789,6 +2789,7 @@ function buildRibbon() {
     const items = document.createElement('div'); items.className = 'ritems';
     if (g.cols) items.style.gridTemplateColumns = `repeat(${g.cols}, 26px)`;
     for (const it of g.items) {
+      if (EMBED && it.id === 'hatch') continue;   // 3D のスケッチでは使わない
       const b = document.createElement('button');
       b.className = 'rbtn'; b.dataset.id = it.id;
       b.innerHTML = icon(it.icon) + (g.compact ? '' : `<span>${it.label}</span>`);
@@ -3030,7 +3031,7 @@ const KEYS = {
   l: () => setTool('line'), r: () => setTool('rect'), R: () => setTool('rect', true), c: () => setTool('circle'),
   a: () => setTool('arc'), p: () => setTool('point'), d: () => setTool('dim'), t: () => setTool('trim'),
   o: () => setTool('offset'), f: () => setTool('fillet'), m: () => setTool('mirror'), x: toggleConstruction,
-  h: () => setTool('con', 'hv'), s: () => setTool('select'), T: () => setTool('text'), H: () => setTool('hatch'),
+  h: () => setTool('con', 'hv'), s: () => setTool('select'), T: () => setTool('text'), H: () => { if (!EMBED) setTool('hatch'); },
   w: () => setTool('move'), M: () => setTool('measure'),
 };
 window.addEventListener('keydown', (ev) => {

@@ -92,7 +92,8 @@ export function planeFrame(state, p) {
 function wireOf(pieces, W) {
   const E = [], onArc = (g, t) => { const a = Math.atan2(g.a.y - g.c.y, g.a.x - g.c.x) + g.s * t; return W(g.c.x + g.r * Math.cos(a), g.c.y + g.r * Math.sin(a)); };
   for (const g of pieces) {
-    if (!g.c) E.push(R.makeLine(W(g.a.x, g.a.y), W(g.b.x, g.b.y)));
+    if (g.q) E.push(R.makeBezierCurve([W(g.a.x, g.a.y), ...g.q.map((p) => W(p.x, p.y)), W(g.b.x, g.b.y)]));
+    else if (!g.c) E.push(R.makeLine(W(g.a.x, g.a.y), W(g.b.x, g.b.y)));
     else if (Math.abs(g.s) > Math.PI * 2 - 1e-9) E.push(R.makeCircle(g.r, W(g.c.x, g.c.y), V.mul(W.z, Math.sign(g.s))));
     else E.push(R.makeThreePointArc(W(g.a.x, g.a.y), onArc(g, 0.5), W(g.b.x, g.b.y)));
   }
@@ -105,39 +106,43 @@ export function regionFace(r, f, lift = 0) {
 // 選んだプロファイル → [{ face(lift) → Face, z }]
 function profileFaces(state, ctx, list) {
   if (!list?.length) throw new Error('プロファイル（囲まれた所か平らな面）を選んでください');
-  return list.map((p) => {
+  return list.flatMap((p) => {
     if (p.ref) {
       const r = need(state, p.ref), s = state.bodies.get(r.b), q = faceInfo(s, r.i); if (!q.n) throw new Error('平らな面を選んでください');
       return { z: q.n, c: q.c, face: (l) => (l ? shapeInfo(s).faces[r.i].clone().translate(V.mul(q.n, l)) : shapeInfo(s).faces[r.i]) };
     }
     const sk = ctx.feat(p.sk), f = state.frames.get(p.sk); if (!sk || !f) throw new Error('元のスケッチが見つかりません');
     const g = findRegion(sk.doc, p); if (!g) throw new Error(`「${sk.name}」の選んだ領域が見つかりません。選び直してください`);
-    return { z: f.z, c: toWorld(f, g.pt.x, g.pt.y), face: (l) => regionFace(g, f, l) };
+    const c = toWorld(f, g.pt.x, g.pt.y); return g.shapes ? g.shapes.map((s) => ({ z: f.z, c, text: true, face: (l) => regionFace(s, f, l) })) : { z: f.z, c, face: (l) => regionFace(g, f, l) };
   });
 }
 export const profileAnchor = (state, ctx, list) => { const q = profileFaces(state, ctx, list); return { p: q[0].c, z: q[0].z }; };
-const fuseAll = (a) => a.reduce((x, y) => x.fuse(y));
+function fuseAll(a) {   // 触れているものだけ結合し、離れているもの（文字の 1 画ずつなど）はまとめるだけ
+  const out = []; for (let s of a) { for (let i = out.length - 1; i >= 0; i--) if (bbHit(out[i], s)) s = out.splice(i, 1)[0].fuse(s); out.push(s); }
+  return out.length > 1 ? R.makeCompound(out.map((s) => s.clone())) : out[0];
+}
 
 // ---------- ボディの出し入れ ----------
 const vol = (s) => R.measureVolume(s);
 const bbHit = (a, b, e = 1e-4) => { const p = shapeInfo(a).bb, q = shapeInfo(b).bb; return [0, 1, 2].every((i) => p[0][i] <= q[1][i] + e && q[0][i] <= p[1][i] + e); };
-function put(state, id, shape) {   // 分かれたら大きい順に別のボディへ
+function put(state, id, shape, whole) {   // 分かれたら大きい順に別のボディへ（文字のように、はじめから離れているボディは 1 つのまま）
   const so = shape.solids; if (!so.length) { state.bodies.delete(id); return; }
   if (so.length === 1) { state.bodies.set(id, so[0]); return; }
+  if (whole || state.bodies.get(id)?.solids.length > 1) { state.bodies.set(id, shape); return; }
   so.sort((a, b) => vol(b) - vol(a)); state.bodies.set(id, so[0]);
   for (let i = 1, k = 2; i < so.length; i++) { while (state.bodies.has(`${id}_${k}`)) k++; state.bodies.set(`${id}_${k}`, so[i]); }
 }
-function operate(state, tool, op, feat) {
+function operate(state, tool, op, feat, whole) {
   const skip = new Set(feat.skip || []), id = 'b' + feat.id, live = [...state.bodies].filter(([k]) => !skip.has(k));
-  if (op === 'new') { put(state, id, tool); return; }
+  if (op === 'new') { put(state, id, tool, whole); return; }
   if (op === 'join') {
     let cur = tool, first = null;
     for (const [k, s] of live) {
       if (!bbHit(s, cur)) continue;
-      const n = cur.solids.length, f = s.fuse(cur); if (f.solids.length >= n + 1) continue;
+      const n = cur.solids.length, f = s.fuse(cur); if (f.solids.length >= n + s.solids.length) continue;
       cur = f; if (first === null) first = k; else state.bodies.delete(k);
     }
-    put(state, first ?? id, cur); return;
+    put(state, first ?? id, cur, whole && first === null); return;
   }
   let hit = false;
   for (const [k, s] of live) {
@@ -171,7 +176,7 @@ const DO = {
     else if (f.mode === 'sym') { a = -Math.abs(f.dist) / 2; b = -a; } else if (f.mode === 'two') a = -f.dist2;
     if (Math.abs(b - a) < 1e-4) throw new Error('距離を入れてください');
     const tool = occ(() => fuseAll(pr.map((p) => R.basicFaceExtrusion(p.face(a), new R.Vector(V.mul(p.z, b - a))))), '押し出しの計算に失敗しました');
-    ctx.tool = tool; operate(st, tool, f.op, f);
+    ctx.tool = tool; operate(st, tool, f.op, f, pr.every((p) => p.text));
   },
   revolve(st, f, ctx) {
     const pr = profileFaces(st, ctx, f.profiles); let o = [0, 0, 0], d;
@@ -181,7 +186,7 @@ const DO = {
     else { const sk = ctx.feat(f.axis.sk), e = sk?.doc.ents[f.axis.ent], fr = st.frames.get(f.axis.sk); if (!e || !fr) throw new Error('軸の線が見つかりません'); const A = sk.doc.pts[e.a], B = sk.doc.pts[e.b]; o = toWorld(fr, A.x, A.y); d = V.norm(V.sub(toWorld(fr, B.x, B.y), o)); }
     if (!(Math.abs(f.ang) > 0.01 && Math.abs(f.ang) <= 360)) throw new Error('角度は 360 度までにしてください');
     const tool = occ(() => fuseAll(pr.map((p) => R.revolution(p.face(0), o, d, f.ang))), '回転の計算に失敗しました（軸が輪郭を横切っていないか確かめてください）');
-    ctx.tool = tool; operate(st, tool, f.op, f);
+    ctx.tool = tool; operate(st, tool, f.op, f, pr.every((p) => p.text));
   },
   hole(st, f, ctx) {
     if (!f.pos?.length) throw new Error('穴の位置（平らな面の上）をクリックしてください');
@@ -257,6 +262,7 @@ export function applyFeature(state, f, ctx) {   // 戻り値 { state, error, too
   try { DO[f.type](st, f, ctx); return { state: st, error: null, tool: ctx.tool }; } catch (e) { if (!/[ぁ-んァ-ン]/.test(e?.message || '')) console.warn(f.type, e); return { state, error: /[ぁ-んァ-ン]/.test(e?.message || '') ? e.message : '計算に失敗しました。寸法か選んだ物を変えてみてください', tool: ctx.tool }; }
 }
 let memo = [];
+export const forget = () => { memo = []; };
 export const context = (feats) => ({ feat: (id) => feats.find((f) => f.id === id), tool: null });
 export function runHistory(feats) {   // 戻り値 [{ state, error }]（feats と同じ並び）
   const ctx = context(feats); let same = true, st = emptyState(); const out = [];

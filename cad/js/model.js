@@ -105,7 +105,7 @@ const isGeo = (e) => e && e.type !== 'text' && e.type !== 'hatch';
 const hatchEnts = (h) => h.loops.flat().map((x) => x.e);
 
 // ---------- 文字の大きさ ----------
-const TEXT_FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif';
+let TEXT_FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif';
 const TEXT_LINE = 1.5;   // 行間（文字高さの倍率）
 let _measureCtx = null;
 function textWidth(str) {   // 高さ 1 のときの幅

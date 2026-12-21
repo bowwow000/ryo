@@ -203,7 +203,8 @@ cad/js/esc-data.js  エスカッションの形のデータ
 Fusion と同じ流れ（スケッチ → 押し出し → 履歴で直す）で使う 3D CAD。鍵屋向けの部品と取付確認が付いています。
 データはブラウザ（localStorage）だけに保存します。ファイル（.lscad3d.json）への保存・読み込みもできます。
 
-- **スケッチ**: 平面か平らな面を選んで描く。画面は 2D 版と同じ（寸法・拘束つき）。面に描くと輪郭が「投影」レイヤーに入る
+- **スケッチ**: 平面か平らな面を選んで描く。画面は 2D 版と同じ（寸法・拘束つき）。面に描くと輪郭が「投影」レイヤーに入る。ハッチは立体に使わないので出さない
+- **文字**: スケッチの「文字」を 1 つの領域として選び、彫り込み・浮き出し・別のボディにできる。書体は M PLUS 1p Bold（使う時だけ読み込む）
 - **作成・修正**: 押し出し（片側・両側・対称・貫通、新規・結合・切り取り・交差）、回転、穴（単純・皿・ザグリ）、ミラー、パターン、フィレット、面取り、シェル、結合、移動・コピー、オフセット平面
 - **色**: ボディごとに単色を付ける（A キー、右クリック、色の見本をボディへドラッグ＆ドロップ）。コピーは元の色を引き継ぐ。3MF と STEP には色も書き出す（STL は形式に色がない）
 - **履歴（下）**: ダブルクリックで数字や選んだ物を直すと、後の操作が作り直される。戻す・抑制・削除もできる
@@ -217,9 +218,10 @@ cad3d/index.html        メインの画面（版の番号 ?v= は index.html と
 cad3d/js/app.js         コマンド・履歴・操作
 cad3d/js/kernel.js      履歴の計算（OpenCascade）。面や角は位置と形で覚え、作り直したあとに探し直す
 cad3d/js/regions.js     スケッチの線から囲まれた領域を見つける
+cad3d/js/text.js        文字の輪郭（押し出し用）
 cad3d/js/view.js        3D の表示・拾い上げ・ビューキューブ
 cad3d/js/case-data.js   錠前ケースの寸法
 cad/js/embed.js         2D 版をスケッチ画面として使うための受け渡し（cad/?embed=1）
 cad3d/fit.html          取付確認の画面（js/fit.js・profile.js・solid.js・step.js・export.js）
-cad3d/vendor/           three.js 0.188.0（使う部分だけ）、replicad 1.2.2、OpenCascade（replicad-opencascadejs 1.2.1、LGPL-2.1）、manifold-3d 4.0.0（取付確認用）
+cad3d/vendor/           three.js 0.188.0（使う部分だけ）、replicad 1.2.2、OpenCascade（replicad-opencascadejs 1.2.1、LGPL-2.1）、書体 M PLUS 1p Bold（SIL OFL 1.1）、manifold-3d 4.0.0（取付確認用）
 ```

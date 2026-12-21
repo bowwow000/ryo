@@ -111,6 +111,7 @@ export class View {
         const q = [...piecePts(g), [g.b.x, g.b.y]].map(([x, y]) => toWorld(f, x, y)); for (let i = 1; i < q.length; i++) (e.cons ? cons : seg).push(...q[i - 1], ...q[i]); if (!e.cons) this.sketchPts.push(...q);
         this.curves.push({ sk: id, ent: eid, type: e.type, q });
       }
+      for (const r of regionsOf(doc)) if (r.shapes) { for (const s of r.shapes) for (const l of [s.poly, ...s.holePolys]) l.forEach(([x, y], i) => { const [u, v] = l[(i + 1) % l.length]; seg.push(...toWorld(f, x, y), ...toWorld(f, u, v)); }); this.sketchPts.push(...r.poly.map(([x, y]) => toWorld(f, x, y))); }
       if (seg.length) this.g.sketches.add(this.lines(seg, COL.sketch)); if (cons.length) this.g.sketches.add(this.lines(cons, '#d9822b', 0.6));
       const ps = []; for (const k in doc.pts) if (doc.pts[k].user && k !== 'O') { const w = toWorld(f, doc.pts[k].x, doc.pts[k].y); ps.push(...w); this.points.push({ sk: id, pt: k, p: w }); }
       if (ps.length) this.g.sketches.add(this.dots(ps, COL.sketch, 6));
@@ -120,10 +121,15 @@ export class View {
   }
   dots(a, color, size) { const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.Float32BufferAttribute(a, 3)); const p = new TH.Points(g, new TH.PointsMaterial({ color, size, sizeAttenuation: false, depthTest: false })); p.renderOrder = 9; return p; }
   fill({ r, f }, color, opacity, top) {
+    if (r.shapes) {   // 文字: 部分ごとの面をまとめて 1 つに
+      if (!r.mesh) { const pos = [], idx = []; for (const s of r.shapes) { const cv = (p) => p.map(([x, y]) => new TH.Vector2(x, y)), n = pos.length; pos.push(...s.poly, ...s.holePolys.flat()); idx.push(...TH.ShapeUtils.triangulateShape(cv(s.poly), s.holePolys.map(cv)).flat().map((i) => i + n)); } r.mesh = { pos, idx }; }
+      const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.Float32BufferAttribute(r.mesh.pos.flatMap(([x, y]) => toWorld(f, x, y)), 3)); g.setIndex(r.mesh.idx); return new TH.Mesh(g, this.flat(color, opacity, top));
+    }
     if (!r.tri) { const cv = (p) => p.map(([x, y]) => new TH.Vector2(x, y)); r.tri = TH.ShapeUtils.triangulateShape(cv(r.poly), r.holePolys.map(cv)); }
     const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.Float32BufferAttribute([r.poly, ...r.holePolys].flat().flatMap(([x, y]) => toWorld(f, x, y)), 3)); g.setIndex(r.tri.flat());
-    return new TH.Mesh(g, new TH.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: !top, side: TH.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+    return new TH.Mesh(g, this.flat(color, opacity, top));
   }
+  flat(color, opacity, top) { return new TH.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: !top, side: TH.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }); }
   setPlanes(list) {   // [{ ref, frame, color, label }]
     this.clear('planes'); this.planes = list;
     for (const p of list) { const s = p.size || 45, c = [[-s, -s], [s, -s], [s, s], [-s, s]].map(([x, y]) => toWorld(p.frame, x, y)), g = new TH.BufferGeometry(); g.setAttribute('position', new TH.Float32BufferAttribute(c.flat(), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); const m = new TH.Mesh(g, new TH.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.2, side: TH.DoubleSide, depthWrite: false })); m.renderOrder = 5; this.g.planes.add(m, this.lines([0, 1, 2, 3].flatMap((i) => [...c[i], ...c[(i + 1) % 4]]), p.color)); }

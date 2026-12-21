@@ -6,6 +6,7 @@ import * as K from '#kernel';
 import { View } from '#view';
 import { regionsOf, findRegion, inRegion } from '#regions';
 import { stlFile, mf3File } from '#export';
+import { textReady, loadText, isTextProfile, missingChars } from '#text';
 import { CASES, CASE_FIELDS } from '#cases';
 
 const $ = (id) => document.getElementById(id), { V } = K;
@@ -82,7 +83,10 @@ function store() { try { localStorage.setItem(KEY, saved); } catch { toast('ブ�
 function commit() { const now = JSON.stringify(D); if (now !== saved) { undoS.push(saved); if (undoS.length > 100) undoS.shift(); redoS.length = 0; saved = now; store(); } rebuild(); }
 function travel(from, to) { if (sketching) return; if (cmd) { const c = cmd.type === 'color'; endCmd(false); if (!c) return; } if (!from.length) { toast('これ以上ありません'); return; } to.push(saved); saved = from.pop(); D = JSON.parse(saved); store(); sel = []; rebuild(); }
 const undo = () => travel(undoS, redoS), redo = () => travel(redoS, undoS);
-function rebuild() { hist = K.runHistory(D.feats); if (cmd) { const m = cmd; m.base = stateAt(m.at); } show(); panels(); }
+// 文字の書体は、文字のあるデザインを開いた時・スケッチを始めた時に読み込む。そろったら作り直す
+const hasText = () => D.feats.some((f) => f.doc && Object.values(f.doc.ents).some((e) => isTextProfile(f.doc, e)));
+const needText = () => loadText().catch((e) => { console.error(e); toast('文字の書体を読み込めませんでした。通信を確かめて、ページを読み込み直してください'); throw e; });
+function rebuild() { if (!textReady() && hasText()) needText().then(() => { K.forget(); rebuild(); }, () => {}); hist = K.runHistory(D.feats); if (cmd) { const m = cmd; m.base = stateAt(m.at); } show(); panels(); }
 function panels() { browser(); timeline(); $('dname').value = D.name; $('b-undo').disabled = !undoS.length; $('b-redo').disabled = !redoS.length; }
 const bodyName = (id) => D.names[id] || (() => { const m = /^b(\d+)(?:_(.+))?$/.exec(id), f = m && feat(+m[1]); if (f?.type === 'lockset') return { door: '扉', case: 'ケース', front: 'フロント' }[m[2]] || id; const l = [...stateAt(end()).bodies.keys()].filter((b) => !D.names[b] && feat(+/^b(\d+)/.exec(b)[1])?.type !== 'lockset'); const i = l.indexOf(id); return 'ボディ' + (i < 0 ? m?.[1] : i + 1); })();
 const visible = (id) => D.vis[id] !== false;
@@ -337,7 +341,7 @@ function sketchDoc(base, plane) {   // 面に描くときは、面の輪郭を�
 function openSketch(f, at, isNew) {
   if (!SK) { toast('スケッチ画面を準備しています。少し待ってからもう一度押してください'); if (isNew) { D.seq--; show(); panels(); } return; }
   const base = stateAt(at); let fr; try { fr = K.planeFrame(base, f.plane); } catch (e) { toast(e.message + '（履歴の右クリックで平面を選び直せます）'); return; }
-  sel = []; hover = null; const back = { dir: view.cam.position.clone().sub(view.ctl.target).toArray(), zoom: view.cam.zoom, target: view.ctl.target.toArray() };
+  needText().catch(() => {}); sel = []; hover = null; const back = { dir: view.cam.position.clone().sub(view.ctl.target).toArray(), zoom: view.cam.zoom, target: view.ctl.target.toArray() };
   sketching = { f, at, isNew, base, fr, back }; $('b-finish').hidden = false; $('hint').textContent = ''; show(); panels();
   // 描く範囲（スケッチの図形・面）が収まる倍率で正面を向く
   const p = Object.values(f.doc.pts), rs = Object.values(f.doc.ents).filter((e) => e.type === 'circle'), xs = p.map((q) => q.x), ys = p.map((q) => q.y); for (const e of rs) { const c = f.doc.pts[e.c]; xs.push(c.x - e.r, c.x + e.r); ys.push(c.y - e.r, c.y + e.r); }
@@ -354,7 +358,7 @@ function finishSketch() {
   if (isNew && empty) { toast('何も描かれていないので、スケッチは作りませんでした'); show(); panels(); }
   else { if (isNew) { D.feats.splice(at, 0, { ...f, doc: d }); if (D.roll !== null) D.roll++; } else D.feats[at] = { ...f, doc: d }; commit(); }
   view.cam.up.set(0, 0, 1); isNew ? view.home() : view.look(back.dir, { fit: false, target: back.target, zoom: back.zoom }); $('cv').focus();
-  if (!(isNew && empty)) { const n = regionsOf(d).length; $('hint').textContent = n ? '' : '囲まれた所がないスケッチです。押し出すには線をつないで閉じてください'; }
+  if (!(isNew && empty)) { const wait = !textReady() && hasText(), n = wait || regionsOf(d).length, miss = missingChars(d); if (miss.length) toast(`「${miss.join('')}」は書体にない文字なので、立体になりません`); $('hint').textContent = n ? '' : '囲まれた所がないスケッチです。押し出すには線をつないで閉じてください'; }
 }
 
 // ============================================================
@@ -406,7 +410,7 @@ function info() {   // 選んだ物の大きさを下に出す
     if (h.k === 'edge') { const e = K.edgeInfo(s, h.i); t = e.t === 'CIRCLE' ? `${e.closed ? '円' : '円弧'}: 直径 ${n(e.r * 2)}（半径 ${n(e.r)}）・長さ ${n(e.len)} mm` : `長さ ${n(e.len)} mm`; }
     if (h.k === 'face') { const f = K.faceInfo(s, h.i), c = f.t === 'CYLINDRE' && K.shapeInfo(s).faces[h.i].edges.map((e) => K.shapeInfo(s).edges.findIndex((q) => q.hashCode === e.hashCode)).map((i) => K.edgeInfo(s, i)).find((e) => e.t === 'CIRCLE'); t = `${c ? `円筒面: 直径 ${n(c.r * 2)} mm・` : ''}面積 ${n(f.area)} mm²`; }
     if (h.k === 'body') { const q = K.shapeInfo(s); t = `${bodyName(h.b)}: ${q.size.map((v) => n(v)).join(' × ')} mm・体積 ${n(K.volumeOf(s) / 1000)} cm³`; }
-    if (h.k === 'region') t = `${feat(h.sk).name} の領域: 面積 ${n(h.r.area)} mm²`;
+    if (h.k === 'region') t = `${feat(h.sk).name} の${h.r.text ? '文字' : '領域'}: 面積 ${n(h.r.area)} mm²`;
   } else if (sel.length === 2 && sel.every((h) => h.b)) try { t = `最短距離 ${n(K.measureDist(...sel.flatMap((h) => [shapeOf(h.b), h.k, h.i])))} mm`; } catch { /* */ }
   $('hint').textContent = t;
 }
@@ -511,7 +515,7 @@ function tplAnchor(t, pitch) {
 function addTemplate(t, where, lock) {
   const d = SK.template(t.id), T = tplT(t); let plane = { kind: 'origin', p: 'XY' }; if (where !== 'flat') { const [h, w] = tplAnchor(t, lock.dims.pitch); plane = { kind: 'plane', id: `${lock.id}_${where}_${w}`, at: [-h.x, -h.y] }; }
   const o = t.outline, sd = t.screwD || 4, sc = t.screwCsk || 6, scr = o.type === 'circle' || t.screws === false ? [] : t.screwPos || [[10, o.H - 10], [o.W - 10, o.H - 10], [10, 10], [o.W - 10, 10]];
-  const rs = regionsOf(d), pick = [rs.reduce((a, b) => (b.area > a.area ? b : a)), ...scr.map(([x, y]) => rs.find((r) => inRegion(r, x + (sd + sc) / 4, y))).filter(Boolean)];
+  const rs = regionsOf(d).filter((r) => !r.text), pick = [rs.reduce((a, b) => (b.area > a.area ? b : a)), ...scr.map(([x, y]) => rs.find((r) => inRegion(r, x + (sd + sc) / 4, y))).filter(Boolean)];
   const sk = insert({ type: 'sketch', name: t.name.replace('エスカッション ', ''), plane, doc: d }); D.vis[sk.id] = false;
   const ex = insert({ type: 'extrude', name: '板 ' + sk.name, profiles: [...new Set(pick)].map((r) => ({ sk: sk.id, ents: r.ents, pt: r.pt })), mode: 'one', all: false, dist: T, dist2: 0, op: 'new' }); D.names['b' + ex.id] = sk.name;
   if (scr.length && (sc - sd) / 2 < T) {   // 皿 = 下穴の表側の角の面取り（90°）
