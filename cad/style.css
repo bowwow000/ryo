@@ -197,3 +197,4 @@ button { font: inherit; color: inherit; }
 #new-dlg .btns .ok { background: var(--accent); border-color: var(--accent); color: #fff; }
 .pal-btn { display: block; width: 100%; margin: 6px 0 2px; padding: 4px 8px; border: 1px solid #c8d1da; border-radius: 5px; background: #fff; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
 .pal-btn:hover { background: var(--accent-bg); }
+#palette label.sub { padding-left: 18px; font-size: 11.5px; color: var(--sub); }

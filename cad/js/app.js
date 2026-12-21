@@ -20,7 +20,7 @@ if (IS_PREVIEW) {
 const settings = Object.assign({
   grid: true, glyphs: true, dims: true,
   osnap: true, gridSnap: false, infer: true, construction: false,
-  dxfDims: true, dxfCons: false, textH: 2.5, scale: 1,
+  glyphQuiet: true, dxfDims: true, dxfCons: false, textH: 2.5, scale: 1,
 }, safeJSON(localStorage.getItem(SETTINGS_KEY)) || {});
 function safeJSON(s) { try { return JSON.parse(s); } catch { return null; } }
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } }
@@ -679,6 +679,8 @@ function drawGlyphs() {
   };
   const ptAnchor = (pid) => { const s = toS(PT(pid)); return { base: { x: s.x + 12, y: s.y - 13 }, step: { x: 17, y: 0 } }; };
   const vis = ptStates().vis;
+  const items = [];
+  const focusKeys = new Set([...sel, hoverKey].filter(Boolean));
   for (const id in doc.cons) {
     const c = doc.cons[id];
     if (isDim(c) || !conVisible(c, vis)) continue;
@@ -690,23 +692,37 @@ function drawGlyphs() {
       case 'sym': at.push(['p', c.p], ['p', c.q]); break;
     }
     const k = 'k:' + id;
+    // 控えめ表示: 選択・マウスを合わせた図形（や拘束そのもの）の記号だけはっきり出す
+    const focus = sel.has(k) || hoverKey === k || conEnts(c).some((e) => focusKeys.has('e:' + e)) || conPts(c).some((q) => focusKeys.has('p:' + q));
     for (const [t, rid] of at) {
       const an = t === 'e' ? entAnchor(rid) : ptAnchor(rid);
       const p = place(t + rid, an.base, an.step);
       const box = { x0: p.x - S / 2, y0: p.y - S / 2, x1: p.x + S / 2, y1: p.y + S / 2 };
       if (box.x1 < 0 || box.x0 > W || box.y1 < 0 || box.y0 > H) continue;
-      const isSel = sel.has(k), isHov = hoverKey === k;
-      ctx.fillStyle = isSel ? '#d9f0ff' : isHov ? '#eaf5ff' : 'rgba(255,255,255,.95)';
-      ctx.strokeStyle = isSel || isHov ? COL.sel : '#a9b3be';
-      ctx.lineWidth = 1;
-      roundRect(box.x0, box.y0, S, S, 3); ctx.fill(); ctx.stroke();
-      ctx.save();
-      ctx.translate(box.x0 + 1.5, box.y0 + 1.5); ctx.scale(12 / 24, 12 / 24);
-      ctx.strokeStyle = isSel || isHov ? '#0070c0' : '#3b4754'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.stroke(glyphPath(c.type === 'on' ? 'on' : c.type));
-      ctx.restore();
-      glyphBoxes.push({ id, ...box });
+      items.push({ id, k, type: c.type, box, focus });
     }
+  }
+  const quiet = settings.glyphQuiet !== false;
+  const drawn = quiet ? dimBoxes.map((b) => ({ ...b })) : [];   // 寸法の文字にも重ねない
+  const overlaps = (b) => drawn.some((d) => b.x0 < d.x1 - 2 && b.x1 > d.x0 + 2 && b.y0 < d.y1 - 2 && b.y1 > d.y0 + 2);
+  items.sort((a, b) => (b.focus ? 1 : 0) - (a.focus ? 1 : 0));
+  for (const it of items) {
+    const { box, k } = it;
+    const faint = quiet && !it.focus;
+    if (faint && overlaps(box)) continue;   // 重なる記号は省く（図形を選ぶと出る）
+    drawn.push(box);
+    const isSel = sel.has(k), isHov = hoverKey === k;
+    ctx.save();
+    if (faint) ctx.globalAlpha = 0.38;
+    ctx.fillStyle = isSel ? '#d9f0ff' : isHov ? '#eaf5ff' : 'rgba(255,255,255,.95)';
+    ctx.strokeStyle = isSel || isHov ? COL.sel : faint ? '#c3cbd3' : '#a9b3be';
+    ctx.lineWidth = 1;
+    roundRect(box.x0, box.y0, S, S, 3); ctx.fill(); ctx.stroke();
+    ctx.translate(box.x0 + 1.5, box.y0 + 1.5); ctx.scale(12 / 24, 12 / 24);
+    ctx.strokeStyle = isSel || isHov ? '#0070c0' : '#3b4754'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.stroke(glyphPath(it.type === 'on' ? 'on' : it.type));
+    ctx.restore();
+    glyphBoxes.push({ id: it.id, ...box });
   }
 }
 function roundRect(x, y, w, h, r) {
