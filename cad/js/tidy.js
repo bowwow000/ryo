@@ -161,7 +161,7 @@ function tidyAnalyze(ids) {
   const tiny = Math.max(diag * 0.008, th * 1.6);
   const arrows = new Set();
   const shorts = live.filter((e) => e.type === 'line' && !hatch.has(e.id) && G.dist(PT(e.a), PT(e.b)) < tiny);
-  for (const c of components(shorts, K, () => [])) {
+  for (const c of tidyComponents(shorts, K, () => [])) {
     if (c.length < 2 || c.length > 4) continue;
     const pts = c.flatMap(ends), keys = new Set(pts.map(K));
     if (keys.size > c.length) continue;   // 閉じていない
@@ -212,7 +212,7 @@ function tidyAnalyze(ids) {
     }
   }
   // 残った小さなまとまり（線だけ・4 本以下）も矢印とみなす
-  const comps = components([...alive].map((id) => doc.ents[id]), K, hostsAt);
+  const comps = tidyComponents([...alive].map((id) => doc.ents[id]), K, hostsAt);
   for (const c of comps) {
     if (c.length > 4 || c.some((e) => e.type !== 'line')) continue;
     const pts = c.flatMap(ends);
@@ -222,7 +222,7 @@ function tidyAnalyze(ids) {
 
   // ---- 6. 表: 水平・垂直の線だけでできていて、横いっぱいの罫線が 3 本以上、中に文字がたくさん ----
   const table = new Set(), tableText = new Set();
-  for (const c of components([...alive].map((id) => doc.ents[id]), K, hostsAt)) {
+  for (const c of tidyComponents([...alive].map((id) => doc.ents[id]), K, hostsAt)) {
     if (c.length < 6 || c.some((e) => e.type !== 'line')) continue;
     const H = [], V = [];
     let ok = true;
@@ -277,7 +277,7 @@ function coverCount(segs, len, tol) {
   return n;
 }
 // つながった図形のまとまり（端点の一致と T 字）
-function components(list, K, hostsAt) {
+function tidyComponents(list, K, hostsAt) {
   const idx = new Map(list.map((e, i) => [e.id, i]));
   const par = list.map((_, i) => i);
   const find = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };

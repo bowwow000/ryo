@@ -2875,7 +2875,9 @@ function loadTab(i) {
   undoStack.push(...t.undo); redoStack.push(...t.redo); t.undo = []; t.redo = [];
   Object.assign(view, t.view);
   sel.clear(); hoverKey = null;
-  ensureLayers(); reanalyze(); renderLayers();
+  ensureLayers();
+  try { solveAll(); } catch { /* */ }   // 拘束からずれて保存された形を直す（解けるときだけ反映）
+  reanalyze(); renderLayers();
   if (typeof cv !== 'undefined') setTool('select');
   saveTabIndex(); renderTabs(); redraw();
 }
@@ -2966,6 +2968,7 @@ function initTabs() {
   ensureLayers();
   buildRibbon(); buildPalette();
   resize();
+  try { solveAll(); } catch { /* */ }   // 拘束からずれて保存された形を直す
   reanalyze();
   setTool('select');
   renderTabs(); saveTabDoc(); saveTabIndex();
