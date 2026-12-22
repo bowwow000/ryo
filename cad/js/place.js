@@ -5,7 +5,7 @@
 function placeMarks(l) {
   const q = l.q, k = q.strike, out = [], ax = (re) => q.main.find((m) => re.test(m.label || 'シリンダー')), dead = q.bolts.find((b) => b.label === 'デッド');
   const h = ax(/ハンドル|ノブ/), c = ax(/シリンダー/); if (h) out.push(['ハンドル', h.y]); if (c) out.push(['シリンダー', c.y]);
-  if (dead) out.push(['デッド', dead.y]); if (k) out.push(['ストライクの中心', placeStrike(l)]); out.push(['フロントの上端', q.front.H]);
+  if (dead) out.push(['デッド', dead.y]); if (k) out.push(['ストライクの中心', placeStrike(l)]); out.push(['フロントの上端', q.front.H], ['フロントの下端', 0]);
   return out;
 }
 const placeStrike = (l) => l.q.front.H - l.q.strike.down - l.q.strike.H / 2;
