@@ -1,0 +1,180 @@
+// ============================================================
+// おすすめ配置: 離れて置かれた 2 つの錠ケースを、扉の先端と高さを合わせて重ねる（ストライクの元穴の見え方つき）
+// ============================================================
+// 高さをそろえられる所 [名前, 錠の下端 = 0 からの高さ]。前にあるものほど優先
+function placeMarks(l) {
+  const q = l.q, k = q.strike, out = [], ax = (re) => q.main.find((m) => re.test(m.label || 'シリンダー')), dead = q.bolts.find((b) => b.label === 'デッド');
+  const h = ax(/ハンドル|ノブ/), c = ax(/シリンダー/); if (h) out.push(['ハンドル', h.y]); if (c) out.push(['シリンダー', c.y]);
+  if (dead) out.push(['デッド', dead.y]); if (k) out.push(['ストライクの中心', placeStrike(l)]); out.push(['フロントの上端', q.front.H]);
+  return out;
+}
+const placeStrike = (l) => l.q.front.H - l.q.strike.down - l.q.strike.H / 2;
+const placeSame = (a, b) => (Math.sign(a.x - a.tip) || 1) === (Math.sign(b.x - b.tip) || 1);   // 吊元の向きが同じ
+// ストライクの板の形 [左, 右, 下, 上]。取付ねじの軸と板の上下の中心を 0 とする
+function strikeRects(k) {
+  const h = k.H / 2, te = k.te ?? k.screw[0], t = k.tongue || 0, out = [[-k.l, k.r, -h, h]];
+  if (t) out.push(t < 0 ? [t, -k.l, te - h, h - te] : [k.r, t, te - h, h - te]);
+  return out;
+}
+const strikeSpan = (k) => [Math.max(k.l, -(k.tongue || 0)), Math.max(k.r, k.tongue || 0)];   // 軸から左右の端まで
+const strikeLip = (k) => { const [l, r] = strikeSpan(k); return Math.abs(l - r) < 1 ? 0 : Math.sign(r - l); };   // リップ（L 寸法）の側
+// 前のストライクの跡（受座の外形・トロヨケの穴・ビス穴）が、新しいストライクの板からはみ出して見える所。y = 新しい錠の下端の高さ
+//   rects = 見える所の長方形（前のストライクの軸と中心から）、level = 3 トロヨケの穴・2 ビス穴・1 受座の外形だけ・0 なし
+function placeSeen(old, neu, y) {
+  const k = old.q.strike, n = neu.q.strike; if (!k || !n) return null;
+  const off = y + placeStrike(neu) - old.y - placeStrike(old), hi = off + n.H / 2, lo = off - n.H / 2, out = [], flip = strikeLip(k) * strikeLip(n) < 0;   // flip: リップの側が逆に描いてある品どうしは、上下だけ比べる
+  const over = (h) => [h - hi, lo + h].map((v) => (v > 0.05 ? v : 0)), side = (l, r) => { if (flip) return 0; const w = strikeSpan(n), v = Math.max(l - w[0], r - w[1]); return v > 1 ? v : 0; };
+  const [bu, bd] = over(k.box[0] / 2), [su, sd] = over(k.H / 2 - k.screw[0] + k.screw[1] / 2), [pu, pd] = over(k.H / 2), bw = side(k.box[1] / 2, k.box[1] / 2), pw = side(...strikeSpan(k));
+  const say = (t, u, d, w) => { if (u || d || w) out.push(`${t}が${[u && `上に ${fmtNum(u, 1)}`, d && `下に ${fmtNum(d, 1)}`, w && `横に ${fmtNum(w, 1)}`].filter(Boolean).join('・')} mm`); };
+  say('トロヨケの穴', bu, bd, bw); say('ビス穴', su, sd, 0); say('受座の外形', pu, pd, pw);
+  // 前の板から新しい板を引いた残り: 辺で区切ったます目に分けて、縦に、次に横につなげる
+  const A = [...strikeRects(k), [-k.box[1] / 2, k.box[1] / 2, -k.box[0] / 2, k.box[0] / 2]], B = strikeRects(n).map(([l, q, d, u]) => (flip ? [-999, 999, d + off, u + off] : [l, q, d + off, u + off]));
+  const uniq = (i, j) => [...new Set([...A, ...B].flatMap((v) => [v[i], v[j]]).map((v) => +v.toFixed(3)))].sort((a, b) => a - b), X = uniq(0, 1), Y = uniq(2, 3), inn = (R, x, z) => R.some((v) => v[0] < x && x < v[1] && v[2] < z && z < v[3]);
+  let rects = [];
+  for (let i = 1; i < X.length; i++) for (let j = 1; j < Y.length; j++) {
+    const x = (X[i - 1] + X[i]) / 2, z = (Y[j - 1] + Y[j]) / 2; if (!inn(A, x, z) || inn(B, x, z)) continue;
+    const u = rects.find((v) => v[0] === X[i - 1] && v[3] === Y[j - 1]); if (u) u[3] = Y[j]; else rects.push([X[i - 1], X[i], Y[j - 1], Y[j]]);
+  }
+  rects = rects.reduce((l, v) => { const u = l.find((c) => c[1] === v[0] && c[2] === v[2] && c[3] === v[3]); if (u) u[1] = v[1]; else l.push(v); return l; }, []).filter((v) => v[1] - v[0] > 1 && v[3] - v[2] > 0.05);
+  if (rects.length && !out.length) out.push('受座の外形の角が少し');
+  return { out, rects, level: bu || bd || bw ? 3 : su || sd ? 2 : out.length ? 1 : 0 };
+}
+// 前の跡が隠れる高さのうち、y にいちばん近い所。left = 残る跡（placeSeen の level。0 なし・1 受座の外形・2 ビス穴も）。トロヨケの穴も隠せなければ null
+function placeHide(old, neu, y) {
+  const k = old.q.strike, n = neu.q.strike; if (!k || !n) return null;
+  const mid = old.y + placeStrike(old) - placeStrike(neu);   // ストライクの中心がそろう高さ
+  for (const [left, h] of [k.H / 2, Math.max(k.box[0] / 2, k.H / 2 - k.screw[0] + k.screw[1] / 2), k.box[0] / 2].entries()) {
+    const room = n.H / 2 - h; if (room < -0.01) continue;
+    const v = Math.min(Math.max(y, mid - room), mid + room); if (placeSeen(old, neu, v).level <= left) return { y: v, left };
+  }
+  return null;
+}
+// 見える所を、図面の専用レイヤーにハッチで入れる（置くたびに入れ替え、なくなれば消す）。on = 重なっていて、ハッチありを選んでいる
+const SEEN_LAYER = '元穴の見える所';
+const hatchOn = () => settings.seenHatch !== false;
+function placeHatch(old, neu, y, on) {
+  const z = on ? placeSeen(old, neu, y) : null, k = old.q.strike, at = k && placeScrews(old, k.H - 2 * k.screw[0], k.screw[1] / 2), l0 = doc.layers.find((l) => l.name === SEEN_LAYER), keep = doc.curLayer;
+  if (l0) { const mine = (e) => e && e.layer === l0.id; for (const c of Object.values(doc.cons)) if (conEnts(c).some((e) => mine(doc.ents[e]))) delete doc.cons[c.id]; for (const e of Object.values(doc.ents)) if (mine(e)) delete doc.ents[e.id]; }
+  if (!z || !at || !z.rects.length) { if (l0) { doc.layers = doc.layers.filter((l) => l !== l0); if (keep === l0.id) doc.curLayer = neu.id; } return; }
+  doc.curLayer = layerByName(SEEN_LAYER, freeLayerColor([30, 6, 200, 94, 4, 3])).id; const cy = old.y + placeStrike(old);
+  for (const [a, b, c, d] of z.rects) {
+    const p = [[a, c], [b, c], [b, d], [a, d]].map(([x, v]) => addPt(at.x + x, cy + v)), ls = p.map((q, i) => addLine(q, p[(i + 1) % 4])); ls.forEach((e, i) => addCon({ type: i % 2 ? 'ver' : 'hor', e }));
+    addHatch([ls.map((e) => ({ e, r: 0 }))], 'line', 45, 2);
+  }
+  doc.curLayer = keep;
+}
+// 置き方の候補。レバー錠どうしはハンドルの高さが基本で、元穴が見えるなら、隠れる高さも次に出す。ほかは、元穴が隠れる・合うエスカッションがある高さを先に
+const HIDE_NAME = ['元穴が隠れる高さ', '穴が隠れる高さ', 'トロヨケの穴が隠れる高さ'];
+let placeMemo = null;
+function placeOptions(old, neu) {
+  if (!placeSame(old, neu)) return [];
+  const key = [old.id, old.t.id, neu.id, neu.t.id, ...[old.x, old.y, old.tip, neu.x - neu.tip].map((v) => v.toFixed(2))].join(); if (placeMemo && placeMemo.key === key) return placeMemo.opts;
+  const mn = new Map(placeMarks(neu)), opts = [];
+  const put = (name, y, more) => { const same = opts.find((o) => Math.abs(o.y - y) < 0.05); if (same) { if (name) same.names.push(name); Object.assign(same, more); } else opts.push({ names: name ? [name] : [], y, ...more }); };
+  for (const [name, h] of placeMarks(old)) if (mn.has(name)) put(name, old.y + h - mn.get(name));
+  const base = opts[0], lever = base.names.includes('ハンドル'), seen = placeSeen(old, neu, base.y);
+  if (seen && seen.out.length) { const h = placeHide(old, neu, base.y); if (h && Math.abs(h.y - base.y) > 0.05 && h.left < seen.level) put(null, h.y, { hide: HIDE_NAME[h.left], off: h.y - base.y, from: base.names[0] }); }
+  opts.forEach((o, i) => {
+    o.x = neu.x + old.tip - neu.tip; o.i = i; o.esc = recommendEsc(old, { ...neu, x: o.x, y: o.y, tip: old.tip })[0] || null; o.rank = o.esc ? o.esc.rank : 3; o.seen = placeSeen(old, neu, o.y);
+    o.first = lever ? (o === base ? 0 : o.hide ? 1 : 2) : 0; o.bad = o.seen ? o.seen.level : 0;
+  });
+  opts.sort((a, b) => a.first - b.first || a.bad - b.bad || a.rank - b.rank || a.i - b.i); opts.lever = lever;
+  placeMemo = { key, opts }; return opts;
+}
+// 正面から見たフロント・ストライクの、上下の取付ねじの円。{ x, c: 中心の点 }
+function placeScrews(l, gap, r) {
+  const cs = Object.values(doc.ents).filter((e) => e.type === 'circle' && e.layer === l.id && !e.cons && Math.abs(e.r - r) < 0.05);
+  for (const a of cs) for (const b of cs) if (Math.abs(PT(b.c).y - PT(a.c).y - gap) < 0.05 && Math.abs(PT(a.c).x - PT(b.c).x) < 0.05) return { x: PT(a.c).x, c: a.c };
+  return null;
+}
+// 新しい錠を候補 o の位置へ動かす。フロントとストライクの正面図は、前の錠の同じ部品に重ねる（o.keep なら上下だけ動かす）
+function placeLock(old, neu, o) {
+  if (layerById(neu.id).locked) { toast(`レイヤー「${neu.layer}」がロックされています。外してから押してください`); return false; }
+  const pts = new Set(), mine = (id) => doc.ents[id] && doc.ents[id].layer === neu.id;
+  for (const id in doc.ents) if (mine(id)) for (const p of entPts(doc.ents[id])) pts.add(p);
+  for (const [p, l] of userPtLayers()) if (l === neu.id) pts.add(p);
+  if (pts.has('O') || Object.values(doc.ents).some((e) => e.layer !== neu.id && entPts(e).some((p) => pts.has(p)))) { toast(`${neu.short} の点が、原点かほかのレイヤーの図形とくっついています。点を右クリックして切り離してから押してください`, 6000); return false; }
+  // 左右がつながった点の組（ケース・フロント・ストライク）に分ける。高さだけの拘束ではつながない
+  const up = new Map([...pts].map((p) => [p, p])), root = (p) => { while (up.get(p) !== p) p = up.get(p); return p; }, join = (l) => l.forEach((p) => up.set(root(p), root(l[0])));
+  for (const id in doc.ents) if (mine(id)) join(entPts(doc.ents[id]));
+  const cut = [];
+  for (const c of Object.values(doc.cons)) {
+    const ps = conPts(c), es = conEnts(c), inn = [...ps.map((p) => pts.has(p)), ...es.map(mine)]; if (!inn.some(Boolean)) continue;
+    if (!inn.every(Boolean)) { cut.push(c.id); continue; }   // ほかの図形とのつながりは、動かすと矛盾するので外す
+    if (!['hor', 'vdist', 'equal', 'rad', 'dia'].includes(c.type)) join([...ps, ...es.flatMap((e) => entPts(doc.ents[e]))]);
+  }
+  const dx = o.x - neu.x, dy = o.y - neu.y, shift = new Map(), side = Object.values(doc.ents).filter((e) => mine(e.id) && isCirc(e) && Math.abs(PT(e.c).x - neu.x) < 0.05).map((e) => root(e.c));
+  if (!o.keep) for (const f of [(l) => placeScrews(l, l.q.front.H - 2 * l.q.screw[0], l.q.screw[1] / 2), (l) => l.q.strike && placeScrews(l, l.q.strike.H - 2 * l.q.strike.screw[0], l.q.strike.screw[1] / 2)]) {
+    const a = f(old), b = f(neu); if (a && b && !side.includes(root(b.c)) && !shift.has(root(b.c))) shift.set(root(b.c), a.x - b.x);
+  }
+  return commit(() => {
+    for (const id of cut) delete doc.cons[id];
+    for (const p of pts) { const s = shift.get(root(p)); PT(p).x += s === undefined ? dx : s; PT(p).y += dy; }
+    placeHatch(old, neu, o.y, hatchOn() && Math.abs(o.x - neu.x - old.tip + neu.tip) < 0.5);
+  }) && (renderLayers(), { cut: cut.length });
+}
+const placeSeenHtml = (z) => (!z ? '' : z.out.length ? `<span class="${z.level > 1 ? 'bad' : 'warn'}">前のストライクの跡が見える: ${z.out.map(escHtml).join('、')}</span>` : '<span class="ok">前のストライクの元穴は隠れます</span>');
+const placeShort = (old, neu) => {
+  if (!old.q.strike || !neu.q.strike) return ''; const h = placeHide(old, neu, 0); if (h && !h.left) return '';
+  return `<div class="note">どの高さでも前の${h ? ['', '受座の外形', 'ビス穴'][h.left] : 'トロヨケの穴'}は隠しきれません。枠の補修か、大きいストライクを検討してください。</div>`;
+};
+// 候補のボタンと、上下にずらす欄。done = 動かしたあと
+function placePanel(box, old, neu, opts, done) {
+  const at = (o) => Math.abs(o.x - neu.x) < 0.05 && Math.abs(o.y - neu.y) < 0.05;
+  box.innerHTML = opts.length ? `<div class="rec-list">${opts.map((o, i) => {
+    const t = [o.names.length ? `${o.names.join('・')}で合わせる` : '', o.hide ? `${o.hide}（${o.from}から ${fmtNum(Math.abs(o.off), 1)} mm ${o.off > 0 ? '上' : '下'}）` : ''].filter(Boolean).join(' = ');
+    return `<button data-at="${i}" class="${at(o) ? 'on' : ''}"><b>${escHtml(t)}${i ? '' : ` <em>${opts.lever ? '基本' : 'おすすめ'}</em>`}${at(o) ? '（いまの位置）' : ''}</b>${placeSeenHtml(o.seen)}<span>エスカッション: ${escHtml(o.rank < 2 ? `${o.esc.t.name}（${o.rank ? '穴の加工が要る' : 'そのまま合いそう'}）` : '合う品なし → 自作')}</span></button>`;
+  }).join('')}</div>${placeShort(old, neu)}`
+    : '<div class="note">2 つの錠の左右の向きが逆です。「ミラー」で向きをそろえると、置き方を選べます。</div>';
+  box.querySelectorAll('[data-at]').forEach((x) => x.addEventListener('click', () => {
+    const o = opts[+x.dataset.at], r = placeLock(old, neu, o); if (!r) return;
+    toast(`${neu.short} を重ねました。このあと「上下にずらす」で高さを変えられます${r.cut ? `（ほかの図形との拘束 ${r.cut} 個は外しました）` : ''}`); done();
+  }));
+}
+// 上下にずらす: 基準（ハンドルかシリンダー）の高さの差を、数字か ▲▼ で変える
+function placeNudge(box, old, neu, done) {
+  const mn = new Map(placeMarks(neu)), [name, h] = placeMarks(old).find(([n]) => mn.has(n)), now = neu.y + mn.get(name) - old.y - h;
+  box.innerHTML = `<div class="nudge"><span>上下にずらす</span><button data-up="-1" aria-label="1 mm 下へ">▼</button><input type="text" inputmode="decimal" value="${fmtNum(Math.abs(now) < 0.005 ? 0 : now, 2)}" aria-label="${escHtml(name)}の高さの差"><button data-up="1" aria-label="1 mm 上へ">▲</button><span class="scope">mm（${escHtml(name)}差）</span></div><div class="seen">${placeSeenHtml(placeSeen(old, neu, neu.y))}</div>`;
+  const inp = box.querySelector('input'), go = (v, what) => { if (!Number.isFinite(v) || Math.abs(v - now) < 0.005) { inp.value = fmtNum(now, 2); return; } if (placeLock(old, neu, { x: neu.x, y: neu.y + v - now, keep: true })) done(what); else inp.value = fmtNum(now, 2); };
+  box.querySelectorAll('[data-up]').forEach((b) => b.addEventListener('click', () => go(now + +b.dataset.up, `[data-up="${b.dataset.up}"]`)));
+  inp.addEventListener('change', () => go(parseFloat(inp.value.normalize('NFKC').replace(/[−ー]/g, '-')), 'input'));
+  inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') inp.blur(); const d = { ArrowUp: 1, ArrowDown: -1 }[ev.key]; if (d) { ev.preventDefault(); go(now + d, 'input'); } });
+}
+
+TOOLS.place = () => {
+  let locks = [], pair = [0, 1], box = null;
+  const panel = () => {
+    if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; box.className = 'cmp rec'; stage.appendChild(box); }
+    const [a, b] = pair.map((i) => locks[i]), opts = placeOptions(a, b);
+    box.innerHTML = `<div class="ttl">おすすめ配置 <span class="scope">前の錠 → 新しい錠</span></div>${pairHtml(locks, pair)}
+      <div class="note">${escHtml(b.short)} を動かして、${escHtml(a.short)} の扉の先端に重ねます。高さを選んでください。</div>
+      <div class="at"></div><div class="updown"></div>
+      <label class="hat"><input type="checkbox" ${hatchOn() ? 'checked' : ''}> 元穴の見える所をハッチで図面に入れる</label>
+      <div class="btns"><button class="go">おすすめエスカへ</button><button class="cancel">閉じる</button></div>
+      <div class="note">ストライクは標準の品の寸法で比べています。枠の形と扉の下がりは、実物で確かめてください。</div>`;
+    pairBind(box, locks, (p) => { pair = p; panel(); });
+    placePanel(box.querySelector('.at'), a, b, opts, () => { again(); show(); });
+    placeNudge(box.querySelector('.updown'), a, b, (what) => { again(); box?.querySelector(`.updown ${what}`)?.focus(); });
+    box.querySelector('.hat input').addEventListener('change', (ev) => {
+      settings.seenHatch = ev.target.checked; saveSettings(); const over = Math.abs(a.tip - b.tip) < 0.5;
+      if (hatchOn() ? over : doc.layers.some((l) => l.name === SEEN_LAYER)) commit(() => placeHatch(a, b, b.y, hatchOn())); renderLayers(); redraw();
+    });
+    box.querySelector('.go').addEventListener('click', () => { lockPair = [a.id, b.id]; setTool('recommend'); }); box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
+  };
+  // 重ねた錠を、この画面と右のパレットの間に見せる
+  const show = () => {
+    const x0 = box.offsetLeft + box.offsetWidth + 40, pal = $('#palette'), x1 = (pal && !pal.classList.contains('collapsed') && pal.offsetWidth ? pal.offsetLeft : W) - 60; if (x1 - x0 < 200) return;
+    const ids = pair.map((i) => locks[i].id), ps = Object.values(doc.ents).filter((e) => ids.includes(e.layer) && isGeo(e)).flatMap(entPts).map(PT), xs = ps.map((p) => p.x), ys = ps.map((p) => p.y);
+    const a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys), ok = [toS({ x: a, y: d }), toS({ x: b, y: c })]; if (ok[0].x >= x0 && ok[1].x <= x1 + 20 && ok[0].y > 20 && ok[1].y < H - 60) return;
+    view.s = Math.min((x1 - x0) / (b - a), (H - 170) / (d - c)); view.cx = (a + b) / 2 + (W / 2 - (x0 + x1) / 2) / view.s; view.cy = (c + d) / 2 - 20 / view.s; redraw();
+  };
+  // 錠が動いたとき（重ねた・ずらした・元に戻した）: 位置を調べ直す。選んでいる向きは変えない
+  const again = () => { lockPair = pair.map((i) => locks[i].id); locks = findLocks(); if (locks.length < 2) { setTool('select'); return; } pair = pairOf(locks); panel(); redraw(); };
+  return {
+    hint: 'おすすめ配置: 前の錠 → 新しい錠の向きを選び、高さの候補を押すと、新しい錠が重なります。「上下にずらす」で高さを変えられます（Esc で閉じる）',
+    start() { locks = findLocks(); if (locks.length < 2) { toast(LOCK_NEED, 6000); setTool('select'); return; } sel.clear(); pair = pairOf(locks); panel(); redraw(); },
+    stop() { if (box) box.remove(); box = null; },
+    reset: () => { if (box) again(); },
+    move() {}, down() {}, draw() {},
+  };
+};

@@ -115,6 +115,19 @@ function recommendEsc(old, neu) {
     .sort((a, b) => a.rank - b.rank || named(b.t) - named(a.t) || a.cost - b.cost || a.area - b.area);
 }
 
+// 向き（前の錠 → 新しい錠）の選択。「おすすめ配置」と「おすすめエスカ」で同じ向きを使う
+let lockPair = null;   // [前の錠, 新しい錠] のレイヤーの id
+const pairOf = (locks) => { const p = (lockPair || []).map((id) => locks.findIndex((l) => l.id === id)); return p.length === 2 && !p.includes(-1) ? p : [0, 1]; };
+function pairHtml(locks, pair) {
+  const pairs = locks.flatMap((_, i) => locks.map((__, j) => [i, j])).filter(([i, j]) => i !== j), name = ([i, j]) => `${escHtml(locks[i].short)} → ${escHtml(locks[j].short)}`, on = (p) => p[0] === pair[0] && p[1] === pair[1];
+  return pairs.length === 2 ? `<div class="lv">${pairs.map((p) => `<button data-p="${p}" class="${on(p) ? 'on' : ''}">${name(p)}</button>`).join('')}</div>` : `<select data-pair aria-label="前の錠と新しい錠">${pairs.map((p) => `<option value="${p}" ${on(p) ? 'selected' : ''}>${name(p)}</option>`).join('')}</select>`;
+}
+function pairBind(box, locks, fn) {
+  const go = (v) => { const p = v.split(',').map(Number); lockPair = p.map((i) => locks[i].id); fn(p); };
+  box.querySelectorAll('[data-p]').forEach((x) => x.addEventListener('click', () => go(x.dataset.p))); box.querySelector('[data-pair]')?.addEventListener('change', (ev) => go(ev.target.value));
+}
+const LOCK_NEED = '「テンプレ」から前の錠と新しい錠のケースを 2 つ入れてから押してください';
+
 TOOLS.recommend = () => {
   let locks = [], pair = [0, 1], res = [], cur = 0, box = null, own = null;   // own = 自作中（esc-own.js）{ v, t, at, res }
   const HEAD = ['そのまま合いそう', '穴の加工をすれば使えそう', '合わない所がある'], COL = ['#2b8a3e', '#1c7ed6', '#c26a00'];
@@ -124,19 +137,17 @@ TOOLS.recommend = () => {
   const run = () => { res = recommendEsc(...two()); cur = 0; if (own) own = { v: ownAuto(...two()) }; };
   const panel = () => {
     if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; box.className = 'cmp rec'; stage.appendChild(box); }
-    const pairs = locks.flatMap((_, i) => locks.map((__, j) => [i, j])).filter(([i, j]) => i !== j), name = ([i, j]) => `${escHtml(locks[i].short)} → ${escHtml(locks[j].short)}`, on = (p) => p[0] === pair[0] && p[1] === pair[1];
     const [a, b] = pair.map((i) => locks[i]), axis = (l) => l.q.main[l.q.main.length - 1], dy = b.y + axis(b).y - a.y - axis(a).y, dt = Math.abs(b.tip - a.tip), show = res.filter((r) => r.rank < 2), rows = show.length >= 3 ? res.slice(0, Math.max(show.length, 8)) : res.slice(0, 8);
     let last = -1;
-    box.innerHTML = `<div class="ttl">おすすめエスカッション <span class="scope">前の錠 → 新しい錠</span></div>
-      ${pairs.length === 2 ? `<div class="lv">${pairs.map((p, i) => `<button data-p="${i}" class="${on(p) ? 'on' : ''}">${name(p)}</button>`).join('')}</div>` : `<select data-pair aria-label="前の錠と新しい錠">${pairs.map((p, i) => `<option value="${i}" ${on(p) ? 'selected' : ''}>${name(p)}</option>`).join('')}</select>`}
-      <div class="note">いまの位置: 扉の先端の差 ${fmtNum(dt, 1)} mm、${escHtml((axis(a).label || '軸').replace(/（.*/, ''))}の高さの差 ${fmtNum(Math.abs(dy), 1)} mm${dt > 0.5 ? '<br><b>扉の先端がそろっていません。「移動」で合わせると正しく調べられます</b>' : ''}</div>
+    box.innerHTML = `<div class="ttl">おすすめエスカ <span class="scope">前の錠 → 新しい錠</span></div>
+      ${pairHtml(locks, pair)}
+      <div class="note">いまの位置: 扉の先端の差 ${fmtNum(dt, 1)} mm、${escHtml((axis(a).label || '軸').replace(/（.*/, ''))}の高さの差 ${fmtNum(Math.abs(dy), 1)} mm${dt > 0.5 ? '<br><b>扉の先端がそろっていません。「おすすめ配置」で合わせると正しく調べられます</b>' : ''}</div>
+      ${dt > 0.5 ? '<div class="lv"><button data-goto>おすすめ配置を開く</button></div>' : ''}
       <div class="lv own-tab"><button data-own="0" class="${own ? '' : 'on'}">品から選ぶ</button><button data-own="1" class="${own ? 'on' : ''}">自作する</button></div>
       ${own ? '<div class="own"></div>' : `<div class="rec-list">${rows.map((r, i) => `${r.rank !== last ? (last = r.rank, `<div class="rec-h" style="color:${COL[r.rank]}">${HEAD[r.rank]}</div>`) : ''}<button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}${r.t.memo ? ' ※' : ''}</b><span>${[`先端まで ${fmtNum(r.gap, 1)} mm`, ...r.todo, ...r.care].map(escHtml).join('・')}</span></button>`).join('') || '<p class="note">前の錠の穴がすべて隠れて、扉の先端からはみ出さない品は見つかりませんでした。「自作する」で板を作れます。</p>'}</div>`}
       <div class="btns"><button class="go" ${res.length ? '' : 'disabled'}>図面に追加</button><button class="cancel">閉じる</button></div>
       <div class="note">${own ? '扉と錠の寸法だけで決めた板です。' : '寸法だけで選んだ候補です。※ は推定の寸法を含みます。'}座の大きさ・ドア枠・内外の向きは、実物とメーカーの資料で確かめてください。</div>`;
-    const pickPair = (i) => { pair = pairs[i]; run(); panel(); redraw(); };
-    box.querySelectorAll('[data-p]').forEach((x) => x.addEventListener('click', () => pickPair(+x.dataset.p)));
-    box.querySelector('[data-pair]')?.addEventListener('change', (ev) => pickPair(+ev.target.value));
+    pairBind(box, locks, (p) => { pair = p; run(); panel(); redraw(); }); box.querySelector('[data-goto]')?.addEventListener('click', () => setTool('place'));
     box.querySelectorAll('[data-i]').forEach((x) => x.addEventListener('click', () => { cur = +x.dataset.i; box.querySelectorAll('[data-i]').forEach((y) => y.classList.toggle('on', y === x)); redraw(); }));
     box.querySelectorAll('[data-own]').forEach((x) => x.addEventListener('click', () => { own = +x.dataset.own ? own || { v: ownAuto(...two()) } : null; panel(); redraw(); }));
     if (own) ownForm(box.querySelector('.own'), own, ...two(), () => { box.querySelector('.go').disabled = !now(); redraw(); });
@@ -150,11 +161,11 @@ TOOLS.recommend = () => {
     toast(`${r.t.name} を、合わせた位置に追加しました（レイヤー「${name}」）`);
   };
   return {
-    hint: 'おすすめ: 前の錠と新しい錠の向きを選び、一覧の品を押すと、図面の上に形が出ます。「自作する」なら寸法を決めて板を作れます（Esc で閉じる）',
+    hint: 'おすすめエスカ: 前の錠と新しい錠の向きを選び、一覧の品を押すと、図面の上に形が出ます。「自作する」なら寸法を決めて板を作れます（Esc で閉じる）',
     start() {
       locks = findLocks();
-      if (locks.length < 2) { toast('「テンプレ」から前の錠と新しい錠のケースを 2 つ入れて、「移動」や拘束で位置を合わせてから押してください', 6000); setTool('select'); return; }
-      sel.clear(); run(); panel(); redraw();
+      if (locks.length < 2) { toast(`${LOCK_NEED}。離れているときは、先に「おすすめ配置」で重ねます`, 6000); setTool('select'); return; }
+      sel.clear(); pair = pairOf(locks); run(); panel(); redraw();
     },
     stop() { if (box) box.remove(); box = null; own = null; },
     move() {}, down() {},

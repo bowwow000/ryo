@@ -40,6 +40,8 @@ button { font: inherit; color: inherit; }
   background: none; cursor: pointer; font-size: 11px; white-space: nowrap;
 }
 .rbtn svg { width: 24px; height: 24px; color: #2f3b47; }
+/* 名前が 2 行のボタン。高さはほかと同じ */
+.rbtn.two { gap: 1px; padding-top: 3px; } .rbtn.two svg { width: 18px; height: 18px; } .rbtn.two span { font-size: 10px; line-height: 1.1; text-align: center; }
 .rbtn:hover { background: #e8ecf0; border-color: #d3dae1; }
 .rbtn.active { background: var(--accent-bg); border-color: #9cc1ef; }
 .rbtn.active svg { color: var(--accent); }
@@ -271,13 +273,19 @@ button { font: inherit; color: inherit; }
 html.embed, html.embed body, html.embed #cv { background: transparent; }
 html.embed .app-title, html.embed #tabs, html.embed #sheet-edit { display: none; }
 @media (max-width: 760px) { html.embed #status { display: none; } }
-#tidy-opts.rec { width: 330px; max-width: calc(100vw - 24px); }
+#tidy-opts.rec { width: 330px; max-width: calc(100vw - 24px); max-height: calc(100% - 24px); overflow-y: auto; box-sizing: border-box; }
 #tidy-opts.rec select { width: 100%; margin-bottom: 4px; }
 #tidy-opts .rec-list { max-height: min(46vh, 420px); overflow-y: auto; margin-top: 6px; border: 1px solid #e3e8ed; border-radius: 4px; }
 #tidy-opts .rec-h { position: sticky; top: 0; background: #f6f8fa; font-size: 11px; font-weight: 600; padding: 4px 8px; }
 #tidy-opts .rec-list button { display: block; width: 100%; text-align: left; padding: 6px 8px; border: 0; border-top: 1px solid #edf0f3; background: #fff; cursor: pointer; font-size: 12px; }
 #tidy-opts .rec-list button.on { background: #e7f1fd; }
 #tidy-opts .rec-list button b { display: block; font-weight: 600; }
+#tidy-opts.rec em { font-style: normal; font-size: 10.5px; color: #fff; background: #2b8a3e; border-radius: 3px; padding: 1px 5px; margin-left: 4px; }
+#tidy-opts .nudge span { white-space: nowrap; }
+#tidy-opts .nudge { display: flex; align-items: center; gap: 3px; margin: 6px 0 2px; font-size: 11.5px; } #tidy-opts .nudge input { width: 42px; font-size: 12px; padding: 4px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; }
+#tidy-opts .nudge button { padding: 4px 9px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; cursor: pointer; font-size: 11px; }
+#tidy-opts .hat { margin: 6px 0; font-size: 12px; }
+#tidy-opts .seen { font-size: 11.5px; line-height: 1.5; } #tidy-opts .rec .ok, #tidy-opts.rec span.ok { color: #2b8a3e; } #tidy-opts.rec span.warn { color: #c26a00; } #tidy-opts.rec span.bad { color: #c92a2a; }
 #tidy-opts .own-tab { margin: 6px 0; }
 #tidy-opts .own-g { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin-bottom: 4px; }
 #tidy-opts .own-n { justify-content: space-between; font-size: 11.5px; cursor: default; }
@@ -286,3 +294,6 @@ html.embed .app-title, html.embed #tabs, html.embed #sheet-edit { display: none;
 #tidy-opts .own-s .ok { color: #2b8a3e; } #tidy-opts .own-s .warn { color: #c26a00; } #tidy-opts .own-s .bad { color: #c92a2a; font-weight: 600; }
 #tidy-opts .own-auto { padding: 4px 8px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 11.5px; cursor: pointer; }
 #tidy-opts .rec-list button span { display: block; margin-top: 2px; font-size: 11px; color: var(--sub); line-height: 1.4; }
+
+#rtip { position: fixed; z-index: 1000; max-width: 280px; padding: 7px 10px; border-radius: 5px; background: #26303a; color: #fff; font-size: 12px; line-height: 1.5; box-shadow: 0 3px 12px rgba(0,0,0,.25); pointer-events: none; }
+#rtip kbd { font: inherit; font-size: 11px; font-weight: 400; background: rgba(255,255,255,.18); border-radius: 3px; padding: 0 5px; margin-left: 4px; } #rtip div { color: #d6dde4; }
