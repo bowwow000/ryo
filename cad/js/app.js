@@ -2494,9 +2494,9 @@ function sheetDialog(edit) {
   setTimeout(() => form.title.focus(), 0);
 }
 function closeNewDialog() { const d = $('#new-dlg'); if (d) d.remove(); if (typeof cv !== 'undefined') cv.focus(); }
-const FILE_EXT = '.lscad.json';   // 3D 版は .lscad3d.json。前の版の .json もそのまま開ける
+const FILE_EXT = '.lsc2';   // 3D 版は .lsc3（どちらも中身は JSON）。前の版の .json もそのまま開ける
 function saveFile() {
-  download(fileName + FILE_EXT, JSON.stringify(doc, null, 1), 'application/json');
+  download(fileName + FILE_EXT, JSON.stringify(doc, null, 1), 'application/octet-stream');   // application/json だと .json を付け足すブラウザがある
   toast('保存しました（' + fileName + FILE_EXT + '）');
 }
 function exportDxfFile() {
@@ -2520,7 +2520,7 @@ async function onFileChosen(file) {
     sel.clear(); fitView();
   } else {
     const d = safeJSON(new TextDecoder().decode(buf));
-    if (d && Array.isArray(d.feats)) { toast('これは 3D 版のファイル（.lscad3d.json）です。LOCKSMITHCAD 3D で開いてください'); return; }
+    if (d && Array.isArray(d.feats)) { toast('これは 3D 版のファイル（.lsc3）です。LOCKSMITHCAD 3D で開いてください'); return; }
     if (!d || !d.pts || !d.ents || !d.cons) { toast('LOCKSMITHCAD のファイルではありません'); return; }
     const fresh = useTabFor(name);
     const before = snapshot();
@@ -2746,7 +2746,7 @@ const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const RIBBON = [
   { group: 'ファイル', items: [
     { id: 'new', label: '新規', icon: 'new', act: newFile },
-    { id: 'open', label: '開く', icon: 'open', act: openFile, key: 'Ctrl+O', tip: '図面（.lscad.json・前の .json）または DXF を開く' },
+    { id: 'open', label: '開く', icon: 'open', act: openFile, key: 'Ctrl+O', tip: '図面（.lsc2・前の .json）または DXF を開く' },
     { id: 'tpl', label: 'テンプレ', icon: 'tpl', act: () => templateDialog(), tip: 'テンプレート（エスカッションなど）を新しい図面で開く／今の図面に別レイヤーで追加' },
     { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S' },
     { id: 'dxf', label: 'DXF', icon: 'dxf', act: exportDxfFile, tip: 'DXF 出力: JWCAD などで開ける DXF に書き出し' },
@@ -3261,6 +3261,12 @@ function initTabs() {
 if (!EMBED && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW登録失敗', e));
 }
+// iPhone・iPad は知らない拡張子を絞り込みに書くと選べなくなるので、絞り込みをやめる
+if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) $('#file-open').removeAttribute('accept');
+// インストールしたアプリ: .lsc2 のファイルをダブルクリックで開いたとき
+if (!EMBED && 'launchQueue' in window) {
+  window.launchQueue.setConsumer(async (q) => { for (const h of q.files || []) try { await onFileChosen(await h.getFile()); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); } });
+}
 // ---------- このアプリについて（ロゴをクリック）----------
 const APP_OWNER = 'Takami Kogyo Co., Ltd.';
 function aboutDialog() {
@@ -3273,7 +3279,7 @@ function aboutDialog() {
     <h4>作成</h4>
     <p>${APP_OWNER}</p>
     <h4>データの扱い</h4>
-    <p>描いた図面は、お使いのブラウザの中だけに保存されます。作成者やほかの場所には送られません。ブラウザのデータを消すと図面も消えるので、残したいものは「保存」（JSON）や「DXF」でファイルにしてください。</p>
+    <p>描いた図面は、お使いのブラウザの中だけに保存されます。作成者やほかの場所には送られません。ブラウザのデータを消すと図面も消えるので、残したいものは「保存」（.lsc2）や「DXF」でファイルにしてください。</p>
     <h4>ご注意</h4>
     <p>テンプレートの寸法には、図面から読み取った値や推定の値（一覧で ※ 印）が含まれます。加工の前に、必ず実物・メーカーの資料で確かめてください。このアプリや、作った図面を使ったことによる損害について、作成者は責任を負いません。</p>
     <p class="note">MIWA・NLS・JL などの名前は、各社の商品名・商標です。このアプリは各社の公式のものではありません。</p>
