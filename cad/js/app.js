@@ -2267,8 +2267,8 @@ const CON_INFO = {
   sym: { label: '対称', hint: '2点（または2本の線・2つの円）→ 対称軸の線分をクリック' },
   fix: { label: '固定', hint: '点・線・円をクリックで固定／固定解除' },
 };
-// 2 点のそろえ方: 斜め 45° で区切り、左右に離れていれば高さ（水平）、上下に離れていれば左右（垂直）を合わせる
-const lineUpDir = (p, q) => { const d = G.sub(PT(q), PT(p)); return Math.abs(d.x) >= Math.abs(d.y) ? 'hor' : 'ver'; };
+// 2 点のそろえ方: 斜め 45° で区切り、左右に離れていれば高さ（水平）、上下に離れていれば左右（垂直）を合わせる。ちょうど 45° は左右
+const lineUpDir = (p, q) => { const d = G.sub(PT(q), PT(p)); return Math.abs(d.x) > Math.abs(d.y) + 1e-6 ? 'hor' : 'ver'; };
 const lineUpText = { hor: '高さをそろえる', ver: '左右をそろえる' };
 // 実際に合わせる向き。45° で決めた向きがほかの拘束で決まっていて合わせられないときは、もう片方（図面は変えない）
 function lineUpPick(p, q) {
