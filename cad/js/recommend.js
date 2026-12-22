@@ -166,6 +166,11 @@ TOOLS.recommend = () => {
         ctx.lineWidth = w; ctx.strokeStyle = col;
         for (const ps of lines) { ctx.beginPath(); ps.forEach((s, i) => { if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); }); ctx.stroke(); }
       }
+      if (own) for (const q of ownSeats(two()[1], own.v)) if (q.r > 0) {   // ハンドルの丸座: 目安の点線だけ（図面には入れない）
+        const c = toS(q); ctx.beginPath(); ctx.arc(c.x, c.y, q.r * view.s, 0, TAU);
+        ctx.setLineDash([]); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
+        ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = aciHex(color()); ctx.stroke(); ctx.setLineDash([]);
+      }
     },
   };
 };
