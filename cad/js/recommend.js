@@ -70,7 +70,7 @@ function escFit(t, old, neu) {
   const feats = plateHoles(t), big = feats.filter((f) => f.big), tip = dir > 0 ? Math.max(neu.tip, old.tip) : Math.min(neu.tip, old.tip);
   const oldDiscs = [...old.q.main, ...(old.q.holes || [])].flatMap((m) => lockDiscs(m, old.x, old.y + m.y)), newDiscs = axes.flatMap((a) => lockDiscs(a.m, a.x, a.y));
   // 新しい錠の穴とハンドルの台座の下になる所は、前の穴が重なっていても見えない
-  const under = [...newDiscs, ...axes.map((a) => ({ x: a.x, y: a.y, r: a.m.four ? a.m.four / 2 + 6 : a.m.pair ? (a.m.pair.p + a.m.pair.d) / 2 : 0 }))], covered = (p) => under.some((d) => Math.hypot(p.x - d.x, p.y - d.y) <= d.r + 1);
+  const under = [...newDiscs, ...axes.map((a) => ({ x: a.x, y: a.y, r: a.m.pair ? (a.m.pair.p + a.m.pair.d) / 2 : 0 }))], covered = (p) => under.some((d) => Math.hypot(p.x - d.x, p.y - d.y) <= d.r + 1);
   const spots = [];
   for (const f of big) for (const a of axes) spots.push({ x: a.x - f.x, y: a.y - f.y });
   for (const f of big) for (const g of big) for (const a of axes) for (const b of axes) if (f.y > g.y && a.y > b.y && Math.abs(f.y - g.y - a.y + b.y) < 6) spots.push({ x: a.x - (f.x + g.x) / 2, y: (a.y + b.y - f.y - g.y) / 2 });   // 上下のずれを半分ずつに
@@ -89,14 +89,14 @@ function escFit(t, old, neu) {
       if (!near) { todo.push(`${nm}の穴を開ける`); continue; }
       const f = near.f; used.add(f.src); off = Math.max(off, near.e); pts++;
       if (near.e > 0.5) care.push(`${nm}の穴が ${fmtNum(near.e, 1)} mm ずれる`);
-      if (f.type === 'diamond' && a.m.four && f.d >= a.m.d - 2) continue;
+      if (f.type === 'diamond' && a.m.pair && f.d >= a.m.pair.p + a.m.pair.d - 2) continue;
       if (f.type !== 'circle') { care.push(`${nm}の穴の形を確かめる`); continue; }
       if (cyl) { if (f.d < 32) todo.push(`${nm}の穴 φ${fmtNum(f.d)} を広げる`); else if (f.d > 40) care.push(`${nm}の穴 φ${fmtNum(f.d)} が大きい`); continue; }
-      const span = a.m.four || (a.m.pair ? a.m.pair.p : a.m.eye ? a.m.eye.p : 0), edge = a.m.four ? 8 : a.m.pair ? a.m.pair.d : a.m.eye ? a.m.eye.r * 2 : 0;
-      if (a.m.d && !a.m.four && f.d < a.m.d) todo.push(`${nm}の穴 φ${fmtNum(f.d)} を広げる`);
+      const span = a.m.pair ? a.m.pair.p : a.m.eye ? a.m.eye.p : 0, edge = a.m.pair ? a.m.pair.d : a.m.eye ? a.m.eye.r * 2 : 0;
+      if (a.m.d && f.d < a.m.d - 2) todo.push(`${nm}の穴 φ${fmtNum(f.d)} を広げる`);
       if (!span) continue;
       const small = feats.filter((g) => !g.big), pick = (vx, vy) => [-1, 1].map((k) => small.find((g) => Math.hypot(g.x + o.x - a.x - k * vx * span / 2, g.y + o.y - a.y - k * vy * span / 2) < 2));
-      const h = pick(1, 0), v = a.m.four ? pick(0, 1) : [];
+      const h = pick(1, 0), v = a.m.tap ? pick(0, 1) : [];   // v = 上下のねじ
       for (const g of [...h, ...v]) if (g) used.add(g.src);
       if (f.d < span + edge && !(f.arm && f.arm.L >= span + edge - 2) && !h.every(Boolean) && !(v.length && v.every(Boolean))) todo.push(`${nm}のねじの穴（間隔 ${fmtNum(span)}）を開ける`);
     }
