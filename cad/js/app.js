@@ -2507,7 +2507,7 @@ function exportDxfFile() {
 function openFile() { $('#file-open').value = ''; $('#file-open').click(); }
 async function onFileChosen(file) {
   if (!file) return;
-  const name = file.name.replace(/\.[^.]+$/, '').replace(/\.lscad(?=( ?\(\d+\))?$)/i, '');   // 「名前.lscad (1).json」は「名前 (1)」に
+  const name = file.name.replace(/\.[^.]+$/, '');
   const buf = await file.arrayBuffer();
   if (/\.dxf$/i.test(file.name)) {
     const shapes = importDXF(decodeDXF(buf));
