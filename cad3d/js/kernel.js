@@ -241,7 +241,7 @@ function group(st, refs) { const m = new Map(); for (const r of refs) { const q 
 function edgeOp(st, f, op, r, msg) {
   if (!f.edges?.length) throw new Error('角（エッジ）か面を選んでください');
   const m = new Map(), add = (b, i) => { if (!m.has(b)) m.set(b, new Set()); m.get(b).add(i); };
-  for (const x of f.edges) { const q = need(st, x); if (x.k === 'edge') { add(q.b, q.i); continue; } const s = shapeInfo(st.bodies.get(q.b)), hs = new Set(s.faces[q.i].edges.map((e) => e.hashCode)); s.edges.forEach((e, i) => { if (hs.has(e.hashCode)) add(q.b, i); }); }   // 面を選んだらまわりの角すべて
+  for (const x of f.edges) { const q = need(st, x); if (x.k === 'edge') { add(q.b, q.i); continue; } const s = shapeInfo(st.bodies.get(q.b)), hs = new Set(s.faces[q.i].edges.map((e) => e.hashCode)), nb = new Set(s.faces.filter((_, i) => i !== q.i).flatMap((g) => g.edges.map((e) => e.hashCode))); s.edges.forEach((e, i) => { if (hs.has(e.hashCode) && nb.has(e.hashCode)) add(q.b, i); }); }   // 面を選んだらまわりの角すべて（筒の継ぎ目は角ではないので除く）
   for (const [b, l] of m) {
     const s = st.bodies.get(b), E = [...l].map((i) => shapeInfo(s).edges[i]);
     const out = occ(() => s[op]({ filter: new R.EdgeFinder().inList(E), radius: r }), msg); if (!out.solids.length || !(vol(out) > 0)) throw new Error(msg); put(st, b, out);
