@@ -8,6 +8,11 @@
 //   strike: ストライク。down フロントの上端からストライクの上端まで / H 長さ / l・r ねじの芯から左右の端 / tongue ねじの高さの間だけ出っぱる端（- が左）
 //           open: 開口 [下・上（ストライクの下端から）, 芯から左, 芯から右] / box: トロヨケ [高さ, 幅, 深さ] / wide: 開口の幅が一番広い所の値
 // ============================================================
+// 片側だけに開ける穴。図の中には部品名を書かないので、ここで高さと径を示す
+function sideNote(q) {
+  const l = [...q.main, ...(q.holes || [])].filter((m) => /室[内外]側/.test(m.label || ''));
+  return l.length ? ['片側だけの穴（高さはフロントの下端から）\n' + l.map((m) => (/^\d-φ/.test(m.label) ? `高さ ${m.y} の ${m.label}` : `高さ ${m.y} の φ${m.d}: ${m.label}`)).join('\n')] : [];
+}
 // ストライクの大きさと、ボルトが開口に入るときの上下のすき間
 const strikeNote = (q) => {
   const k = q.strike, y0 = q.front.H - k.down - k.H, n = (v) => fmtNum(Math.round(v * 100) / 100), L = k.tongue ? Math.abs(k.tongue) : Math.max(k.l, k.r);
@@ -70,4 +75,4 @@ const CASE_TPL = [
     notes: ['ALV2 JT・ALVB JT・ALV2 JR', 'バックセット 76・100', '木扉はフロントの切欠が別に要る（カタログの図）', 'ラッチの下の小さい部品（16×7.5・出 11.5）は、図に高さの数字がないので省略'] },
 ].map((q) => ({ kind: '錠ケース', layer: q.name.replace(/（.*/, ''), name: q.name.replace('）', `・BS ${q.bs}）`), code: '', lock: q, id: q.id, memo: q.memo, screws: false, cornerR: 0, features: [],
   outline: { type: 'rect', W: q.bs + q.back, H: q.front.H },
-  notes: [`フロント ${q.front.W}×${q.front.H}・厚み ${q.front.T}、ケース 高さ ${fmtNum(q.case.y1 - q.case.y0)}・厚み ${q.case.t}`, q.bolts.filter((b) => b.label).map((b) => `${b.label} ${b.w}×${b.h}・出 ${b.out}`).join('、'), strikeNote(q), ...q.notes, `取付ねじ M${q.screw[1]}（皿）。寸法は MIWA カタログ ${q.page} ページ`] }));
+  notes: [`フロント ${q.front.W}×${q.front.H}・厚み ${q.front.T}、ケース 高さ ${fmtNum(q.case.y1 - q.case.y0)}・厚み ${q.case.t}`, q.bolts.filter((b) => b.label).map((b) => `${b.label} ${b.w}×${b.h}・出 ${b.out}`).join('、'), strikeNote(q), ...sideNote(q), ...q.notes, `取付ねじ M${q.screw[1]}（皿）。寸法は MIWA カタログ ${q.page} ページ`] }));

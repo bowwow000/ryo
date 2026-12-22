@@ -182,14 +182,12 @@ function buildCase(t, K) {
   // 軸の穴
   const axis = q.main.map((m) => P(bs, m.y, { user: true })), wide = Math.max(D, ...[...q.main, ...(q.holes || [])].map((m) => bs + (m.rect ? m.rect.w / 2 : m.pair ? (m.pair.p + m.pair.d) / 2 : m.diamond ? m.diamond.p / 2 + m.diamond.r : m.eye ? m.eye.p / 2 + m.eye.r : m.d / 2)));
   for (const p of axis.slice(1)) con('ver', { p: axis[0], q: p });
-  const label = (s, p, x, y) => s && made.push(addText(P(bs + x, y, { anno: true, follow: p, fx: x, fy: PT(p) ? y - (PT(p).y - o.y) : 0 }), s, 2.5));
   const hole = (m, p) => {
     if (m.d) dim({ type: 'dia', e: C(p, m.d / 2) }, { x: bs + m.d * 0.38 + 7, y: m.y + m.d * 0.38 + 5 });
     if (m.pair) drawAround({ type: 'pair', x: bs, y: m.y, p: m.pair.p, d: m.pair.d, dy: m.d / 2 + 6 }, p, K);
     if (m.pill) drawAround({ type: 'pill', x: bs, y: m.y, ...m.pill }, p, K);
     if (m.diamond) drawAround({ type: 'diamond', x: bs, y: m.y, d: m.diamond.p + m.diamond.r * 2, r: m.diamond.r }, p, K);
     if (m.eye) drawAround({ type: 'eye', x: bs, y: m.y, ...m.eye }, p, K);
-    label(m.label, p, -(bs - F.T) + 3, m.y + 2);
   };
   q.main.forEach((m, i) => hole(m, axis[i]));
   const rows = q.main.map((m, i) => [m.y, axis[i]]);
@@ -249,7 +247,6 @@ function buildStrike(q, K, { v, hd, vd, con, right }) {
   for (const [a, b, l, r] of k.open) { const o = box(ax - l, y0 + a, ax + r, y0 + b); hd(o.pts[3], sc[1], y0 + b + 4); hd(sc[1], o.pts[2], y0 + b + 4); ys.push([y0 + a, o.pts[0]], [y0 + b, o.pts[3]]); }
   ys.push([y1 - e, sc[1]], [y1, lt]); for (let i = 1; i < ys.length; i++) vd(ys[i - 1][1], ys[i][1], left - 7);
   vd(lb, lt, left - 24, true);
-  made.push(addText(P(ax - 8, y1 + 4, { anno: true, follow: sc[1], fx: -8, fy: e + 4 }), 'ストライク', 2.5));
 }
 // シリンダー・サムターン: 左右どちらかに外を向けた側面図と、外から見た正面図。原点 = 扉の面と軸の交点
 //   part（3D 版のスケッチ用）: 'rev' = 回す半分の形、'lug' = 耳を軸の向きに見た形、'knob' = つまみの側面
