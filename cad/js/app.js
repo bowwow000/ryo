@@ -2606,7 +2606,7 @@ function addLayer() {
   let n = 1; const names = new Set(doc.layers.map((l) => l.name));
   while (names.has(String(n))) n++;
   commit(() => {
-    const l = { id: nid('L'), name: String(n), aci: LAYER_COLORS[doc.layers.length % LAYER_COLORS.length].aci, visible: true, locked: false };
+    const l = { id: nid('L'), name: String(n), aci: freeLayerColor(), visible: true, locked: false };
     doc.layers.push(l); doc.curLayer = l.id; ensureLayers();
   });
   setTimeout(() => renameLayer(doc.curLayer), 0);

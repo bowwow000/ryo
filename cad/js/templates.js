@@ -619,7 +619,7 @@ function insertTemplate(id, newTab) {
     let ok = false;
     try {
       doc = newDoc(); fileName = t.name;
-      const at = templateSpot(t), l = layerByName(lname, 7); doc.curLayer = l.id;
+      const at = templateSpot(t), l = layerByName(lname, freeLayerColor()); doc.curLayer = l.id;
       buildTemplate(t, { at }); cleanup(); solveAll(); ok = true;
     } catch (e) { console.error(e); toast('作れませんでした: ' + e.message); }
     if (!ok) { restore(before); reanalyze(); redraw(); return; }
@@ -633,7 +633,7 @@ function insertTemplate(id, newTab) {
   const keep = doc.curLayer;
   let name = lname; for (let k = 2; doc.layers.some((l) => l.name === name); k++) name = lname + ' (' + k + ')';
   const ok = commit(() => {
-    const l = layerByName(name, 5); doc.curLayer = l.id;
+    const l = layerByName(name, freeLayerColor()); doc.curLayer = l.id;
     made = buildTemplate(t, { at });
     doc.curLayer = keep;
   });

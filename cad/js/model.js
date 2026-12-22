@@ -53,6 +53,12 @@ function layerByName(name, aci = 7) {
   if (!l) { l = { id: nid('L'), name, aci, visible: true, locked: false }; doc.layers.push(l); }
   return l;
 }
+// 新しいレイヤーの色: 使われていない色を order の順に。全部使っていれば一番少ない色
+const NEW_LAYER_ACI = [5, 1, 3, 6, 30, 4, 2, 200, 94, 36, 7, 8];
+function freeLayerColor(order = NEW_LAYER_ACI) {
+  const n = (aci) => doc.layers.filter((l) => l.aci === aci).length;
+  return order.reduce((a, b) => (n(b) < n(a) ? b : a));
+}
 const entLayer = (e) => layerById(e.layer);
 const entVisible = (e) => entLayer(e).visible !== false;
 const entEditable = (e) => { const l = entLayer(e); return l.visible !== false && !l.locked; };

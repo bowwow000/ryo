@@ -35,7 +35,7 @@ async function overlayDXF(file) {
   const base = file.name.replace(/\.[^.]+$/, '').replace(/[:\s]+/g, '_').slice(0, 16) || '重ね';
   const used = new Set(overlayGroups());
   let name = base; for (let k = 2; used.has(name); k++) name = base + k;
-  const aci = OVERLAY_ACI[used.size % OVERLAY_ACI.length];
+  const aci = freeLayerColor([...OVERLAY_ACI, ...NEW_LAYER_ACI.filter((c) => !OVERLAY_ACI.includes(c))]);
   const tbl = new Map((shapes.layers || []).map((l) => [l.name, l]));
   for (const s of shapes) {
     const src = s.layer ?? '0';
