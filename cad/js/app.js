@@ -1213,8 +1213,9 @@ function dragTo(st, sx, sy) {
     const dx = w.x - st.w.x, dy = w.y - st.w.y;
     for (const p in st.base) { PT(p).x = st.base[p].x + dx; PT(p).y = st.base[p].y + dy; }
   }
-  if (solveAll({ lock: st.lock, maxIt: 25 })) return;
-  // 動かせない方向がある → 目標位置から一番近い形へ
+  if (!st.slide && solveAll({ lock: st.lock, maxIt: 25 })) return;
+  // 動かせない方向がある → 動ける方向だけ、マウスに一番近い所へ（以後のドラッグ中は初めからこちらで解く）
+  if (st.kind === 'move') { st.slide = true; if (solveAll({ hold: st.lock, maxIt: 40 })) return; }
   if (solveAll({ maxIt: 40 })) return;
   restorePositions(prev);
 }

@@ -211,7 +211,8 @@ function cholSolve(A, b, n) {
   return yv;
 }
 
-function lmSolve(eqs, X, maxIt) {
+// W: 変数ごとの動きやすさ（なければ全部 1）。小さい変数ほど、今の位置から動かさずに解く
+function lmSolve(eqs, X, maxIt, W) {
   const m = eqs.length;
   const vars = [...new Set(eqs.flatMap((q) => q.vars))];
   const resid = () => { const r = new Float64Array(m); for (let i = 0; i < m; i++) r[i] = eqs[i].f(); return r; };
@@ -233,8 +234,9 @@ function lmSolve(eqs, X, maxIt) {
         l.push(i, g[k]);
       }
     }
-    for (const l of byVar.values()) {
-      for (let a = 0; a < l.length; a += 2) for (let b = 0; b < l.length; b += 2) A[l[a] * m + l[b]] += l[a + 1] * l[b + 1];
+    for (const [v, l] of byVar) {
+      const w = W ? W[v] : 1;
+      for (let a = 0; a < l.length; a += 2) for (let b = 0; b < l.length; b += 2) A[l[a] * m + l[b]] += w * l[a + 1] * l[b + 1];
     }
     let dmax = 0; for (let i = 0; i < m; i++) dmax = Math.max(dmax, A[i * m + i]);
     const saved = vars.map((i) => X[i]);
@@ -247,7 +249,7 @@ function lmSolve(eqs, X, maxIt) {
       // dx = -J^T y
       for (let i = 0; i < m; i++) {
         const vs = eqs[i].vars, g = J[i];
-        for (let k = 0; k < vs.length; k++) X[vs[k]] -= g[k] * yv[i];
+        for (let k = 0; k < vs.length; k++) X[vs[k]] -= (W ? W[vs[k]] : 1) * g[k] * yv[i];
       }
       const r2 = resid(), e2 = sumsq(r2);
       if (e2 < err) { r = r2; err = e2; lam = Math.max(lam / 10, 1e-12); improved = true; break; }
@@ -264,9 +266,11 @@ function lmSolve(eqs, X, maxIt) {
 function solveDoc(opts = {}) {
   const sys = buildSystem(opts.lock);
   for (const q of sys.consts) if (!(Math.abs(q.f()) < 1e-6)) return false;
-  let ok = true;
+  let ok = true, W = null;
+  // hold: ドラッグでつかんでいる点。できるだけ今の位置（マウスの所）に残す
+  if (opts.hold) { W = new Float64Array(sys.X.length).fill(1); for (const id of opts.hold) { const i = sys.idx[id]; if (i !== undefined) W[i] = W[i + 1] = 1e-4; } }
   for (const grp of components(sys.eqs, sys.X.length)) {
-    if (!lmSolve(grp, sys.X, opts.maxIt || 60)) { ok = false; break; }
+    if (!lmSolve(grp, sys.X, opts.maxIt || 60, W)) { ok = false; break; }
   }
   if (ok) sys.writeBack();
   return ok;
