@@ -205,7 +205,7 @@ cad/js/templates.js テンプレート（寸法・拘束つきで描く・選ぶ
 cad/js/strike-data.js JL の品（ストライク・エスカ SET.TK5LT）と EAL19-1 外形の形のデータ
 cad/manifest.webmanifest・cad/sw.js・cad/icons/ アプリとしてインストール（PWA）
 cad/js/esc-data.js  エスカッションの形のデータ
-cad/js/case-tpl.js  錠ケースの寸法（DA・LA・AL4M・ALN・AU・6AU・HM・TK5LT・ホテルカードロック、GOAL の LX・LG・HD・EM・EU。ストライクつき。2D のテンプレート用）
+cad/js/case-tpl.js  錠ケースの寸法（DA・LA・LH・6LH・AL4M・ALN・AU・6AU・HM・TK5LT・ホテルカードロック、GOAL の LX・LG・HD・EM・EU。ストライクつき。2D のテンプレート用）
 ```
 
 # LOCKSMITHCAD 3D（cad3d/）

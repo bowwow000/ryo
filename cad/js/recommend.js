@@ -110,7 +110,7 @@ function escFit(t, old, neu) {
 }
 function recommendEsc(old, neu) {
   // 名前か、説明の「…用」に新しい錠の名前がある品を先に
-  const key = neu.short.replace(/ .*/, ''), named = (t) => (new RegExp(`(^|[^A-Z0-9])${key}([^A-Z0-9]|$)`).test(t.name.replace(/^(NLS|JL|MIWA|GOAL) /, '') + ' ' + (/^[^。]*用/.exec(t.memo || '') || [''])[0]) ? 1 : 0);
+  const key = neu.short.replace(/ .*/, '').replace(/^6(?=[A-Z])/, ''), named = (t) => (new RegExp(`(^|[^A-Z0-9])${key}([^A-Z0-9]|$)`).test(t.name.replace(/^(NLS|JL|MIWA|GOAL) /, '') + ' ' + (/^[^。]*用/.exec(t.memo || '') || [''])[0]) ? 1 : 0);
   return TEMPLATES.filter((t) => t.kind === 'エスカッション').map((t) => { try { return escFit(t, old, neu); } catch (e) { console.error(e); return null; } }).filter(Boolean)
     .sort((a, b) => a.rank - b.rank || named(b.t) - named(a.t) || a.cost - b.cost || a.area - b.area);
 }
