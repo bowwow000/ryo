@@ -445,7 +445,13 @@ function ctxMenu(x, y, h) {
   if (h?.b) l.push(null, ...bodyMenu(h.b)); if (!h) l.push(c('sketch', 'スケッチを作成', 'S'), c('extrude', '押し出し', 'E'), c('measure', '測る', 'I'), null, ['元に戻す', undo, 'Ctrl+Z'], ['やり直し', redo, 'Ctrl+Y'], ['全体を表示', () => view.home(), 'F6']);
   if (sect) l.push(['断面をやめる', () => { sect = null; show(); }]); menu(x, y, l);
 }
-const bodyMenu = (b) => [['色を変える…', () => { sel = [{ k: 'body', b }]; startCmd('color'); }, 'A'], ['ボディの名前を変更', () => rename(b)], [visible(b) ? 'ボディを隠す' : 'ボディを表示', () => toggle(b)], ['ほかのボディを隠す', () => { for (const k of stateAt(end()).bodies.keys()) D.vis[k] = k === b; commit(); }], ['ボディを書き出す…', () => exportDialog([b])], ['ボディを削除', () => { insert({ type: 'remove', name: '削除', bodies: [b] }); sel = []; commit(); }]];
+// 右クリックから移動・コピー（いくつか選んだボディの上で押したら、選んだ全部が対象）
+function moveBody(b, copy) {
+  const l = sel.some((p) => p.k === 'body' && p.b === b) ? [...new Set(sel.filter((p) => p.k === 'body').map((p) => p.b))] : [b]; sel = l.map((q) => ({ k: 'body', b: q })); startCmd('move');
+  if (copy && cmd?.type === 'move') { const bb = l.map((q) => K.shapeInfo(cmd.base.bodies.get(q)).bb); cmd.feat.copy = true; cmd.feat.name = cmd.feat.name.replace('移動', 'コピー'); cmd.feat.d[0] = Math.ceil(Math.max(...bb.map((q) => q[1][0])) - Math.min(...bb.map((q) => q[0][0]))) + 10; show(); cmdPanel(); }   // 元と重なって見えなくならないように、横に並べて始める
+  $('cmd').querySelector('[data-num="d.0"]')?.select();
+}
+const bodyMenu = (b) => [['移動', () => moveBody(b, false), 'M'], ['コピー', () => moveBody(b, true)], null, ['色を変える…', () => { sel = [{ k: 'body', b }]; startCmd('color'); }, 'A'], ['ボディの名前を変更', () => rename(b)], [visible(b) ? 'ボディを隠す' : 'ボディを表示', () => toggle(b)], ['ほかのボディを隠す', () => { for (const k of stateAt(end()).bodies.keys()) D.vis[k] = k === b; commit(); }], ['ボディを書き出す…', () => exportDialog([b])], ['ボディを削除', () => { insert({ type: 'remove', name: '削除', bodies: [b] }); sel = []; commit(); }]];
 function rename(b) { const n = prompt('ボディの名前', bodyName(b)); if (n?.trim()) { D.names[b] = n.trim(); commit(); } }
 function toggle(id) { if (visible(id)) D.vis[id] = false; else delete D.vis[id]; sel = []; commit(); }
 function delSel() { if (tlSel) { delFeat(tlSel); return; } const b = [...new Set(sel.filter((s) => s.k === 'body').map((s) => s.b))]; if (b.length) { insert({ type: 'remove', name: '削除', bodies: b }); sel = []; commit(); } else if (sel.length) toast('面や角は消せません。ボディごと消すには、ダブルクリックで選んでから Delete'); }
