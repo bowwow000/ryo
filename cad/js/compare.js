@@ -30,7 +30,7 @@ async function overlayDXF(file) {
   if (!file) return;
   if (!/\.dxf$/i.test(file.name)) { toast('重ねられるのは DXF ファイルです'); return; }
   const shapes = importDXF(decodeDXF(await file.arrayBuffer()));
-  if (!shapes.length) { toast('読み込める図形がありませんでした'); return; }
+  if (!shapes.length) { toast('読み込める図形がありませんでした' + skippedNote(shapes)); return; }
   // 名前（レイヤー名の頭に付ける）: 既にあれば 2, 3 … を付ける
   const base = file.name.replace(/\.[^.]+$/, '').replace(/[:\s]+/g, '_').slice(0, 16) || '重ね';
   const used = new Set(overlayGroups());
@@ -50,7 +50,7 @@ async function overlayDXF(file) {
   sel = new Set(Object.keys(doc.ents).filter((id) => !before.has(id) && entEditable(doc.ents[id])).map((id) => 'e:' + id));
   renderLayers(); fitView(); redraw();
   const cn = { 1: '赤', 5: '青', 6: '紫', 3: '緑', 30: '橙' }[aci];
-  toast(`${name} を${cn}で重ねました（${n} 個・選択中）。キレイで整理 →「移動」で基準点を合わせられます`);
+  toast(`${name} を${cn}で重ねました（${n} 個・選択中）。キレイで整理 →「移動」で基準点を合わせられます${skippedNote(shapes)}`);
 }
 
 // ---------- 吸着: 端点・中心・交点・中点・線上 ----------
@@ -191,7 +191,10 @@ TOOLS.move = () => {
       if (!base) { base = sn; setHint(T.hint); redraw(); return; }
       const dx = sn.x - base.x, dy = sn.y - base.y;
       const { pts } = selMovePts();
-      const ok = commit(() => { for (const p of pts) { doc.pts[p].x += dx; doc.pts[p].y += dy; } });
+      const ok = commit(() => {
+        for (const p of pts) { doc.pts[p].x += dx; doc.pts[p].y += dy; }
+        for (const p of pts) { const q = doc.pts[p], a = q.follow && doc.pts[q.follow]; if (a) { q.fx = q.x - a.x; q.fy = q.y - a.y; } }   // 文字だけ動かしたときは、付いていく位置を覚え直す
+      });
       if (ok) toast(`移動しました（横 ${fmtNum(dx, 2)}・縦 ${fmtNum(dy, 2)}）`);
       base = null; cur = null; setTool('select');
     },

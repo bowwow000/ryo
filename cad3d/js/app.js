@@ -306,7 +306,7 @@ const SPECIAL = {
     cmd = { type: 'inter', title: '干渉', html: () => (out.length ? `<p>重なっている所: ${out.length} か所</p>${out.map((o, i) => `<div class="row"><span>${esc(o.t)}<br><small>${fmtNum(o.vol, 2)} mm³</small></span><button data-n="${i}">見る</button></div>`).join('')}` : '<p>ボディどうしの重なりはありません。</p><p class="note">面がぴったり接しているだけの所は、重なりに数えません。</p>'), click: (d) => { if (d.n !== undefined) { view.setTool(out[+d.n].shape, 'cut'); view.setBodies(lastBodies.map((b) => ({ ...b, opacity: 0.25 }))); } } };
     cmdPanel(); if (out.length) cmd.click({ n: 0 });
   },
-  dxf() { pickFile('.dxf', async (f) => { const sh = importDXF(decodeDXF(await f.arrayBuffer())); const keep = doc; let d, n; try { doc = newDoc(); n = addShapes(sh); d = clone(doc); } finally { doc = keep; } if (!n) { toast('図形が見つかりませんでした'); return; } insert({ type: 'sketch', name: f.name.replace(/\.dxf$/i, ''), plane: { kind: 'origin', p: 'XY' }, doc: d }); commit(); view.home(); toast('DXF をスケッチとして入れました。「押し出し」で立体にできます'); }); },
+  dxf() { pickFile('.dxf', async (f) => { const sh = importDXF(decodeDXF(await f.arrayBuffer())); const keep = doc; let d, n; try { doc = newDoc(); n = addShapes(sh); d = clone(doc); } finally { doc = keep; } if (!n) { toast('図形が見つかりませんでした'); return; } insert({ type: 'sketch', name: f.name.replace(/\.dxf$/i, ''), plane: { kind: 'origin', p: 'XY' }, doc: d }); commit(); view.home(); toast('DXF をスケッチとして入れました。「押し出し」で立体にできます' + skippedNote(sh)); }); },
   color() {   // ボディを選んで色を押す
     const bs = stateAt(end()).bodies; if (!bs.size) { toast('ボディがありません'); return; }
     let ids = [...new Set(sel.filter((s) => s.b && bs.has(s.b)).map((s) => s.b))]; const shown = [...bs.keys()].filter(visible); if (!ids.length && shown.length === 1) ids = shown;

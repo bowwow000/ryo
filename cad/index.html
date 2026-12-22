@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="LOCKSMITHCAD">
-  <link rel="stylesheet" href="style.css?v=202612212222">
+  <link rel="stylesheet" href="style.css?v=202612220935">
 </head>
 <body>
   <header id="ribbon">
@@ -71,6 +71,7 @@
             <tr><td>F</td><td>フィレット</td></tr>
             <tr><td>M</td><td>ミラー</td></tr>
             <tr><td>X</td><td>作図線の切替</td></tr>
+            <tr><td>W / Shift+M</td><td>移動（基準点 → 移動先） / 測る</td></tr>
             <tr><td>H</td><td>水平／垂直拘束</td></tr>
             <tr><td>数字キー</td><td>作図中に長さ・幅などを入力（Tab で次の欄）</td></tr>
             <tr><td>Enter</td><td>入力値で確定</td></tr>
@@ -81,6 +82,8 @@
             <tr><td>ホイール</td><td>拡大・縮小</td></tr>
             <tr><td>中ボタン / Space+ドラッグ</td><td>画面移動</td></tr>
             <tr><td>F6</td><td>全体表示</td></tr>
+            <tr><td>Ctrl+S / O / P</td><td>保存 / 開く / 印刷</td></tr>
+            <tr><td>指 2 本（スマホ）</td><td>ずらしてスクロール・広げて拡大</td></tr>
           </table>
           <p class="note">レイヤー: 行をクリックで作図するレイヤーに切替。目のボタンで表示／非表示、鍵のボタンでロック（選択・編集できなくなります）。名前はダブルクリックで変更、「⋯」で選択した図形の移動や削除。</p>
           <p class="note">青い線はまだ動ける（拘束が足りない）線、黒い線は形と位置が完全に決まった線です。寸法をダブルクリックすると値を変えられます。形がすでに決まっている所に付けた寸法は、形を動かさない「参照寸法」（括弧付き・グレー）になります。寸法を右クリックすると「形を決める」（オフにすると参照寸法）と「図面に出す」（オフにすると画面だけ・点線で表示）を切り替えられます。参照寸法の値は変えられません。</p>
@@ -95,25 +98,26 @@
     <span id="st-xy">X 0  Y 0</span>
     <span id="st-layer"></span>
     <span id="st-dof"></span>
+    <span id="st-save" hidden title="「保存」でファイルに残すか、使わないタブを閉じてください">⚠ 自動保存できていません</span>
     <span class="unit">単位: mm　<span id="st-ver"></span></span>
   </footer>
 
   <input type="file" id="file-open" accept=".json,.dxf" hidden>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/geom.js?v=202612212222"></script>
-  <script src="js/model.js?v=202612212222"></script>
-  <script src="js/hatch.js?v=202612212222"></script>
-  <script src="js/sheet.js?v=202612212222"></script>
-  <script src="js/solver.js?v=202612212222"></script>
-  <script src="js/dxf.js?v=202612212222"></script>
-  <script src="js/print.js?v=202612212222"></script>
-  <script src="js/app.js?v=202612212222"></script>
-  <script src="js/tidy.js?v=202612212222"></script>
-  <script src="js/esc-data.js?v=202612212222"></script>
-  <script src="js/strike-data.js?v=202612212222"></script>
-  <script src="js/templates.js?v=202612212222"></script>
-  <script src="js/compare.js?v=202612212222"></script>
-  <script src="js/embed.js?v=202612212222"></script>
+  <script src="js/geom.js?v=202612220935"></script>
+  <script src="js/model.js?v=202612220935"></script>
+  <script src="js/hatch.js?v=202612220935"></script>
+  <script src="js/sheet.js?v=202612220935"></script>
+  <script src="js/solver.js?v=202612220935"></script>
+  <script src="js/dxf.js?v=202612220935"></script>
+  <script src="js/print.js?v=202612220935"></script>
+  <script src="js/app.js?v=202612220935"></script>
+  <script src="js/tidy.js?v=202612220935"></script>
+  <script src="js/esc-data.js?v=202612220935"></script>
+  <script src="js/strike-data.js?v=202612220935"></script>
+  <script src="js/templates.js?v=202612220935"></script>
+  <script src="js/compare.js?v=202612220935"></script>
+  <script src="js/embed.js?v=202612220935"></script>
 </body>
 </html>

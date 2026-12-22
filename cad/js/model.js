@@ -261,6 +261,7 @@ function mergePts(keep, drop) {
     const c = doc.cons[id];
     for (const k of PT_FIELDS) if (c[k] === drop) c[k] = keep;
   }
+  for (const id in doc.pts) if (doc.pts[id].follow === drop) doc.pts[id].follow = keep;
   delete doc.pts[drop];
   cleanup();
 }
@@ -295,6 +296,15 @@ function extract(entIds) {
 function insertClip(clip, dx, dy) {
   const map = {};
   for (const id in clip.pts) { const p = clip.pts[id]; map[id] = addPt(p.x + dx, p.y + dy, p.anno ? { anno: true } : p.user ? { user: true, layer: doc.curLayer } : undefined); }
+  for (const id in clip.pts) {   // 図形に付いて動く文字: 貼り付けた先でも一緒に動くようにする
+    const p = clip.pts[id]; if (!p.follow) continue;
+    let f = p.follow;
+    if (!map[f]) {   // 原点など、相手の点が入っていないとき: 一緒に貼る図形のいちばん近い点に付け替える
+      f = null; let d = Infinity;
+      for (const k in clip.pts) { const q = clip.pts[k]; if (!q.anno && G.dist(p, q) < d) { d = G.dist(p, q); f = k; } }
+    }
+    if (f) Object.assign(doc.pts[map[id]], { follow: map[f], fx: p.x - clip.pts[f].x, fy: p.y - clip.pts[f].y });
+  }
   const emap = {}, newIds = [];
   for (const id in clip.ents) {
     const e = { ...clip.ents[id] };
@@ -320,7 +330,7 @@ function docBBox(includeOrigin = true) {
     if (e.type === 'circle') { const c = PT(e.c); addP({ x: c.x - e.r, y: c.y - e.r }); addP({ x: c.x + e.r, y: c.y + e.r }); }
     else for (const p of entSamples(e, 16)) addP(p);
   }
-  for (const id in doc.pts) if (doc.pts[id].user || (includeOrigin && id === 'O')) addP(doc.pts[id]);
+  for (const id in doc.pts) if ((doc.pts[id].user && layerById(doc.pts[id].layer).visible !== false) || (includeOrigin && id === 'O')) addP(doc.pts[id]);
   if (!isFinite(x0)) return null;
   return { x0, y0, x1, y1 };
 }

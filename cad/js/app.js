@@ -78,7 +78,6 @@ function reanalyze() {
 }
 function autosave() {
   if (EMBED) return;
-  try { localStorage.setItem(DOC_KEY, snapshot()); } catch { /* 容量オーバーなど */ }
   saveTabDoc(); saveTabIndex(); renderTabs();
 }
 function pushUndo(before) {
@@ -1010,6 +1009,7 @@ function detachPoint(pid) {
       const np = addPt(P0.x, P0.y);
       for (const e of users) swap(e, pid, np);
       for (const id in doc.cons) { const c = doc.cons[id]; for (const f of PT_FIELDS) if (c[f] === pid) c[f] = np; }
+      for (const id in doc.pts) if (doc.pts[id].follow === pid) doc.pts[id].follow = np;   // 注記も図形の方に付ける
     }) && toast('原点から切り離しました（図形をドラッグして動かせます）');
     return;
   }
@@ -1065,10 +1065,12 @@ function editDim(cid) {
 function setDimValue(cid, v) {
   if (commit(() => { doc.cons[cid].v = v; }, { quiet: true })) return true;
   // 一気に変えると解けないことがあるので少しずつ変える
-  return commit(() => {
+  const ok = commit(() => {
     const c = doc.cons[cid]; const v0 = c.v;
     for (let i = 1; i <= 12; i++) { c.v = v0 + (v - v0) * i / 12; if (!solveAll()) return false; }
-  }, { msg: 'この値では形を作れません' });
+  }, { quiet: true });
+  if (!ok) toast('この値では形を作れません（ほかの寸法や拘束と合いません）。元の値に戻しました');
+  return ok;
 }
 
 // ============================================================
@@ -1871,7 +1873,7 @@ function trimShape(plan) {
   return { type: 'arc', c, r, a0, a1 };
 }
 function cutPoint(cut) {
-  for (const id in doc.pts) if (G.dist(doc.pts[id], cut) < 1e-6) return id;
+  for (const id in doc.pts) if (!doc.pts[id].anno && G.dist(doc.pts[id], cut) < 1e-6) return id;
   const id = addPt(cut.x, cut.y);
   addCon({ type: 'on', p: id, e: cut.other });
   return id;
@@ -2508,12 +2510,12 @@ async function onFileChosen(file) {
   const buf = await file.arrayBuffer();
   if (/\.dxf$/i.test(file.name)) {
     const shapes = importDXF(decodeDXF(buf));
-    if (!shapes.length) { toast('読み込める図形がありませんでした'); return; }
+    if (!shapes.length) { toast('読み込める図形がありませんでした' + skippedNote(shapes)); return; }
     useTabFor(name);   // 新しいタブで開く（今のタブが空ならそこに）
     let n = 0;
     commit(() => { doc = newDoc(); n = addShapes(shapes); });
     fileName = name; autosave();
-    toast(`DXF から ${n} 個の図形を読み込みました（別のタブへはコピー＆貼り付けで）`);
+    toast(`DXF から ${n} 個の図形を読み込みました（別のタブへはコピー＆貼り付けで）${skippedNote(shapes)}`);
     sel.clear(); fitView();
   } else {
     const d = safeJSON(new TextDecoder().decode(buf));
@@ -2693,7 +2695,7 @@ function closeMenu() { const m = $('#pop-menu'); if (m) m.remove(); document.rem
 let toastTimer = 0;
 function toast(msg) {
   const el = $('#toast'); el.textContent = msg; el.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), Math.max(2600, String(msg).length * 80));   // 長い文は長めに出す
 }
 function setHint(t) { $('#hint').textContent = t || ''; }
 function updateStatus() {
@@ -2995,9 +2997,20 @@ function edgeScroll(ev, sx, sy) {
 function stopEdgeScroll() { edgeRun = null; }
 cv.addEventListener('lostpointercapture', stopEdgeScroll);
 window.addEventListener('pointerup', stopEdgeScroll, true);
-window.addEventListener('blur', stopEdgeScroll);
+window.addEventListener('blur', () => { stopEdgeScroll(); spaceDown = false; });
 document.addEventListener('visibilitychange', stopEdgeScroll);
-cv.addEventListener('pointercancel', (ev) => { if (ev.pointerType === 'touch') { touches.delete(ev.pointerId); if (touches.size < 2) touchGesture = null; if (!touches.size) touchRest = false; if (touchPending && touchPending.ev.pointerId === ev.pointerId) { clearTimeout(touchPending.timer); touchPending = null; } } });
+// 途中で操作を取り上げられたとき（着信・通知・システムの操作など）: 動かしかけた分は元に戻す
+cv.addEventListener('pointercancel', (ev) => {
+  stopEdgeScroll();
+  if (pan) { pan = null; cv.style.cursor = ''; }
+  if (ev.pointerType === 'touch') {
+    touches.delete(ev.pointerId);
+    if (touchPending && touchPending.ev.pointerId === ev.pointerId) { clearTimeout(touchPending.timer); touchPending = null; }
+    if (touches.size < 2) touchGesture = null; else startGesture();
+    touchRest = touches.size === 1;
+  }
+  if (tool && tool.abort) tool.abort();
+});
 cv.addEventListener('pointerup', (ev) => {
   if (ev.pointerType === 'touch' && touchUp(ev)) return;
   stopEdgeScroll();
@@ -3099,9 +3112,28 @@ function saveTabIndex() {
   if (EMBED) return;
   if (!tabs.length) return;
   const t = tabs[tabIdx]; if (t) { t.name = fileName; t.view = { ...view }; }
-  try { localStorage.setItem(TABS_KEY, JSON.stringify({ active: tabIdx, tabs: tabs.map((x) => ({ id: x.id, name: x.name, view: x.view })) })); } catch { /* */ }
+  try {
+    // 別の窓で開いているタブは残す（あとから保存した窓が、もう一方の窓のタブを消さないように）
+    const mine = new Set(tabs.map((x) => x.id)), old = safeJSON(localStorage.getItem(TABS_KEY));
+    const others = (old && Array.isArray(old.tabs) ? old.tabs : []).filter((x) => !mine.has(x.id) && (TABS_KEY + '.' + x.id) in localStorage);
+    localStorage.setItem(TABS_KEY, JSON.stringify({ active: tabIdx, tabs: [...tabs.map((x) => ({ id: x.id, name: x.name, view: x.view })), ...others] }));
+  } catch { /* 図面の保存（saveTabDoc）の方で知らせる */ }
 }
-function saveTabDoc() { if (EMBED) return; const t = tabs[tabIdx]; if (t) try { localStorage.setItem(tabDocKey(t), snapshot()); } catch { /* 容量オーバー */ } }
+function saveTabDoc() {
+  if (EMBED) return;
+  const t = tabs[tabIdx]; if (!t) return;
+  const put = () => { try { localStorage.setItem(tabDocKey(t), snapshot()); return true; } catch { return false; } };
+  let ok = put();
+  if (!ok && localStorage.getItem(DOC_KEY) !== null) { localStorage.removeItem(DOC_KEY); ok = put(); }   // 以前の版の控えを消して空ける
+  const el = $('#st-save'); const was = el && !el.hidden;
+  if (el) el.hidden = ok;
+  if (!ok && !was) setTimeout(() => toast('ブラウザの保存容量がいっぱいで、自動保存できません。「保存」でファイルに残すか、使わないタブを閉じてください'), 0);
+}
+// 同じ図面を別の窓でも直しているとき: あとから保存した方だけが残るので知らせる
+window.addEventListener('storage', (ev) => {
+  const t = tabs[tabIdx];
+  if (!EMBED && t && ev.key === tabDocKey(t) && ev.newValue && ev.newValue !== snapshot()) toast('この図面は別の窓でも変更されています。両方で直すと片方の変更が消えるので、どちらかを閉じてください');
+});
 // 今のタブの中身をしまう
 function stashTab() {
   const t = tabs[tabIdx]; if (!t) return;

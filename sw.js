@@ -1,5 +1,5 @@
 // オフライン対応（アプリ本体をキャッシュ）
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = `genba-pin-${VERSION}`;
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './db.js', './cloud.js', './report-pdf.js', './manifest.webmanifest',
@@ -25,8 +25,10 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
 
   if (url.origin !== location.origin) return;
-  // LOCKSMITHCAD（/cad/）は別アプリなので対象外
-  if (url.pathname.includes('/cad/')) return;
+  // LOCKSMITHCAD（cad/・cad3d/・試し版の preview/）は別アプリなので対象外。
+  // 入れてしまうと、別アプリを開いたときに現場ピンの画面を返してしまう
+  const rel = url.pathname.slice(new URL(self.registration.scope).pathname.length);
+  if (/^(cad|cad3d|preview)(\/|$)/.test(rel)) return;
 
   // アプリ本体: キャッシュを即返しつつ裏で更新（stale-while-revalidate）
   e.respondWith(
