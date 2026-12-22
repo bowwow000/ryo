@@ -50,8 +50,8 @@ const CMD = {
   hole: { title: '穴', hint: '平らな面の上をクリック（円の中心・角・スケッチの点にくっつく）', def: () => ({ pos: [], kind: 'plain', d: 4, d2: 8, ang2: 90, h2: 3, all: true, depth: 10 }), main: 'd', fields: [{ sel: 'pos', label: '位置', want: ['point', 'face', 'flat'], multi: true }, { pos: true },
     { seg: 'kind', label: '種類', opts: [['plain', '単純'], ['csk', '皿'], ['cbore', 'ザグリ']] }, { num: 'd', label: '直径 φ' }, { num: 'd2', label: '皿・ザグリの直径 φ', show: (f) => f.kind !== 'plain' }, { num: 'ang2', label: '皿の角度', unit: '°', show: (f) => f.kind === 'csk' }, { num: 'h2', label: 'ザグリの深さ', show: (f) => f.kind === 'cbore' },
     { seg: 'all', label: '深さ', opts: [[true, '貫通'], [false, '距離']] }, { num: 'depth', label: '深さ', show: (f) => !f.all }] },
-  fillet: { title: 'フィレット', hint: '丸める角を選ぶ（面を選ぶとまわりの角すべて）', def: () => ({ edges: [], r: 2 }), main: 'r', fields: [{ sel: 'edges', label: '角・面', want: ['edge', 'face'], multi: true }, { num: 'r', label: '半径' }] },
-  chamfer: { title: '面取り', hint: '面取りする角を選ぶ（面を選ぶとまわりの角すべて）', def: () => ({ edges: [], r: 1 }), main: 'r', fields: [{ sel: 'edges', label: '角・面', want: ['edge', 'face'], multi: true }, { num: 'r', label: '距離' }] },
+  fillet: { title: 'フィレット', hint: '丸める角を選び、矢印を引くか数字を入れる（面を選ぶとまわりの角すべて）', def: () => ({ edges: [], r: 2 }), main: 'r', fields: [{ sel: 'edges', label: '角・面', want: ['edge', 'face'], multi: true }, { num: 'r', label: '半径' }] },
+  chamfer: { title: '面取り', hint: '面取りする角を選び、矢印を引くか数字を入れる（面を選ぶとまわりの角すべて）', def: () => ({ edges: [], r: 1 }), main: 'r', fields: [{ sel: 'edges', label: '角・面', want: ['edge', 'face'], multi: true }, { num: 'r', label: '距離' }] },
   shell: { title: 'シェル', hint: '開ける面を選ぶ', def: () => ({ faces: [], t: 2 }), main: 't', fields: [{ sel: 'faces', label: '開ける面', want: ['face'], multi: true }, { num: 't', label: '内側の厚み' }] },
   move: { title: '移動・コピー', hint: 'ボディを選び、動かす量を入れる', def: () => ({ bodies: [], d: [0, 0, 0], rot: [0, 0, 0], copy: false }), fields: [BODIES, ...['X', 'Y', 'Z'].map((a, i) => ({ num: 'd.' + i, label: a + ' 移動' })), ...['X', 'Y', 'Z'].map((a, i) => ({ num: 'rot.' + i, label: a + ' 軸の回転', unit: '°' })), { chk: 'copy', label: 'コピーを作る' }] },
   mirror: { title: 'ミラー', hint: 'ボディを選び、対称面を選ぶ', def: () => ({ bodies: [], plane: null, op: 'new' }), fields: [BODIES, { sel: 'plane', label: '対称面', want: ['plane', 'face', 'flat'] }, { pop: 'op', label: '操作', opts: OPS.slice(0, 2) }] },
@@ -131,7 +131,8 @@ function arrow() {
   const f = cmd?.feat, box = $('dimbox'); let a = null;
   if (f && f.type === 'extrude' && f.profiles.length && !f.all) try { const q = K.profileAnchor(cmd.base, K.context(D.feats), f.profiles), half = f.mode === 'sym' ? 2 : 1; a = { ...q, dir: q.z, d: f.dist / half, on: (d) => setNum('dist', d * half) }; } catch { /* */ }
   if (f && f.type === 'plane' && f.plane) try { const q = K.planeFrame(cmd.base, f.plane); a = { p: q.o, dir: q.z, d: f.d, on: (d) => setNum('d', d) }; } catch { /* */ }
-  view.setArrow(a); box.hidden = !a; if (a && !box.contains(document.activeElement)) box.innerHTML = `<input type="text" inputmode="decimal" aria-label="距離" value="${fmtNum(K2(f, CMD[f.type].main))}">`;
+  if (f && ['fillet', 'chamfer'].includes(f.type) && f.edges.length) try { const q = K.edgeAnchor(cmd.base, f.edges, view.toEye(), f.type); if (q) a = { ...q, d: f.r * q.k, on: (d) => setNum('r', Math.max(0.1, +(d / q.k).toFixed(4))) }; } catch (e) { console.warn(e); }
+  view.setArrow(a); box.hidden = !a; if (a && !box.contains(document.activeElement)) box.innerHTML = `<input type="text" inputmode="decimal" aria-label="${f.type === 'fillet' ? '半径' : '距離'}" value="${fmtNum(K2(f, CMD[f.type].main))}">`;
 }
 const K2 = (o, p) => p.split('.').reduce((x, k) => x?.[k], o);
 const put = (o, p, v) => { const k = p.split('.'), l = k.pop(); k.reduce((x, y) => x[y], o)[l] = v; };
@@ -375,7 +376,7 @@ function listen() {
   }, true);
   cv.addEventListener('pointermove', (e) => {
     const [x, y] = evp(e), touch = e.pointerType === 'touch';
-    if (drag) { const s = view.alongArrow(x, y); if (s !== null) { const st = 10 ** Math.floor(Math.log10(Math.max(1e-3, view.mmPerPx * 8))), d = Math.round((s + drag.off) / st) * st; if (Math.abs(d) > 1e-9) view.arrow.on(+d.toFixed(4)); } return; }
+    if (drag) { const s = view.alongArrow(x, y); if (s !== null) { const st = 10 ** Math.floor(Math.log10(Math.max(1e-3, view.mmPerPx * 8))), k = view.arrow.k || 1, d = Math.round((s + drag.off) / k / st) * st * k; if (Math.abs(d) > 1e-9) view.arrow.on(+d.toFixed(6)); } return; }
     if (e.buttons || touch || sketching) return;
     if (cmd?.type === 'measure' || cmd?.type === 'hole') { const q = view.snap(x, y); $('tip').hidden = !q; if (q) { $('tip').textContent = q.label; $('tip').style.left = x + 'px'; $('tip').style.top = y + 'px'; } if (cmd.type === 'measure') return; }
     cv.style.cursor = cmd?.feat && view.arrowHit(x, y) ? 'grab' : ''; const h = view.pick(x, y, want()); if (pickKey(h) !== pickKey(hover)) { hover = h; paint(); }
@@ -574,7 +575,7 @@ ribbon();
 if (innerWidth <= 760) folded = { b: true, s: true };
 try {
   await K.initKernel(new URL('../vendor/opencascade.wasm?v=1.2.1', import.meta.url).href);
-  view = new View(cv, $('viewcube')); view.onframe = () => { const a = view.arrow, b = $('dimbox'); if (!a || b.hidden) return; const s = view.screen(V.add(a.p, V.mul(a.dir, a.d + (a.d < 0 ? -1 : 1) * 40 * view.mmPerPx))); b.style.left = s[0] + 'px'; b.style.top = s[1] + 'px'; };
+  view = new View(cv, $('viewcube')); view.onframe = () => { const a = view.arrow, b = $('dimbox'); if (!a || b.hidden) return; const s = view.screen(V.add(a.p, V.mul(a.dir, a.d + (a.d < 0 ? -1 : 1) * 40 * view.mmPerPx))); const o = view.screen(V.add(a.p, V.mul(a.dir, a.d))); b.classList.toggle('left', s[0] < o[0] - 4); b.style.left = s[0] + 'px'; b.style.top = s[1] + 'px'; };
   listen(); try { rebuild(); } catch (e) { console.error(e); toast('前回のデザインを開けなかったので、新しく始めます'); D = blank(); rebuild(); }
   view.home(0); $('busy').hidden = true;
   const fr = $('sk'), src = `../cad/?embed=1&v=${ver?.[1] ? ver[0].slice(2) : ''}`; let tries = 0; fr.hidden = false; fr.addEventListener('load', () => { SK = fr.contentWindow.SKETCH || null; if (!sketching && document.activeElement === fr) cv.focus(); if (!SK) { if (tries++ < 3) setTimeout(() => { fr.src = src + '&r=' + tries; }, 800 * tries); else toast('スケッチ画面を読み込めませんでした。ページを読み込み直してください'); } }); fr.src = src;

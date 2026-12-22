@@ -247,6 +247,23 @@ function edgeOp(st, f, op, r, msg) {
     const out = occ(() => s[op]({ filter: new R.EdgeFinder().inList(E), radius: r }), msg); if (!out.solids.length || !(vol(out) > 0)) throw new Error(msg); put(st, b, out);
   }
 }
+// フィレット・面取りの矢印: 角から面に沿って内へ向かう線。to = 見ている人への向き（正面を向いた、矢印が長く見える面を使う）
+// k = 半径 1 あたりに角から離れる量（直角なら 1）
+export function edgeAnchor(st, refs, to, op) {
+  const x = refs[0], q = need(st, x), s = st.bodies.get(q.b), { edges, faces } = shapeInfo(s), F = faces.map((f) => new Set(f.edges.map((e) => e.hashCode)));
+  const list = x.k === 'edge' ? [edges[q.i]] : edges.filter((e) => F[q.i].has(e.hashCode)); let best = null;
+  for (const e of list) {
+    const fs = faces.filter((_, i) => F[i].has(e.hashCode)); if (fs.length !== 2) continue;   // 筒の継ぎ目などは丸められない
+    for (const t of V.dist(tup(e.pointAt(0)), tup(e.pointAt(1))) < 1e-7 ? [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875] : [0.5]) {
+      const p = tup(e.pointAt(t)), tan = V.norm(tup(e.tangentAt(t)));
+      fs.forEach((f, i) => { const n = tup(f.normalAt(p)), dir = V.norm(V.cross(n, tan)), sc = Math.sqrt(Math.max(0, 1 - V.dot(dir, to) ** 2)) + (V.dot(n, to) > 0.05 ? 1 : 0); if (!best || sc > best.sc + 1e-6) best = { sc, p, tan, fs: i ? [fs[1], fs[0]] : fs }; });
+    }
+  }
+  if (!best) return null;
+  const into = (f) => { const d = V.norm(V.cross(tup(f.normalAt(best.p)), best.tan)), h = Math.min(0.05, V.len(shapeInfo(s).size) / 1000), off = (g) => R.measureDistanceBetween(R.makeVertex(V.add(best.p, V.mul(d, g * h))), f); return off(1) <= off(-1) ? d : V.mul(d, -1); };
+  const a = into(best.fs[0]), b = into(best.fs[1]), half = Math.acos(Math.max(-1, Math.min(1, V.dot(a, b)))) / 2;
+  return { p: best.p, dir: a, k: op === 'chamfer' ? 1 : Math.max(0.1, Math.min(10, 1 / Math.tan(Math.max(0.05, half)))) };
+}
 export function holePoints(st, f, ctx) {
   return f.pos.map((h) => {
     if (h.sk) { const sk = ctx.feat(h.sk), fr = st.frames.get(h.sk), p = sk?.doc.pts[h.pt]; if (!p || !fr) throw new Error('穴の位置の点が見つかりません'); return { p: toWorld(fr, p.x, p.y), z: V.mul(fr.z, f.flip ? -1 : 1) }; }

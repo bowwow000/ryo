@@ -196,6 +196,7 @@ export class View {
     const m = (g) => { const x = new TH.Mesh(g, new TH.MeshBasicMaterial({ color: '#1d7bf0', depthTest: false, transparent: true })); x.renderOrder = 10; return x; };
     this.shaft = m(new TH.CylinderGeometry(1.6, 1.6, 34, 12).translate(0, 17, 0)); this.head = m(new TH.ConeGeometry(6, 16, 20).translate(0, 42, 0)); this.g.arrow.add(this.shaft, this.head); this.draw();
   }
+  toEye() { return new TH.Vector3(0, 0, 1).applyQuaternion(this.cam.quaternion).toArray(); }
   sizeArrow() { const a = this.arrow; if (!a) return; const g = this.g.arrow, s = a.d < 0 ? -1 : 1; g.position.copy(v3(V.add(a.p, V.mul(a.dir, a.d)))); g.quaternion.setFromUnitVectors(new TH.Vector3(0, 1, 0), v3(V.mul(a.dir, s))); g.scale.setScalar(this.mmPerPx); }
   arrowHit(x, y, touch) { const a = this.arrow; if (!a) return false; const p = V.add(a.p, V.mul(a.dir, a.d)), q = V.add(p, V.mul(a.dir, (a.d < 0 ? -50 : 50) * this.mmPerPx)), A = this.screen(p), B = this.screen(q), l = (B[0] - A[0]) ** 2 + (B[1] - A[1]) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * (B[0] - A[0]) + (y - A[1]) * (B[1] - A[1])) / l)); return Math.hypot(A[0] + (B[0] - A[0]) * t - x, A[1] + (B[1] - A[1]) * t - y) < (touch ? 22 : 11); }
   alongArrow(x, y) {   // 画面の点に一番近い、矢印の線の上の位置
