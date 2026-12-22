@@ -85,10 +85,10 @@ export function profileMarks(profile) {
 }
 
 // ---------- テンプレート（cad/js/esc-data.js・strike-data.js の形）から ----------
+const arcs = (l) => ({ segs: l.map((g) => ({ ...g, s: G.wrap2pi(G.ang(G.sub(g.b, g.c)) - G.ang(G.sub(g.a, g.c))) })) });   // geom.js の円弧の並び → 輪郭
 export function templateProfile(t) {
   const o = t.outline, holes = [];
   let outer;
-  const arcs = (l) => ({ segs: l.map((g) => ({ ...g, s: G.wrap2pi(G.ang(G.sub(g.b, g.c)) - G.ang(G.sub(g.a, g.c))) })) });
   if (o.type === 'circle') outer = circleLoop(0, 0, o.D / 2);
   else if (o.type === 'curved') outer = arcs(curvedPlate(o).outer);
   else {
@@ -108,6 +108,11 @@ export function templateProfile(t) {
       holes.push({ loop: circleLoop(x, y, (t.screwD || ESC_RULE.screwD) / 2, false), csk: t.screwCsk || ESC_RULE.screwCsk });
   }
   return [{ outer, holes }];
+}
+// まわりの縁（EAL19-1）: 外周と内側の線の間。h = 扉側の面からの高さ。縁のない板は null
+export function templateRim(t) {
+  const o = t.outline; if (!o.rim) return null;
+  const g = curvedPlate(o); return { h: o.rim.h, profile: [{ outer: arcs(g.outer), holes: [{ loop: reverseLoop(arcs(g.inner)) }] }] };
 }
 export function templateThickness(t) { const m = /t\s*(\d+(?:\.\d+)?)/.exec(t.material || ''); return m ? +m[1] : 1.5; }
 
