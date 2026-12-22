@@ -146,8 +146,10 @@ function buildBodies() {
     const m = P.profileMarks(p.profile), pr = { name: p.name, profile: p.profile, t: p.t, frame };
     if (p.face === 'free') { const b = P.profileBox(p.profile); fx += b.x1 - b.x0 + 25; }
     const prisms = [pr], marks = pts([...m.holes, ...m.corners], frame, p.t);
-    if (topOf(p) > p.t) {   // 縁は板の上に載せる
-      prisms.push({ name: '縁', profile: p.rim.profile, t: p.rim.h - p.t, frame: { ...frame, o: S.framePt(frame, [0, 0, p.t]) } });
+    if (p.rim?.core && p.rim.h < p.t) {   // 中央が高く、縁が低い
+      pr.profile = p.rim.core; if (p.rim.h > 0) prisms.push({ name: '縁', profile: p.rim.profile, t: p.rim.h, frame, dz: 0 });
+    } else if (topOf(p) > p.t) {   // 縁は板の上に載せる
+      prisms.push({ name: '縁', profile: p.rim.profile, t: p.rim.h - p.t, dz: p.t, frame: { ...frame, o: S.framePt(frame, [0, 0, p.t]) } });
       for (const c of P.profileMarks(p.rim.profile).corners) marks.push({ p: S.framePt(frame, [c.x, c.y, p.rim.h]), label: '縁の角' });
     }
     push({ key: 'p' + p.id, name: p.name, color: COLORS[i % COLORS.length], opacity: 1, prisms, solid: S.unionSolids(prisms.map(S.prismSolid)), marks });
@@ -455,10 +457,11 @@ function addAndShow(part, face) { addPlate(st, part, face); commit(); setView('i
 function tplDialog() {
   dlg.innerHTML = `<h3>テンプレートから板を追加</h3><input type="text" placeholder="絞り込み（例: AU、LA、90×250、φ38）" aria-label="絞り込み"><div class="grid"></div><button class="cancel">閉じる</button>`;
   const g = dlg.querySelector('.grid'), size = (o) => (o.type === 'circle' ? `φ${o.D}` : `${o.W}×${o.H}`);
-  const hay = (t) => `${t.name} ${t.code || ''} ${size(t.outline)} ${(t.features || []).map((f) => (f.d ? 'φ' + f.d : '')).join(' ')}`.toLowerCase();
+  const hay = (t) => `${t.kind} ${t.name} ${t.code || ''} ${size(t.outline)} ${(t.features || []).map((f) => (f.d ? 'φ' + f.d : '')).join(' ')}`.toLowerCase();
   const list = (q) => { const w = q.toLowerCase().replace(/[x*]/g, '×').split(/\s+/).filter(Boolean); g.innerHTML = TPL.filter((t) => w.every((x) => hay(t).replace(/x/g, '×').includes(x))).map((t) => `<button data-t="${t.id}">${P.profileSVG(P.templateProfile(t))}<span>${esc(t.name.replace('エスカッション ', ''))}<br>${size(t.outline)}</span></button>`).join('') || '<p class="note">見つかりません</p>'; };
   dlg.querySelector('input').addEventListener('input', (e) => list(e.target.value)); list('');
-  g.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; const strike = TPL.find((t) => t.id === b.dataset.t).kind === 'ストライク'; addAndShow(fromTemplate(b.dataset.t), strike ? 'free' : 'out'); });
+  g.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; const strike = TPL.find((t) => t.id === b.dataset.t).kind !== 'エスカッション';   // 扉に付けない品は単品で置く
+    addAndShow(fromTemplate(b.dataset.t), strike ? 'free' : 'out'); });
   dlg.showModal();
 }
 function addShapesPart(shapes, name) {
@@ -496,9 +499,9 @@ function exportData(kind, what, lay) {
     if (lay !== 'flat' || !b.prisms) return b;
     // 寝かせる: 板は裏を下に、ケースは側面を下に（フロントの幅の分だけ持ち上げる）
     const main = b.prisms[0], z = b.key === 'case' ? Math.max(st.case.dims.frontW / 2, st.case.dims.thick / 2) : 0;
-    const bx = P.profileBox(main.profile);
+    const bx = P.profileBox(b.prisms[1]?.dz === 0 ? b.prisms[1].profile : main.profile);
     let prisms;
-    if (b.key !== 'case') { prisms = b.prisms.map((q, i) => ({ ...q, frame: { o: [x - bx.x0, -bx.y0, i ? main.t : 0], x: [1, 0, 0], y: [0, 1, 0] } })); x += bx.x1 - bx.x0 + 5; }
+    if (b.key !== 'case') { prisms = b.prisms.map((q) => ({ ...q, frame: { o: [x - bx.x0, -bx.y0, q.dz || 0], x: [1, 0, 0], y: [0, 1, 0] } })); x += bx.x1 - bx.x0 + 5; }
     else { const inv = b.prisms.map((q) => turned(q.frame)); prisms = b.prisms.map((q, i) => ({ ...q, frame: { ...inv[i], o: [inv[i].o[0] + x - bx.x0, inv[i].o[1] + st.case.dims.frontBottom, inv[i].o[2] + z] } })); x += bx.x1 - bx.x0 + st.case.dims.frontT + 5; }
     return { ...b, prisms, solid: null };
   });

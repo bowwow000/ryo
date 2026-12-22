@@ -503,12 +503,20 @@ function sketchDxf(f) { if (!SK) { toast('準備中です。少し待ってか�
 // ============================================================
 const dlg = $('dlg'); dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('.cancel')) dlg.close(); });
 const tplSize = (o) => (o.type === 'circle' ? `φ${o.D}` : `${o.W}×${o.H}`), tplT = (t) => { const m = /t\s*(\d+(?:\.\d+)?)/.exec(t.material || ''); return m ? +m[1] : 1.5; };
-function tplSvg(t) { const o = t.outline, c = o.type === 'circle', W = c ? o.D : o.W, H = c ? o.D : o.H, k = c ? W / 2 : 0, d = (o.W - (o.Wt || o.W)) / 2, y = (v) => H - v - k, arcs = (l) => `M${l[0].a.x} ${y(l[0].a.y)}` + l.map((g) => `A${g.r} ${g.r} 0 ${G.wrap2pi(G.ang(G.sub(g.b, g.c)) - G.ang(G.sub(g.a, g.c))) > Math.PI ? 1 : 0} 0 ${g.b.x} ${y(g.b.y)}`).join('') + 'z', cp = o.type === 'curved' && curvedPlate(o); const f = (t.features || []).map((q) => (q.type === 'circle' ? `<circle cx="${q.x + k}" cy="${y(q.y)}" r="${q.d / 2}"/>` : q.w ? `<rect x="${q.x - q.w / 2}" y="${y(q.y) - q.h / 2}" width="${q.w}" height="${q.h}"/>` : q.type === 'lever' ? `<path d="${arcs(leverHole(q))}"/><circle cx="${q.x}" cy="${y(q.y + q.hp / 2)}" r="${q.hd / 2}"/><circle cx="${q.x}" cy="${y(q.y - q.hp / 2)}" r="${q.hd / 2}"/>` : '')).join(''); return `<svg viewBox="${-W * 0.05} ${-H * 0.03} ${W * 1.1} ${H * 1.06}" stroke="#1d4f91" stroke-width="1.2" fill="#fff"><g vector-effect="non-scaling-stroke">${c ? `<circle cx="${k}" cy="${k}" r="${k}" fill="#dfe6ee"/>` : cp ? `<path d="${arcs(cp.outer)}" fill="#dfe6ee"/>${cp.inner ? `<path d="${arcs(cp.inner)}" fill="none"/>` : ''}` : `<path d="M0 ${H}L${d} 0H${W - d}L${W} ${H}z" fill="#dfe6ee"/>`}${f}</g></svg>`; }
+function tplSvg(t) {
+  const o = t.outline, c = o.type === 'circle', W = c ? o.D : o.W, H = c ? o.D : o.H, k = c ? W / 2 : 0, y = (v) => H - v - k;
+  const big = (g) => (G.wrap2pi(G.ang(G.sub(g.b, g.c)) - G.ang(G.sub(g.a, g.c))) > Math.PI ? 1 : 0), circ = (q, a = '') => `<circle cx="${q.x + k}" cy="${y(q.y)}" r="${q.r}"${a}/>`;
+  const path = (l, a = '') => `<path d="M${l[0].a.x + k} ${y(l[0].a.y)}${l.map((g) => `${g.c ? `A${g.r} ${g.r} 0 ${big(g)} 0 ` : 'L'}${g.b.x + k} ${y(g.b.y)}`).join('')}z"${a}/>`;
+  const f = (t.features || []).map((q) => { const l = featureLoops(q); return l ? l.map((e) => (e.circle ? circ(e.circle) : path(e.chain))).join('') : q.w ? `<rect x="${q.x + k - q.w / 2}" y="${y(q.y) - q.h / 2}" width="${q.w}" height="${q.h}"${q.type === 'slot' ? ` rx="${Math.min(q.w, q.h) / 2}"` : ''}/>` : ''; }).join('');
+  const bg = ' fill="#dfe6ee"', no = ' fill="none"', d = (W - (o.Wt || W)) / 2;
+  const base = c ? circ({ x: 0, y: 0, r: k }, bg) + (o.rim ? circ({ x: 0, y: 0, r: k - o.rim.w }, no) : '') : OUTLINE_CHAINS[o.type] ? path(OUTLINE_CHAINS[o.type](o), bg) + (o.rim ? path(curvedPlate(o).inner, no) : '') : `<path d="M0 ${H}L${d} 0H${W - d}L${W} ${H}z"${bg}/>`;
+  return `<svg viewBox="${-W * 0.05} ${-H * 0.03} ${W * 1.1} ${H * 1.06}" stroke="#1d4f91" stroke-width="1.2" fill="#fff"><g vector-effect="non-scaling-stroke">${base}${f}</g></svg>`;
+}
 function tplDialog() {
   if (!SK) { toast('準備中です。少し待ってからもう一度押してください'); return; }
   const lock = [...D.feats.slice(0, end())].reverse().find((f) => f.type === 'lockset' && !f.off); let where = lock ? 'out' : 'flat';
   dlg.innerHTML = `<h3>テンプレートから板を作る</h3><input type="text" class="wide" placeholder="絞り込み（例: AU、LA、90×250、φ38）" aria-label="絞り込み"><div class="row"><span>置く所</span>${[['flat', '寝かせる（XY）'], ...(lock ? [['out', '扉の外側'], ['in', '扉の内側']] : [])].map(([v, l]) => `<button data-w="${v}" class="${v === where ? 'on' : ''}">${l}</button>`).join('')}</div><div class="grid"></div><p class="note">寸法つきのスケッチと押し出しが履歴に入るので、あとから寸法も厚みも変えられます。${lock ? '扉に置くと、板の穴がハンドルかシリンダーの中心に合います。' : '「扉とケース」を先に作ると、扉に合わせて置けます。'}</p><div class="btns"><button class="cancel">閉じる</button></div>`;
-  const g = dlg.querySelector('.grid'), hay = (t) => `${t.name} ${t.code || ''} ${tplSize(t.outline)} ${(t.features || []).map((f) => (f.d ? 'φ' + f.d : '')).join(' ')}`.toLowerCase().replace(/x/g, '×');
+  const g = dlg.querySelector('.grid'), hay = (t) => `${t.kind} ${t.name} ${t.code || ''} ${tplSize(t.outline)} ${(t.features || []).map((f) => (f.d ? 'φ' + f.d : '')).join(' ')}`.toLowerCase().replace(/x/g, '×');
   const list = (q) => { const w = q.toLowerCase().replace(/[x*]/g, '×').split(/\s+/).filter(Boolean); g.innerHTML = TPL.filter((t) => w.every((x) => hay(t).includes(x))).map((t) => `<button data-t="${t.id}">${tplSvg(t)}<span>${esc(t.name.replace('エスカッション ', ''))}<br>${tplSize(t.outline)}</span></button>`).join('') || '<p class="note">見つかりません</p>'; };
   dlg.querySelector('input').addEventListener('input', (e) => list(e.target.value)); list('');
   for (const b of dlg.querySelectorAll('[data-w]')) b.addEventListener('click', () => { where = b.dataset.w; for (const c of dlg.querySelectorAll('[data-w]')) c.classList.toggle('on', c === b); });
@@ -516,18 +524,18 @@ function tplDialog() {
 }
 // 板の穴のうち、ハンドルかシリンダーの中心に合わせるもの（2D の間隔が合う組 → 一番大きい穴）
 function tplAnchor(t, pitch) {
-  const hs = (t.features || []).filter((f) => f.type === 'circle' || f.type === 'lever'); let b = null;
+  const hs = (t.features || []).filter((f) => ['circle', 'lever', 'cross', 'diamond'].includes(f.type)); let b = null;
   for (const u of hs) for (const l of hs) if (Math.abs(u.x - l.x) < 0.5 && Math.abs(u.y - l.y - pitch) < 0.5 && (!b || l.d > b.d)) b = l; if (b) return [b, 'lev'];
-  if (hs.length) { b = hs.reduce((m, h) => (h.d > m.d ? h : m)); return [b, t.outline.type !== 'circle' && b.y < t.outline.H / 2 ? 'lev' : 'cyl']; } return [t.outline.type === 'circle' ? { x: 0, y: 0 } : { x: t.outline.W / 2, y: t.outline.H / 2 }, 'cyl'];
+  if (hs.length) { b = hs.reduce((m, h) => (h.d > m.d ? h : m)); return [b, t.at || (t.outline.type !== 'circle' && b.y < t.outline.H / 2 ? 'lev' : 'cyl')]; } return [t.outline.type === 'circle' ? { x: 0, y: 0 } : { x: t.outline.W / 2, y: t.outline.H / 2 }, 'cyl'];
 }
 function addTemplate(t, where, lock) {
   const d = SK.template(t.id), T = tplT(t); let plane = { kind: 'origin', p: 'XY' }; if (where !== 'flat') { const [h, w] = tplAnchor(t, lock.dims.pitch); plane = { kind: 'plane', id: `${lock.id}_${where}_${w}`, at: [-h.x, -h.y] }; }
   const o = t.outline, sd = t.screwD || 4, sc = t.screwCsk || 6, scr = o.type === 'circle' || t.screws === false ? [] : t.screwPos || [[10, o.H - 10], [o.W - 10, o.H - 10], [10, 10], [o.W - 10, 10]];
-  const rs = regionsOf(d).filter((r) => !r.text), pick = [rs.reduce((a, b) => (b.area > a.area ? b : a)), ...scr.map(([x, y]) => rs.find((r) => inRegion(r, x + (sd + sc) / 4, y))).filter(Boolean)];
+  const rs = regionsOf(d).filter((r) => !r.text), hole = (t.features || []).filter((f) => !['quad', 'pair', 'mark'].includes(f.type)), pick = [rs.filter((r) => !hole.some((f) => inRegion(r, f.x, f.y))).reduce((a, b) => (b.area > a.area ? b : a)), ...scr.map(([x, y]) => rs.find((r) => inRegion(r, x + (sd + sc) / 4, y))).filter(Boolean)];
   const sk = insert({ type: 'sketch', name: t.name.replace('エスカッション ', ''), plane, doc: d }); D.vis[sk.id] = false;
   const ex = insert({ type: 'extrude', name: '板 ' + sk.name, profiles: [...new Set(pick)].map((r) => ({ sk: sk.id, ents: r.ents, pt: r.pt })), mode: 'one', all: false, dist: T, dist2: 0, op: 'new' }); D.names['b' + ex.id] = sk.name;
   if (o.rim) {   // 縁: 外周と内側の線の間を、扉から離れる向きに高くする（ほかのボディにはくっつけない）
-    const r = rs.find((q) => inRegion(q, o.W / 2, o.rim.w / 2)); D.feats.find((f) => f.id === ex.id).profiles.push({ sk: sk.id, ents: r.ents, pt: r.pt });
+    const r = rs.find((q) => (o.type === 'circle' ? inRegion(q, 0, o.D / 2 - o.rim.w / 2) : inRegion(q, o.W / 2, o.rim.w / 2))); if (o.rim.h > T) D.feats.find((f) => f.id === ex.id).profiles.push({ sk: sk.id, ents: r.ents, pt: r.pt });   // 縁が低い品は、中央だけを高くする
     const skip = [...K.runHistory(D.feats)[D.feats.indexOf(ex)].state.bodies.keys()].filter((b) => b !== 'b' + ex.id);
     insert({ type: 'extrude', name: '縁 ' + sk.name, profiles: [{ sk: sk.id, ents: r.ents, pt: r.pt }], mode: 'one', all: false, dist: o.rim.h, dist2: 0, op: 'join', skip });
   }

@@ -87,7 +87,7 @@ const G = {
   },
 };
 
-// ---------- テンプレートの形（2D 版・3D 版で共用）。円弧の並び [{ c, r, a, b }]、反時計回り ----------
+// ---------- テンプレートの形（2D 版・3D 版で共用）。円弧と直線の並び [{ c, r, a, b } | { a, b }]、反時計回り ----------
 // 四辺が外へふくらんだ板 { W 最大幅, H 全長, Wb 下端の幅, Wt 上端の幅, Rb/Rt 下・上の辺の R, r 角 R, rim: { w 縁の幅, r 内側の角 R } }
 //   原点は外接する四角の左下。Wb・Wt は角を丸める前の幅。並び: 下・右下・右・右上・上・左上・左・左下
 function curvedPlate(o) {
@@ -113,6 +113,61 @@ function leverHole(f) {
   return [A(at(f.hp / 2), f.hd, dn(q1), q1), A(at(f.np / 2), f.nd, q1, q2), A(C, f.d, q2, mx(q2)), A(at(-f.np / 2), f.nd, mx(q2), mx(q1)),
     A(at(-f.hp / 2), f.hd, mx(q1), dn(mx(q1))), A(at(-f.np / 2), f.nd, dn(mx(q1)), dn(mx(q2))), A(C, f.d, dn(mx(q2)), dn(q2)), A(at(f.np / 2), f.nd, dn(q2), dn(q1))];
 }
+// 円から腕が出た穴 { x, y, d 円の径, w 腕の幅, L 端から端, dirs 腕の向き（度・90° 単位、小さい順）, sq: 腕の先が四角（省略で半円） }
+//   腕ごとに [右の辺, 先, 左の辺, 次の腕までの円]
+function crossHole(f) {
+  const h = f.w / 2, r = f.d / 2, e = Math.sqrt(r * r - h * h), C = { x: f.x, y: f.y }, n = f.dirs.length, l = f.L / 2 - (f.sq ? 0 : h);
+  const at = (d, u, v) => { const c = Math.round(Math.cos(d * Math.PI / 180)), s = Math.round(Math.sin(d * Math.PI / 180)); return { x: f.x + c * u - s * v, y: f.y + s * u + c * v }; };
+  return f.dirs.flatMap((d, i) => [{ a: at(d, e, -h), b: at(d, l, -h) }, f.sq ? { a: at(d, l, -h), b: at(d, l, h) } : { c: at(d, l, 0), r: h, a: at(d, l, -h), b: at(d, l, h) },
+    { a: at(d, l, h), b: at(d, e, h) }, { c: C, r, a: at(d, e, h), b: at(f.dirs[(i + 1) % n], e, -h) }]);
+}
+// 45° 傾けた角丸の四角 { x, y, d 角から角（丸めたあと）, r }。並び: [右の角, 右上の辺, 上の角, …]
+function diamondHole(f) {
+  const q = f.d / 2 - f.r, k = f.r * Math.SQRT1_2, D = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  const c = D.map(([x, y]) => ({ x: f.x + x * q, y: f.y + y * q })), p = (i, j) => ({ x: c[i].x + (D[i][0] + D[j][0]) * k, y: c[i].y + (D[i][1] + D[j][1]) * k });
+  return D.flatMap((_, i) => { const j = (i + 1) % 4, z = (i + 3) % 4; return [{ c: c[i], r: f.r, a: p(i, z), b: p(i, j) }, { a: p(i, j), b: p(j, i) }]; });
+}
+// 長穴 { x, y, w 横, h 縦 }（短い方が半円の径）。並び: [先の半円, 辺, 元の半円, 辺]
+function pillHole(f) {
+  const v = f.h > f.w, r = Math.min(f.w, f.h) / 2, l = Math.max(f.w, f.h) / 2 - r, p = (a, b) => (v ? { x: f.x - b, y: f.y + a } : { x: f.x + a, y: f.y + b });
+  return [{ c: p(l, 0), r, a: p(l, -r), b: p(l, r) }, { a: p(l, r), b: p(-l, r) }, { c: p(-l, 0), r, a: p(-l, r), b: p(-l, -r) }, { a: p(-l, -r), b: p(l, -r) }];
+}
+// 穴 1 つ分の輪郭の一覧 [{ circle: { x, y, r } } | { chain }]。長方形・長穴は null
+function featureLoops(f) {
+  const c = (dx, dy, d) => ({ circle: { x: f.x + dx, y: f.y + dy, r: d / 2 } });
+  if (f.type === 'circle') return [c(0, 0, f.d)];
+  if (f.type === 'lever') return [{ chain: leverHole(f) }, c(0, f.hp / 2, f.hd), c(0, -f.hp / 2, f.hd)];
+  if (f.type === 'quad') return [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([x, y]) => c(x * f.p / 2, y * f.p / 2, f.d));   // 上下左右の 4 つの丸穴（向かい合う穴の中心間 p）
+  if (f.type === 'pair') return [c(f.p / 2, 0, f.d), c(-f.p / 2, 0, f.d)];   // 左右の 2 つの丸穴
+  if (f.type === 'cross') return [{ chain: crossHole(f) }];
+  if (f.type === 'pill') return [{ chain: pillHole(f) }];
+  if (f.type === 'diamond') return [{ chain: diamondHole(f) }];
+  return null;
+}
+// 左右対称で直線・円弧の外形（curved のほか）
+//   stadium { W, H } 上下が半円 / oval { W, H, r 上下の R } 4 つの円弧の楕円 / disc { W 円の径, H, w 帯の幅, r 角 R } 帯の中央が円 / fork { W, H, g 切り欠きの幅, d 深さ } 下のまん中が切り欠き
+const OUTLINE_CHAINS = {
+  curved: (o) => curvedPlate(o).outer,
+  stadium(o) {
+    const r = o.W / 2, p = (x, y) => ({ x, y });
+    return [{ c: p(r, r), r, a: p(0, r), b: p(o.W, r) }, { a: p(o.W, r), b: p(o.W, o.H - r) }, { c: p(r, o.H - r), r, a: p(o.W, o.H - r), b: p(0, o.H - r) }, { a: p(0, o.H - r), b: p(0, r) }];
+  },
+  oval(o) {
+    const m = o.W / 2, h = o.H / 2, r = o.r, q = h - r, R = (m * m + q * q - r * r) / (o.W - 2 * r), a = R - m;   // a = 左右の円弧の中心の、中心線からのずれ
+    const k = r / (R - r), t = (sx, sy) => ({ x: m + sx * a * k, y: h + sy * (q + q * k) }), c = (x, y) => ({ x, y });
+    return [{ c: c(m, r), r, a: t(-1, -1), b: t(1, -1) }, { c: c(m - a, h), r: R, a: t(1, -1), b: t(1, 1) }, { c: c(m, o.H - r), r, a: t(1, 1), b: t(-1, 1) }, { c: c(m + a, h), r: R, a: t(-1, 1), b: t(-1, -1) }];
+  },
+  fork(o) {
+    const m = o.W / 2, g = o.g / 2, q = [[m + g, 0], [o.W, 0], [o.W, o.H], [0, o.H], [0, 0], [m - g, 0], [m - g, o.d], [m + g, o.d]].map(([x, y]) => ({ x, y }));
+    return q.map((a, i) => ({ a, b: q[(i + 1) % 8] }));
+  },
+  disc(o) {
+    const m = o.W / 2, h = o.H / 2, w = o.w / 2, r = o.r, e = Math.sqrt(m * m - w * w), p = (x, y) => ({ x: m + x, y }), H = o.H;
+    return [{ a: p(-w + r, 0), b: p(w - r, 0) }, { c: p(w - r, r), r, a: p(w - r, 0), b: p(w, r) }, { a: p(w, r), b: p(w, h - e) }, { c: p(0, h), r: m, a: p(w, h - e), b: p(w, h + e) },
+      { a: p(w, h + e), b: p(w, H - r) }, { c: p(w - r, H - r), r, a: p(w, H - r), b: p(w - r, H) }, { a: p(w - r, H), b: p(-w + r, H) }, { c: p(-w + r, H - r), r, a: p(-w + r, H), b: p(-w, H - r) },
+      { a: p(-w, H - r), b: p(-w, h + e) }, { c: p(0, h), r: m, a: p(-w, h + e), b: p(-w, h - e) }, { a: p(-w, h - e), b: p(-w, r) }, { c: p(-w + r, r), r, a: p(-w, r), b: p(-w + r, 0) }];
+  },
+};
 
 // 数値の表示（小数は3桁まで、末尾の0は省く）
 function fmtNum(v, digits = 3) {
