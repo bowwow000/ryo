@@ -217,9 +217,9 @@ function buildCase(t, K) {
   }
   const yb = Math.min(0, ...(q.holes || []).filter((m) => m.d).map((m) => m.y - m.d / 2));   // 下にはみ出す穴があれば寸法をその下へ
   hd(O, f.pts[1], -7); hd(O, axis.reduce((m, p) => (PT(p).y < PT(m).y ? p : m)), yb - 14); hd(axis.reduce((m, p) => (PT(p).y < PT(m).y ? p : m)), b, yb - 14); hd(O, b, yb - 21, true);
-  // フロントの正面。高さは横から見た図とそろえる
+  // フロントの正面。高さは横から見た図とそろえる。左右の間隔は決めない（ドラッグで自由に寄せられる）
   const gx = -(40 + F.W), v = box(gx, 0, -40, F.H), top = P(gx + F.W / 2, F.H, { user: true }), low = q.screw[0], ys = [[0, v.pts[0]]];
-  con('hor', { p: O, q: v.pts[1] }); con('hor', { p: f.pts[3], q: v.pts[2] }); con('mid', { p: top, e: v.lines[2] }); hd(v.pts[3], v.pts[2], F.H + 7); hd(v.pts[1], O, -14);
+  con('hor', { p: O, q: v.pts[1] }); con('hor', { p: f.pts[3], q: v.pts[2] }); con('mid', { p: top, e: v.lines[2] }); hd(v.pts[3], v.pts[2], F.H + 7);
   const sc = [low, F.H - low].map((y) => { const p = P(gx + F.W / 2, y); con('ver', { p: top, q: p }); ys.push([y, p]); return C(p, q.screw[1] / 2); });
   dim({ type: 'dia', e: sc[1] }, { x: -40 + 8, y: F.H - low + 6 }); con('equal', { e: sc[1], f: sc[0] });
   for (const m of q.bolts) {
@@ -230,7 +230,7 @@ function buildCase(t, K) {
   if (q.strike) buildStrike(q, K, { v, hd, vd, con, right: gx - 55 });
   if (t.note !== false) made.push(addText(P(wide + 40, 0, { anno: true, follow: O, fx: wide + 40, fy: 0 }), templateNote(t), 3.5));
 }
-// ストライクの正面。フロントの正面の左に、取り付く高さをそろえて置く
+// ストライクの正面。フロントの正面の左に、取り付く高さをそろえて置く。左右の間隔は決めない
 function buildStrike(q, K, { v, hd, vd, con, right }) {
   const { P, L, C, dim, made, box } = K, k = q.strike, H = q.front.H, y1 = H - k.down, y0 = y1 - k.H, e = k.screw[0], out = k.tongue || 0;
   const ax = right - Math.max(k.r, out), left = ax - Math.max(k.l, -out), sc = [y0 + e, y1 - e].map((y) => P(ax, y)), cs = sc.map((p) => C(p, k.screw[1] / 2)); con('ver', { p: sc[0], q: sc[1] }); con('equal', { e: cs[1], f: cs[0] });
@@ -243,7 +243,7 @@ function buildStrike(q, K, { v, hd, vd, con, right }) {
     [lb, rb, rt, lt] = s > 0 ? [p[0], p[7], p[2], p[1]] : [p[7], p[0], p[1], p[2]];
     if (s > 0) hd(sc[0], p[5], y0 - 14); else hd(p[5], sc[0], y0 - 14);
   }
-  hd(lb, sc[0], y0 - 7); hd(sc[0], rb, y0 - 7); hd(rb, v.pts[0], -14); vd(rt, v.pts[3], right + 26);
+  hd(lb, sc[0], y0 - 7); hd(sc[0], rb, y0 - 7); vd(rt, v.pts[3], right + 26);
   dim({ type: 'dia', e: cs[1] }, { x: ax + 9, y: y1 - e + 5 });
   const ys = [[y0, lb], [y0 + e, sc[0]]];
   for (const [a, b, l, r] of k.open) { const o = box(ax - l, y0 + a, ax + r, y0 + b); hd(o.pts[3], sc[1], y0 + b + 4); hd(sc[1], o.pts[2], y0 + b + 4); ys.push([y0 + a, o.pts[0]], [y0 + b, o.pts[3]]); }
