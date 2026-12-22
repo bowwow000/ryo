@@ -1565,7 +1565,7 @@ TOOLS.point = () => ({
     if (ev.button !== 0) return;
     const sn = snapPoint(sx, sy);
     commit(() => {
-      if (sn.kind === 'pt') { doc.pts[sn.pid].user = sn.pid !== 'O'; return; }
+      if (sn.kind === 'pt') { doc.pts[sn.pid].user = sn.pid !== 'O'; delete doc.pts[sn.pid].corner; return; }
       const autos = [];
       const id = addPt(sn.x, sn.y, { user: true, layer: doc.curLayer });
       if (sn.kind === 'mid') autos.push({ type: 'mid', p: id, e: sn.eid });
@@ -2140,7 +2140,7 @@ TOOLS.fillet = () => {
         addCon(makeTan(p.i1, arc)); addCon(makeTan(p.i2, arc));
         addCon({ type: 'rad', e: arc, v: p.r, pos: { t: (p.V.x - p.C.x) * 1.6, h: (p.V.y - p.C.y) * 1.6 } });
         if (keepSharp) {
-          PT(p.shared).user = true;
+          if (!PT(p.shared).user) Object.assign(PT(p.shared), { user: true, corner: true });
           addCon({ type: 'on', p: p.shared, e: p.i1 }); addCon({ type: 'on', p: p.shared, e: p.i2 });
         }
       });
@@ -2674,8 +2674,9 @@ function deleteLayer(id) {
   const l = layerById(id); const n = layerCounts()[id] || 0;
   if (n && !confirm(`レイヤー「${l.name}」と、その中の図形 ${n} 個を削除しますか？`)) return;
   commit(() => {
+    const pl = userPtLayers();   // 図形を消す前に調べておく
     for (const eid in doc.ents) if (entLayer(doc.ents[eid]).id === id) delete doc.ents[eid];
-    for (const pid in doc.pts) if (doc.pts[pid].user && layerById(doc.pts[pid].layer).id === id) delete doc.pts[pid];
+    for (const pid in doc.pts) if (pid !== 'O' && doc.pts[pid].user && layerById(pl.get(pid)).id === id) delete doc.pts[pid];
     doc.layers = doc.layers.filter((x) => x.id !== id);
     ensureLayers();
   });

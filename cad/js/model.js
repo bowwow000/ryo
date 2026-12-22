@@ -60,6 +60,23 @@ function freeLayerColor(order = NEW_LAYER_ACI) {
   return order.reduce((a, b) => (n(b) < n(a) ? b : a));
 }
 const entLayer = (e) => layerById(e.layer);
+// 単独の点（user）のレイヤー { 点の id: レイヤーの id }。点に layer がなければ、つながっている図形 → 拘束・寸法でつながる点の順に探す
+//   （角 R の仮想の角・穴の中心など。これがないと、レイヤーを消しても隠しても点だけ残る）
+function userPtLayers() {
+  const own = new Map(), need = new Set();
+  for (const id in doc.pts) { const p = doc.pts[id]; if (!p.user || id === 'O') continue; if (p.layer) own.set(id, p.layer); else need.add(id); }
+  if (!need.size) return own;
+  const all = new Map(own), put = (p, l) => { if (p !== 'O' && l && !all.has(p)) all.set(p, l); };
+  for (const id in doc.ents) for (const p of entPts(doc.ents[id])) put(p, doc.ents[id].layer);
+  const cons = Object.values(doc.cons);
+  for (const c of cons) { const e = conEnts(c).map((x) => doc.ents[x]).find(Boolean); if (e) for (const p of conPts(c)) put(p, e.layer); }
+  for (let more = true; more;) {
+    more = false;
+    for (const c of cons) { const ps = conPts(c), k = ps.find((p) => all.has(p)); if (k) for (const p of ps) if (p !== 'O' && !all.has(p)) { put(p, all.get(k)); more = true; } }
+  }
+  for (const id of need) if (all.has(id)) own.set(id, all.get(id));
+  return own;
+}
 const entVisible = (e) => entLayer(e).visible !== false;
 const entEditable = (e) => { const l = entLayer(e); return l.visible !== false && !l.locked; };
 // 点の状態: vis = 表示中の図形の点 / edit = 編集できる図形だけに使われている点
@@ -72,9 +89,10 @@ function ptStates() {
       if (l.visible !== false && !l.locked) editUse.add(p); else lockedUse.add(p);
     }
   }
+  const pl = userPtLayers();
   for (const id in doc.pts) {
     const p = doc.pts[id]; if (!p.user || id === 'O') continue;
-    const l = layerById(p.layer);
+    const l = layerById(pl.get(id));
     if (l.visible !== false) vis.add(id);
     if (l.visible !== false && !l.locked) editUse.add(id); else lockedUse.add(id);
   }
@@ -235,7 +253,9 @@ function cleanup() {
   // 図形・ユーザー点に使われていない点を消す
   const used = new Set(['O']);
   for (const id in doc.ents) for (const p of entPts(doc.ents[id])) used.add(p);
-  for (const id in doc.pts) if (doc.pts[id].user) used.add(id);
+  // 仮想の角（corner）は、もとの線が全部消えたら一緒に消す
+  const held = new Set(); for (const id in doc.cons) { const c = doc.cons[id]; if (c.type === 'on' && doc.ents[c.e]) held.add(c.p); }
+  for (const id in doc.pts) if (doc.pts[id].user && (!doc.pts[id].corner || held.has(id))) used.add(id);
   for (const id in doc.pts) if (!used.has(id)) delete doc.pts[id];
   for (const id in doc.cons) {
     const c = doc.cons[id];
@@ -258,6 +278,7 @@ function mergePts(keep, drop) {
   if (drop === 'O') { [keep, drop] = [drop, keep]; }
   const kp = doc.pts[keep], dp = doc.pts[drop];
   if (dp.fixed) kp.fixed = true;
+  if (kp.user ? dp.user && !dp.corner : !dp.corner) delete kp.corner; else if (!kp.user && dp.user && kp.id !== 'O') kp.corner = true;
   if (dp.user) kp.user = kp.user || (kp.id !== 'O');
   for (const id in doc.ents) {
     const e = doc.ents[id];
@@ -336,7 +357,8 @@ function docBBox(includeOrigin = true) {
     if (e.type === 'circle') { const c = PT(e.c); addP({ x: c.x - e.r, y: c.y - e.r }); addP({ x: c.x + e.r, y: c.y + e.r }); }
     else for (const p of entSamples(e, 16)) addP(p);
   }
-  for (const id in doc.pts) if ((doc.pts[id].user && layerById(doc.pts[id].layer).visible !== false) || (includeOrigin && id === 'O')) addP(doc.pts[id]);
+  const pl = userPtLayers();
+  for (const id in doc.pts) if ((doc.pts[id].user && layerById(pl.get(id)).visible !== false) || (includeOrigin && id === 'O')) addP(doc.pts[id]);
   if (!isFinite(x0)) return null;
   return { x0, y0, x1, y1 };
 }

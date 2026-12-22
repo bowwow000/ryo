@@ -31,7 +31,7 @@ function buildTemplate(t, opt = {}) {
     const arc = p.ccw ? addArc(c, t1, t2, e1.cons) : addArc(c, t2, t1, e1.cons);
     made.push(arc);
     addCon(makeTan(p.i1, arc)); addCon(makeTan(p.i2, arc));
-    if (p.shared) { PT(p.shared).user = true; addCon({ type: 'on', p: p.shared, e: p.i1 }); addCon({ type: 'on', p: p.shared, e: p.i2 }); }
+    if (p.shared) { if (!PT(p.shared).user) Object.assign(PT(p.shared), { user: true, corner: true }); addCon({ type: 'on', p: p.shared, e: p.i1 }); addCon({ type: 'on', p: p.shared, e: p.i2 }); }
     return arc;
   };
   // 長方形（4 本の線・水平垂直）。戻り値 { pts:[左下,右下,右上,左上], lines:[下,右,上,左] }

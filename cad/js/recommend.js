@@ -52,10 +52,23 @@ function plateShape(t) {
   const s = { sh, at, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), screws: sh.filter((g) => g.t === 'c' && g.r <= 3.25).map((g) => g.c) };
   plateCache.set(t.id, s); return s;
 }
+// 板の穴を、大きい穴（big）と、ねじ用の小穴（aux）に分ける。src = もとの穴。切り欠きが中央とつながった穴（EAL19 など）や小穴の組も、丸穴と同じに調べられる
+//   arm: 中央の丸から出た腕 { L 端から端, v 縦もある }（この中ならどこでもねじが通る）
+function plateHoles(t) {
+  const out = [], put = (src, d, x, y, o) => out.push({ type: 'circle', src, d, x, y, ...o });
+  for (const f of t.features || []) {
+    if (f.type === 'circle') put(f, f.d, f.x, f.y, { big: f.d >= 13 });
+    else if (f.type === 'lever') { put(f, f.d, f.x, f.y, { big: true }); for (const k of [-1, 1]) put(f, f.hd, f.x + k * f.hp / 2, f.y); }
+    else if (f.type === 'cross') put(f, f.d, f.x, f.y, { big: true, arm: f.w >= 5 && f.dirs.includes(0) ? { L: f.L, v: f.dirs.includes(90) } : null });
+    else if (f.type === 'pair' || f.type === 'quad') for (const k of [-1, 1]) { put(f, f.d, f.x + k * f.p / 2, f.y); if (f.type === 'quad') put(f, f.d, f.x, f.y + k * f.p / 2); }
+    else if (f.type !== 'mark') out.push({ ...f, src: f, big: true });
+  }
+  return out;
+}
 // 1 つの品を、前の錠 old・新しい錠 neu に当てて調べる。いちばん良い置き方を返す（前の穴が隠れない・先端からはみ出すときは null）
 function escFit(t, old, neu) {
   const S = plateShape(t), axes = neu.q.main.map((m) => ({ m, x: neu.x, y: neu.y + m.y })), dir = Math.sign(neu.x - neu.tip) || 1;
-  const feats = (t.features || []).filter((f) => f.type !== 'mark'), big = feats.filter((f) => f.type !== 'circle' || f.d >= 13), tip = dir > 0 ? Math.max(neu.tip, old.tip) : Math.min(neu.tip, old.tip);
+  const feats = plateHoles(t), big = feats.filter((f) => f.big), tip = dir > 0 ? Math.max(neu.tip, old.tip) : Math.min(neu.tip, old.tip);
   const oldDiscs = [...old.q.main, ...(old.q.holes || [])].flatMap((m) => lockDiscs(m, old.x, old.y + m.y)), newDiscs = axes.flatMap((a) => lockDiscs(a.m, a.x, a.y));
   // 新しい錠の穴とハンドルの台座の下になる所は、前の穴が重なっていても見えない
   const under = [...newDiscs, ...axes.map((a) => ({ x: a.x, y: a.y, r: a.m.diamond ? a.m.diamond.p / 2 + 6 : a.m.pair ? (a.m.pair.p + a.m.pair.d) / 2 : 0 }))], covered = (p) => under.some((d) => Math.hypot(p.x - d.x, p.y - d.y) <= d.r + 1);
@@ -73,21 +86,22 @@ function escFit(t, old, neu) {
     const used = new Set(), todo = [], care = []; let off = 0, pts = 0;
     for (const a of axes) {
       const nm = a.m.label ? a.m.label.replace(/（.*/, '') : 'シリンダー', cyl = /シリンダー/.test(nm);
-      const near = feats.map((f) => ({ f, e: Math.hypot(f.x + o.x - a.x, f.y + o.y - a.y) })).filter((v) => v.e < 3 && (v.f.type !== 'circle' || v.f.d >= 13)).sort((p, q) => p.e - q.e)[0];
+      const near = feats.map((f) => ({ f, e: Math.hypot(f.x + o.x - a.x, f.y + o.y - a.y) })).filter((v) => v.e < 3 && v.f.big).sort((p, q) => p.e - q.e)[0];
       if (!near) { todo.push(`${nm}の穴を開ける`); continue; }
-      const f = near.f; used.add(f); off = Math.max(off, near.e); pts++;
+      const f = near.f; used.add(f.src); off = Math.max(off, near.e); pts++;
       if (near.e > 0.5) care.push(`${nm}の穴が ${fmtNum(near.e, 1)} mm ずれる`);
+      if (f.type === 'diamond' && a.m.diamond && f.d >= a.m.diamond.p + 2 * a.m.diamond.r - 2) continue;
       if (f.type !== 'circle') { care.push(`${nm}の穴の形を確かめる`); continue; }
       if (cyl) { if (f.d < 32) todo.push(`${nm}の穴 φ${fmtNum(f.d)} を広げる`); else if (f.d > 40) care.push(`${nm}の穴 φ${fmtNum(f.d)} が大きい`); continue; }
       const span = a.m.diamond ? a.m.diamond.p : a.m.pair ? a.m.pair.p : a.m.eye ? a.m.eye.p : 0, edge = a.m.diamond ? 8 : a.m.pair ? a.m.pair.d : a.m.eye ? a.m.eye.r * 2 : 0;
       if (a.m.d && f.d < a.m.d) todo.push(`${nm}の穴 φ${fmtNum(f.d)} を広げる`);
       if (!span) continue;
-      const small = feats.filter((g) => g.type === 'circle' && g.d < 13), pick = (vx, vy) => [-1, 1].map((k) => small.find((g) => Math.hypot(g.x + o.x - a.x - k * vx * span / 2, g.y + o.y - a.y - k * vy * span / 2) < 2));
+      const small = feats.filter((g) => !g.big), pick = (vx, vy) => [-1, 1].map((k) => small.find((g) => Math.hypot(g.x + o.x - a.x - k * vx * span / 2, g.y + o.y - a.y - k * vy * span / 2) < 2));
       const h = pick(1, 0), v = a.m.diamond ? pick(0, 1) : [];
-      for (const g of [...h, ...v]) if (g) used.add(g);
-      if (f.d < span + edge && !h.every(Boolean) && !(v.length && v.every(Boolean))) todo.push(`${nm}のねじの穴（間隔 ${fmtNum(span)}）を開ける`);
+      for (const g of [...h, ...v]) if (g) used.add(g.src);
+      if (f.d < span + edge && !(f.arm && f.arm.L >= span + edge - 2) && !h.every(Boolean) && !(v.length && v.every(Boolean))) todo.push(`${nm}のねじの穴（間隔 ${fmtNum(span)}）を開ける`);
     }
-    const extra = feats.filter((f) => !used.has(f) && !(f.type === 'circle' && f.d <= 6.5)); if (extra.length) care.push(`使わない穴が ${extra.length} か所残る`);
+    const extra = [...new Set(feats.map((f) => f.src))].filter((f) => !used.has(f) && !(f.type === 'circle' && f.d <= 6.5)); if (extra.length) care.push(`使わない穴が ${extra.length} か所残る`);
     if (seen) care.push('前の錠の穴が、板の穴から少し見える');
     const hit = S.screws.filter((s) => [...oldDiscs, ...newDiscs].some((d) => Math.hypot(s.x + o.x - d.x, s.y + o.y - d.y) < d.r + 2)).length; if (hit) care.push(`ビス ${hit} 本が扉の穴にかかる`);
     const rank = extra.length || hit || off > 1 || care.some((c) => /大きい|形を/.test(c)) ? 2 : todo.length ? 1 : 0, cost = rank * 1000 + extra.length * 60 + hit * 40 + todo.length * 25 + off * 10 + seen / n * 20 - pts;
@@ -96,7 +110,8 @@ function escFit(t, old, neu) {
   return best;
 }
 function recommendEsc(old, neu) {
-  const key = neu.short.replace(/ .*/, ''), named = (t) => (new RegExp(`(^|[^A-Z0-9])${key}([^A-Z0-9]|$)`).test(t.name.replace(/^(NLS|JL|MIWA) /, '')) ? 1 : 0);
+  // 名前か、説明の「…用」に新しい錠の名前がある品を先に
+  const key = neu.short.replace(/ .*/, ''), named = (t) => (new RegExp(`(^|[^A-Z0-9])${key}([^A-Z0-9]|$)`).test(t.name.replace(/^(NLS|JL|MIWA) /, '') + ' ' + (/^[^。]*用/.exec(t.memo || '') || [''])[0]) ? 1 : 0);
   return TEMPLATES.filter((t) => t.kind === 'エスカッション').map((t) => { try { return escFit(t, old, neu); } catch (e) { console.error(e); return null; } }).filter(Boolean)
     .sort((a, b) => a.rank - b.rank || named(b.t) - named(a.t) || a.cost - b.cost || a.area - b.area);
 }
@@ -104,6 +119,8 @@ function recommendEsc(old, neu) {
 TOOLS.recommend = () => {
   let locks = [], pair = [0, 1], res = [], cur = 0, box = null;
   const HEAD = ['そのまま合いそう', '穴の加工をすれば使えそう', '合わない所がある'], COL = ['#2b8a3e', '#1c7ed6', '#c26a00'];
+  // 仮表示の色 = 追加したときのレイヤーの色。図面でまだ使っていない色から選ぶ
+  const color = () => freeLayerColor([3, 6, 200, 94, 4, 30, 2, 1, 5]);
   const run = () => { res = recommendEsc(locks[pair[0]], locks[pair[1]]); cur = 0; };
   const panel = () => {
     if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; box.className = 'cmp rec'; stage.appendChild(box); }
@@ -123,9 +140,9 @@ TOOLS.recommend = () => {
     box.querySelector('.go').addEventListener('click', add); box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
   };
   const add = () => {
-    const r = res[cur]; if (!r) return; const lname = r.t.layer || r.t.name, keep = doc.curLayer; let name = lname, made = [];
+    const r = res[cur]; if (!r) return; const lname = r.t.layer || r.t.name, keep = doc.curLayer, aci = color(); let name = lname, made = [];
     for (let k = 2; doc.layers.some((l) => l.name === name); k++) name = `${lname} (${k})`;
-    if (!commit(() => { doc.curLayer = layerByName(name, freeLayerColor()).id; made = buildTemplate(r.t, { at: r.at }); doc.curLayer = keep; })) return;
+    if (!commit(() => { doc.curLayer = layerByName(name, aci).id; made = buildTemplate(r.t, { at: r.at }); doc.curLayer = keep; })) return;
     renderLayers(); setTool('select'); sel = new Set(made.filter((m) => doc.ents[m]).map((m) => 'e:' + m)); redraw();
     toast(`${r.t.name} を、合わせた位置に追加しました（レイヤー「${name}」）`);
   };
@@ -140,10 +157,11 @@ TOOLS.recommend = () => {
     move() {}, down() {},
     draw() {
       const r = res[cur]; if (!r) return;
-      ctx.setLineDash([]); ctx.lineWidth = 2.5; ctx.strokeStyle = COL[r.rank];
-      for (const g of templateShapes(r.t)) {
-        const ps = g.t === 'l' ? [g.a, g.b] : Array.from({ length: 49 }, (_, i) => G.add(g.c, G.polar(g.r, (g.t === 'c' ? 0 : g.a0) + (g.t === 'c' ? Math.PI * 2 : G.wrap2pi(g.a1 - g.a0)) * i / 48)));
-        ctx.beginPath(); ps.forEach((p, i) => { const s = toS(G.add(p, r.at)); if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); }); ctx.stroke();
+      ctx.setLineDash([]);
+      const lines = templateShapes(r.t).map((g) => (g.t === 'l' ? [g.a, g.b] : Array.from({ length: 49 }, (_, i) => G.add(g.c, G.polar(g.r, (g.t === 'c' ? 0 : g.a0) + (g.t === 'c' ? Math.PI * 2 : G.wrap2pi(g.a1 - g.a0)) * i / 48)))).map((p) => toS(G.add(p, r.at))));
+      for (const [w, col] of [[7, 'rgba(255,255,255,0.85)'], [3, aciHex(color())]]) {   // 白いふち → 色の線
+        ctx.lineWidth = w; ctx.strokeStyle = col;
+        for (const ps of lines) { ctx.beginPath(); ps.forEach((s, i) => { if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); }); ctx.stroke(); }
       }
     },
   };

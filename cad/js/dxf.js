@@ -88,10 +88,11 @@ function exportDXF(opts) {
       g(50, num(G.wrap2pi(a0) * 180 / Math.PI)); g(51, num(G.wrap2pi(a1) * 180 / Math.PI));
     }
   }
+  const ptLayer = userPtLayers();
   for (const id in doc.pts) {
     const p = doc.pts[id];
     if (!p.user) continue;
-    g(0, 'POINT'); g(8, layerById(p.layer).name); g(10, num(p.x)); g(20, num(p.y)); g(30, 0);
+    g(0, 'POINT'); g(8, layerById(ptLayer.get(id)).name); g(10, num(p.x)); g(20, num(p.y)); g(30, 0);
   }
   if (opts.dims) {
     const th = opts.textH;   // 文字高さ（図面上の mm）
