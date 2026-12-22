@@ -503,7 +503,19 @@ function sketchDxf(f) { if (!SK) { toast('準備中です。少し待ってか�
 // ============================================================
 const dlg = $('dlg'); dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('.cancel')) dlg.close(); });
 const tplSize = (o) => (o.type === 'circle' ? `φ${o.D}` : `${o.W}×${o.H}`), tplT = (t) => { const m = /t\s*(\d+(?:\.\d+)?)/.exec(t.material || ''); return m ? +m[1] : 1.5; };
+// シリンダー・サムターン: 側面の半分を回し、耳とつまみを押し出してつける
+function addCylinder(t, plane) {
+  const c = t.cyl, h = cylinderHalf(c), nm = t.name.replace(/（.*/, '');
+  const sk = (part, turn) => { const s = insert({ type: 'sketch', name: `${nm} ${{ rev: '側面', lug: '耳', knob: 'つまみ' }[part]}`, plane: turn ? { ...plane, turn } : plane, doc: SK.template(t.id, part) }); D.vis[s.id] = false; return s; };
+  const pro = (s) => regionsOf(s.doc).map((r) => ({ sk: s.id, ents: r.ents, pt: r.pt })), s1 = sk('rev', 'x'), ax = Object.entries(s1.doc.ents).find(([, e]) => e.type === 'line' && [e.a, e.b].every((p) => Math.abs(s1.doc.pts[p].x) < 1e-6))[0];
+  const rv = insert({ type: 'revolve', name: nm, profiles: pro(s1), axis: { sk: s1.id, ent: ax }, ang: 360, op: 'new' }), id = 'b' + rv.id; D.names[id] = nm;
+  const skip = [...K.runHistory(D.feats)[D.feats.indexOf(rv)].state.bodies.keys()].filter((b) => b !== id), add = (name, s, q) => insert({ type: 'extrude', name, profiles: pro(s), all: false, dist2: 0, op: 'join', skip, ...q });
+  add('耳 ' + nm, sk('lug'), { mode: 'two', dist: h.bot + c.lug.h, dist2: -h.bot });
+  if (c.knob) add('つまみ ' + nm, sk('knob', 'y'), { mode: 'sym', dist: c.knob.w });
+  commit(); view.home(); toast('※ ' + t.memo);
+}
 function tplSvg(t) {
+  if (t.cyl) return cylSvg(t.cyl);
   const o = t.outline, c = o.type === 'circle', W = c ? o.D : o.W, H = c ? o.D : o.H, k = c ? W / 2 : 0, y = (v) => H - v - k;
   const big = (g) => (G.wrap2pi(G.ang(G.sub(g.b, g.c)) - G.ang(G.sub(g.a, g.c))) > Math.PI ? 1 : 0), circ = (q, a = '') => `<circle cx="${q.x + k}" cy="${y(q.y)}" r="${q.r}"${a}/>`;
   const path = (l, a = '') => `<path d="M${l[0].a.x + k} ${y(l[0].a.y)}${l.map((g) => `${g.c ? `A${g.r} ${g.r} 0 ${big(g)} 0 ` : 'L'}${g.b.x + k} ${y(g.b.y)}`).join('')}z"${a}/>`;
@@ -530,6 +542,7 @@ function tplAnchor(t, pitch) {
 }
 function addTemplate(t, where, lock) {
   const d = SK.template(t.id), T = tplT(t); let plane = { kind: 'origin', p: 'XY' }; if (where !== 'flat') { const [h, w] = tplAnchor(t, lock.dims.pitch); plane = { kind: 'plane', id: `${lock.id}_${where}_${w}`, at: [-h.x, -h.y] }; }
+  if (t.cyl) { addCylinder(t, plane); return; }
   const o = t.outline, sd = t.screwD || 4, sc = t.screwCsk || 6, scr = o.type === 'circle' || t.screws === false ? [] : t.screwPos || [[10, o.H - 10], [o.W - 10, o.H - 10], [10, 10], [o.W - 10, 10]];
   const rs = regionsOf(d).filter((r) => !r.text), hole = (t.features || []).filter((f) => !['quad', 'pair', 'mark'].includes(f.type)), pick = [rs.filter((r) => !hole.some((f) => inRegion(r, f.x, f.y))).reduce((a, b) => (b.area > a.area ? b : a)), ...scr.map(([x, y]) => rs.find((r) => inRegion(r, x + (sd + sc) / 4, y))).filter(Boolean)];
   const sk = insert({ type: 'sketch', name: t.name.replace('エスカッション ', ''), plane, doc: d }); D.vis[sk.id] = false;

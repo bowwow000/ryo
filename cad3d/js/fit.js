@@ -36,11 +36,11 @@ function initialState() {
 function fromTemplate(id) {
   const t = TPL.find((x) => x.id === id);
   const rim = P.templateRim(t);
-  return { name: t.name, src: id, ...(rim && { rim }), profile: P.templateProfile(t), t: P.templateThickness(t), memo: [t.material ? '' : '板厚は図面になく仮の 1.5', t.memo].filter(Boolean).join('。') };
+  return { name: t.name, src: id, ...(rim && { rim }), ...(t.cyl && { cyl: t.cyl, align: 'cyl' }), profile: P.templateProfile(t), t: P.templateThickness(t), memo: [t.material ? '' : '板厚は図面になく仮の 1.5', t.memo].filter(Boolean).join('。') };
 }
 function addPlate(s, part, face) {
   const p = { id: s.seq++, on: true, face, align: 'none', hole: 0, dx: 0, dy: 0, ...part };
-  if (face !== 'free') autoAlign(s, p);
+  if (face !== 'free' && !p.cyl) autoAlign(s, p);
   s.plates.push(p); return p;
 }
 // 合わせる穴を自動で選ぶ: 「シリンダーとハンドルの間隔」で縦に並ぶ 2 つの穴 → なければ一番大きい穴
@@ -135,13 +135,18 @@ function buildBodies() {
   }
   let fx = (st.door.side === 'R' ? 0 : -doorBox().x0) + 60;
   const laid = [];   // 同じ面で重なる板は、先の板の上に重ねる
-  st.plates.forEach((p, i) => {
+  st.plates.map((p, i) => ({ p, i })).sort((a, b) => !!a.p.cyl - !!b.p.cyl).forEach(({ p, i }) => {   // シリンダーは板の上から付くので最後
     if (!p.on) return;
-    let frame = plateFrame(p, fx);
+    let frame = plateFrame(p, fx), up = 0;
     if (p.face !== 'free') {
       const b = P.profileBox(p.profile), xs = [b.x0, b.x1].map((x) => frame.o[0] + frame.x[0] * x).sort((a, c) => a - c), r = { face: p.face, x0: xs[0], x1: xs[1], y0: frame.o[1] + b.y0, y1: frame.o[1] + b.y1 };
       const lift = Math.max(0, ...laid.filter((q) => q.face === r.face && q.x0 < r.x1 && q.x1 > r.x0 && q.y0 < r.y1 && q.y1 > r.y0).map((q) => q.top));
-      laid.push({ ...r, top: lift + topOf(p) }); if (lift) frame = plateFrame(p, fx, lift);
+      laid.push({ ...r, top: lift + topOf(p) }); if (lift) frame = plateFrame(p, fx, lift); up = lift;
+    }
+    if (p.cyl) {   // つばは扉か板の面に当たり、本体はケースに対して決まった位置
+      const dz = p.face === 'free' ? 0 : 20 - st.door.T / 2 - up, h = cylinderHalf(p.cyl), q = [[0, h.top + dz, '頭の中心'], [0, h.bot + dz, '本体の先']], bx = P.profileBox(p.profile);
+      push({ key: 'p' + p.id, name: p.name, color: COLORS[i % COLORS.length], opacity: 1, cyl: { up, dz, h }, prisms: [{ name: p.name, profile: p.profile, t: p.cyl.ring.h, frame }], solid: S.cylinderBody(p.cyl, frame, dz), marks: q.map(([x, z, label]) => ({ p: S.framePt(frame, [x, 0, z]), label })) });
+      if (p.face === 'free') fx += bx.x1 - bx.x0 + 25; return;
     }
     const m = P.profileMarks(p.profile), pr = { name: p.name, profile: p.profile, t: p.t, frame };
     if (p.face === 'free') { const b = P.profileBox(p.profile); fx += b.x1 - b.x0 + 25; }
@@ -172,6 +177,14 @@ function runChecks(bodies) {
   for (const p of st.plates) {
     const body = bodies.find((b) => b.key === 'p' + p.id);
     if (!body || p.face === 'free') continue;
+    if (body.cyl) {
+      const c = p.cyl, nm = `${p.face === 'out' ? '外' : '内'}・${p.name.replace(/（.*/, '')}`, T2 = D.T + body.cyl.up * 2, out1 = body.cyl.h.top + body.cyl.dz - c.ring.h;
+      if (T2 < c.dt[0] - 1e-6 || T2 > c.dt[1] + 1e-6) add('warn', `${nm}: つば ${n(c.ring.h)} mm は扉厚 ${c.dt[0]}〜${c.dt[1]} 用。いまは${body.cyl.up ? `板 ${n(body.cyl.up)} mm を両側に足して` : ''} ${n(T2)} mm（別の長さのつばが必要）`);
+      else add('ok', `${nm}: 扉厚 ${n(T2)} mm${body.cyl.up ? '（板を両側に足した厚み）' : ''} はつば ${n(c.ring.h)} mm の範囲内。頭は約 ${n(out1)} mm 出る`);
+      if (D.on && d.cylD < c.lug.D) add('bad', `${nm}: 耳の幅 ${n(c.lug.D)} mm が扉の穴 φ${n(d.cylD)} を通りません`);
+      if (st.case.on && st.case.id === 'miwaAU') add('info', `${nm}: LA・DA 用の品です。AU ケースに付くかは品番で確かめてください`);
+      continue;
+    }
     const f = body.prisms[0].frame, sec = S.profileSection(p.profile), nm = `${p.face === 'out' ? '外' : '内'}・${p.name.replace('エスカッション ', '')}`;
     const loc = (x, y) => [(x - f.o[0]) * f.x[0], y - f.o[1]];
     const box = P.profileBox(p.profile), inBox = ([x, y]) => x > box.x0 && x < box.x1 && y > box.y0 && y < box.y1;
@@ -376,9 +389,9 @@ function renderPanel(checks) {
     ${st.plates.map((p, i) => {
       const hs = P.profileMarks(p.profile).holes, k = 'plates.' + i;
       return `<div class="plate"><div class="plate-head"><input type="checkbox" data-chk="${k}.on" ${p.on ? 'checked' : ''} aria-label="表示"><span class="swatch" style="background:${COLORS[i % COLORS.length]}"></span><b>${esc(p.name)}</b><button class="x" data-act="del" data-i="${i}" aria-label="この板を消す">×</button></div>
-      ${num(k + '.t', '厚み')}${p.rim ? num(k + '.rim.h', '縁の高さ') : ''}
+      ${p.cyl ? '' : num(k + '.t', '厚み')}${p.rim ? num(k + '.rim.h', '縁の高さ') : ''}
       <div class="row"><span>付ける所</span>${seg(k + '.face', [['out', '外'], ['in', '内'], ['free', '単品']])}</div>
-      ${p.face === 'free' ? '' : `<div class="row"><span>合わせる</span><select data-align="${i}"><option value="none">中央に置く</option>${hs.map((h, j) => (h.csk ? '' : [['cyl', 'シリンダー'], ['lev', 'ハンドル']].map(([a, l]) => `<option value="${a}:${j}" ${p.align === a && p.hole === j ? 'selected' : ''}>${l} ← ${esc(h.label)}（高さ ${fmtNum(h.y, 1)}）</option>`).join(''))).join('')}</select></div>
+      ${p.face === 'free' ? '' : `${p.cyl ? '' : `<div class="row"><span>合わせる</span><select data-align="${i}"><option value="none">中央に置く</option>${hs.map((h, j) => (h.csk ? '' : [['cyl', 'シリンダー'], ['lev', 'ハンドル']].map(([a, l]) => `<option value="${a}:${j}" ${p.align === a && p.hole === j ? 'selected' : ''}>${l} ← ${esc(h.label)}（高さ ${fmtNum(h.y, 1)}）</option>`).join(''))).join('')}</select></div>`}
       ${num(k + '.dx', 'ずらす 横（＋で先端へ）')}${num(k + '.dy', 'ずらす 高さ')}`}
       ${p.memo ? `<p class="note">※ ${esc(p.memo)}</p>` : ''}</div>`; }).join('')}
     <div class="btns"><button class="primary" data-act="tpl">＋ テンプレート</button><button data-act="tabs">＋ 2D の図面から</button><button data-act="dxf">＋ DXF</button></div>
@@ -396,7 +409,7 @@ function renderPanel(checks) {
     <div class="row"><span>部品</span><select id="exp-what"><option value="plates">表示中の板すべて</option>${bodies.map((b) => `<option value="${b.key}" ${expWhat === b.key ? 'selected' : ''}>${esc(b.name)}${b.key[0] === 'p' ? `（${b.prisms[0].frame.x[0] < 0 ? '内' : st.plates.find((p) => 'p' + p.id === b.key).face === 'out' ? '外' : '単品'}）` : ''}</option>`).join('')}<option value="all" ${expWhat === 'all' ? 'selected' : ''}>表示中のものすべて</option></select></div>
     <div class="row"><span>向き</span><select id="exp-lay"><option value="flat">寝かせて並べる（印刷用）</option><option value="as" ${expLay === 'as' ? 'selected' : ''}>画面の配置のまま</option></select></div>
     <div class="btns"><button data-exp="stl">STL</button><button data-exp="3mf">3MF</button><button data-exp="step">STEP</button></div>
-    <p class="note">STEP は穴や皿を正確な円筒・円すいで書くので、Fusion で続きを編集できます（扉は STEP に入りません）。</p>
+    <p class="note">STEP は穴や皿を正確な円筒・円すいで書くので、Fusion で続きを編集できます（扉とシリンダーは STEP に入りません）。</p>
   </section>`;
   el.scrollTop = top;
   if (foc) { const f = el.querySelector(foc); if (f) { f.focus({ preventScroll: true }); if (f.type === 'text') f.select(); } }
@@ -458,10 +471,10 @@ function tplDialog() {
   dlg.innerHTML = `<h3>テンプレートから板を追加</h3><input type="text" placeholder="絞り込み（例: AU、LA、90×250、φ38）" aria-label="絞り込み"><div class="grid"></div><button class="cancel">閉じる</button>`;
   const g = dlg.querySelector('.grid'), size = (o) => (o.type === 'circle' ? `φ${o.D}` : `${o.W}×${o.H}`);
   const hay = (t) => `${t.kind} ${t.name} ${t.code || ''} ${size(t.outline)} ${(t.features || []).map((f) => (f.d ? 'φ' + f.d : '')).join(' ')}`.toLowerCase();
-  const list = (q) => { const w = q.toLowerCase().replace(/[x*]/g, '×').split(/\s+/).filter(Boolean); g.innerHTML = TPL.filter((t) => w.every((x) => hay(t).replace(/x/g, '×').includes(x))).map((t) => `<button data-t="${t.id}">${P.profileSVG(P.templateProfile(t))}<span>${esc(t.name.replace('エスカッション ', ''))}<br>${size(t.outline)}</span></button>`).join('') || '<p class="note">見つかりません</p>'; };
+  const list = (q) => { const w = q.toLowerCase().replace(/[x*]/g, '×').split(/\s+/).filter(Boolean); g.innerHTML = TPL.filter((t) => w.every((x) => hay(t).replace(/x/g, '×').includes(x))).map((t) => `<button data-t="${t.id}">${t.cyl ? cylSvg(t.cyl, 'width="120" height="120" ') : P.profileSVG(P.templateProfile(t))}<span>${esc(t.name.replace('エスカッション ', ''))}<br>${size(t.outline)}</span></button>`).join('') || '<p class="note">見つかりません</p>'; };
   dlg.querySelector('input').addEventListener('input', (e) => list(e.target.value)); list('');
-  g.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; const strike = TPL.find((t) => t.id === b.dataset.t).kind !== 'エスカッション';   // 扉に付けない品は単品で置く
-    addAndShow(fromTemplate(b.dataset.t), strike ? 'free' : 'out'); });
+  g.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; const t = TPL.find((x) => x.id === b.dataset.t), strike = !t.cyl && t.kind !== 'エスカッション';   // 扉に付けない品は単品で置く
+    addAndShow(fromTemplate(b.dataset.t), strike ? 'free' : t.cyl ? t.cyl.side : 'out'); });
   dlg.showModal();
 }
 function addShapesPart(shapes, name) {
@@ -492,11 +505,12 @@ $('file').addEventListener('change', async (e) => {
 // 書き出し
 // ============================================================
 function exportData(kind, what, lay) {
-  const pickd = bodies.filter((b) => what === 'all' || (what === 'plates' ? b.key[0] === 'p' : b.key === what)).filter((b) => kind !== 'step' || b.prisms);
+  const pickd = bodies.filter((b) => what === 'all' || (what === 'plates' ? b.key[0] === 'p' : b.key === what)).filter((b) => kind !== 'step' || (b.prisms && !b.cyl));   // シリンダーの円すいは STEP に書けない
   if (!pickd.length) return null;
   const mark = S.markSolids(); let x = 0;
   const parts = pickd.map((b) => {
     if (lay !== 'flat' || !b.prisms) return b;
+    if (b.cyl) { const p = st.plates.find((q) => 'p' + q.id === b.key), r = p.cyl.ring.d0 / 2, s = S.cylinderBody(p.cyl, { o: [x + r, r, Math.max(0, -b.cyl.h.bot - b.cyl.dz)], x: [1, 0, 0], y: [0, 1, 0] }, b.cyl.dz); x += r * 2 + 5; return { ...b, solid: s, prisms: null }; }
     // 寝かせる: 板は裏を下に、ケースは側面を下に（フロントの幅の分だけ持ち上げる）
     const main = b.prisms[0], z = b.key === 'case' ? Math.max(st.case.dims.frontW / 2, st.case.dims.thick / 2) : 0;
     const bx = P.profileBox(b.prisms[1]?.dz === 0 ? b.prisms[1].profile : main.profile);
@@ -514,7 +528,7 @@ function exportData(kind, what, lay) {
 }
 function doExport(kind) {
   const r = exportData(kind, expWhat, expLay);
-  if (!r) { toast(kind === 'step' && expWhat === 'door' ? '扉は STEP に書き出せません（STL・3MF を使ってください）' : '書き出すものが表示されていません'); return; }
+  if (!r) { toast(kind === 'step' && expWhat !== 'plates' ? '扉とシリンダーは STEP に書き出せません（STL・3MF を使うか、シリンダーは 3D 版で開いて書き出してください）' : '書き出すものが表示されていません'); return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data], { type: { stl: 'model/stl', '3mf': 'model/3mf', step: 'model/step' }[kind] }));
   a.download = r.title.replace(/[\\/:*?"<>|\s]+/g, '_') + '.' + kind; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   toast(`${a.download} を書き出しました`);

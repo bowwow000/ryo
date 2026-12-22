@@ -85,6 +85,7 @@ export function planeFrame(state, p) {
   else if (p.kind === 'plane') { f = state.frames.get(p.id); if (!f) throw new Error('元の平面が見つかりません'); }
   else { const r = need(state, p.ref), q = faceInfo(state.bodies.get(r.b), r.i); if (!q.n) throw new Error('平らな面を選んでください'); f = frameFrom(q.n, q.c); }
   if (p.at || p.off) f = { ...f, o: toWorld(f, p.at?.[0] || 0, p.at?.[1] || 0, p.off || 0) };   // テンプレートを置くときのずらし
+  if (p.turn) f = p.turn === 'y' ? { o: f.o, x: f.y, y: f.z, z: f.x } : { o: f.o, x: f.x, y: f.z, z: V.mul(f.y, -1) };   // 横から見る面（シリンダーの側面）
   return f;
 }
 

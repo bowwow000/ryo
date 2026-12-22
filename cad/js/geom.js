@@ -132,6 +132,20 @@ function pillHole(f) {
   const v = f.h > f.w, r = Math.min(f.w, f.h) / 2, l = Math.max(f.w, f.h) / 2 - r, p = (a, b) => (v ? { x: f.x - b, y: f.y + a } : { x: f.x + a, y: f.y + b });
   return [{ c: p(l, 0), r, a: p(l, -r), b: p(l, r) }, { a: p(l, r), b: p(-l, r) }, { c: p(-l, 0), r, a: p(-l, r), b: p(-l, -r) }, { a: p(-l, -r), b: p(l, -r) }];
 }
+// シリンダー・サムターン（t.cyl）の半分の輪郭 [半径, 高さ] の並び。高さ 0 = 扉の面、外向きが +。座標は つば(ring) と 本体(core) に分ける
+function cylinderHalf(c) {
+  const top = c.ring.h + c.proud, bot = top - c.L, r = c.head.d / 2, b = c.body / 2, f = c.flange;
+  const low = f ? [[b, bot], [b, -f.h], [f.d / 2, -f.h], [f.d / 2, 0]] : [[b, bot]];
+  return { top, bot, ring: [[0, 0], [c.ring.d0 / 2, 0], [c.ring.d1 / 2, c.ring.h], [0, c.ring.h]],
+    core: [[0, bot], ...low, [b, 0], [b, top - c.head.h], [r, top - c.head.h], [r, top], [0, top]],
+    all: [[0, bot], ...low, [f ? f.d / 2 : b, 0], [c.ring.d0 / 2, 0], [c.ring.d1 / 2, c.ring.h], [r, c.ring.h], [r, top], [0, top]].filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]) };
+}
+// シリンダーの側面の見本（一覧用）
+function cylSvg(c, size = '') {
+  const h = cylinderHalf(c), g = c.side === 'in' ? 1 : -1, end = h.top + (c.knob?.h || 0), P = (l) => 'M' + l.map(([r, z]) => `${(g * z).toFixed(2)} ${(-r).toFixed(2)}`).join('L') + 'Z', both = (l) => P([...l, ...l.map(([r, z]) => [-r, z]).reverse()]);
+  const L = c.lug, k = c.knob, x0 = Math.min(g * h.bot, g * end) - 3, w = end - h.bot + 6, d = [both(h.core), ...[1, -1].map((s) => P([[s * c.body / 2, h.bot], [s * L.D / 2, h.bot], [s * L.D / 2, h.bot + L.h], [s * c.body / 2, h.bot + L.h]])), both(h.ring), k && both([[k.d0 / 2, h.top], [k.d1 / 2, end]])].filter(Boolean).map((q) => `<path d="${q}"/>`).join('');
+  return `<svg ${size}viewBox="${x0} -24 ${w} 48" stroke="#1d4f91" stroke-width="0.6" fill="#dfe6ee">${d}</svg>`;
+}
 // 穴 1 つ分の輪郭の一覧 [{ circle: { x, y, r } } | { chain }]。長方形・長穴は null
 function featureLoops(f) {
   const c = (dx, dy, d) => ({ circle: { x: f.x + dx, y: f.y + dy, r: d / 2 } });

@@ -23,9 +23,9 @@ if (EMBED) {
     // スケッチ → DXF（投影した面の輪郭は出さない）
     dxf(d) { const keep = doc; try { doc = d; ensureLayers(); return exportDXF({ dims: false, textH: 2.5 }); } finally { doc = keep; } },
     // テンプレートを寸法・拘束つきの図面データにする
-    template(id) {
+    template(id, part) {
       const keep = doc; let out;
-      try { doc = newDoc(); buildTemplate(templateById(id), { }); solveAll(); out = JSON.parse(snapshot()); } finally { doc = keep; }
+      try { doc = newDoc(); buildTemplate(templateById(id), { part }); solveAll(); out = JSON.parse(snapshot()); } finally { doc = keep; }
       return out;
     },
   };

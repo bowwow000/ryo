@@ -46,6 +46,14 @@ export function prismSolid({ profile, t, frame = FRAME0 }) {
   const u = solids.length === 1 ? solids[0] : T(M3.union(solids));
   return T(u.transform(mat(frame)));
 }
+// シリンダー: つば（扉の面が 0）と本体（軸の向きに dz ずらす）を合わせた立体
+export function cylinderBody(c, frame, dz = 0) {
+  const h = cylinderHalf(c), L = c.lug, k = c.knob, rev = (p) => T(M3.revolve([p], arcSteps(22, Math.PI) * 2)), up = (s, z) => T(s.translate([0, 0, z]));
+  const strip = T(T(M3.cube([L.w, L.D + 2, L.h])).translate([-L.w / 2, -L.D / 2 - 1, h.bot])), lug = T(M3.intersection(strip, T(T(M3.cylinder(L.h, L.D / 2, L.D / 2, arcSteps(L.D / 2, Math.PI) * 2)).translate([0, 0, h.bot]))));
+  const parts = [rev(h.ring), up(rev(h.core), dz), up(lug, dz)];
+  if (k) parts.push(up(T(T(M3.extrude([[[-k.d0 / 2, 0], [k.d0 / 2, 0], [k.d1 / 2, k.h], [-k.d1 / 2, k.h]]], k.w)).transform([0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, -k.w / 2, 0, h.top, 1])), dz));
+  return T(T(M3.union(parts)).transform(mat(frame)));
+}
 export const unionSolids = (a) => (a.length === 1 ? a[0] : T(M3.union(a)));
 export const boxSolid = (a, b) => T(T(M3.cube([b[0] - a[0], b[1] - a[1], b[2] - a[2]])).translate(a));
 // z 方向の丸穴

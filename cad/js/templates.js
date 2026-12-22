@@ -51,6 +51,7 @@ function buildTemplate(t, opt = {}) {
   };
 
   const o = t.outline;
+  if (t.cyl) { buildCylinder(t, { P, L, C, dim, made, O: opt.at ? null : 'O' }, opt.part); return made; }
   if (o.type === 'circle') {
     const R = o.D / 2;
     const c0 = opt.at ? P(0, 0) : 'O';
@@ -168,6 +169,67 @@ function buildTemplate(t, opt = {}) {
   if (off) dim({ type: 'hdist', p: p00, q: pW0 }, { x: W / 2, y: -STEP }, true);   // 台形: 下の幅も参考寸法で
   if (t.note !== false) made.push(addText(P(W + 20, 0, { anno: true, follow: p00, fx: W + 20, fy: 0 }), templateNote(t), 3.5));   // 図形を動かすと一緒に付いてくる
   return made;
+}
+// シリンダー・サムターン: 左右どちらかに外を向けた側面図と、外から見た正面図。原点 = 扉の面と軸の交点
+//   part（3D 版のスケッチ用）: 'rev' = 回す半分の形、'lug' = 耳を軸の向きに見た形、'knob' = つまみの側面
+function buildCylinder(t, K, part) {
+  const { P, L, C, dim, made } = K, c = t.cyl, h = cylinderHalf(c), con = (type, x) => addCon({ type, ...x }), O = K.O || P(0, 0, { user: true });
+  const hd = (p, q, y) => dim({ type: 'hdist', p, q }, { x: (PT(p).x + PT(q).x) / 2 - PT(O).x, y }), vd = (p, q, x) => dim({ type: 'vdist', p, q }, { x, y: (PT(p).y + PT(q).y) / 2 - PT(O).y });
+  if (part === 'rev') {
+    const n = h.all.length, p = h.all.map(([r, z]) => P(r, z)), xs = new Map([[0, O]]), ys = new Map([[0, O]]);
+    p.forEach((q, i) => {
+      const [r, z] = h.all[i], b = p[(i + 1) % n], [r2, z2] = h.all[(i + 1) % n], e = L(q, b); if (z === z2) con('hor', { e }); else if (r === r2) con('ver', { e });
+      if (i === n - 1) con('on', { p: O, e });
+    });
+    const link = new Map(p.map((q, i) => [q, h.all[i]])), root = (m, k, q) => { if (!m.has(k)) m.set(k, q); };
+    for (const [q, [r, z]] of link) { root(xs, r, q); root(ys, z, q); }
+    for (const [r, q] of xs) if (r) hd(O, q, h.bot - 6 - r / 2);
+    for (const [z, q] of ys) if (z) vd(O, q, c.ring.d0 / 2 + 6 + Math.abs(z) / 2);
+    // 同じ半径・同じ高さで辺がつながっていない点をそろえる
+    reanalyze(); for (const [q, [r, z]] of link) for (const [m, k, type] of [[xs, r, 'ver'], [ys, z, 'hor']]) { if (m.get(k) === q || !analysis.dof) continue; const d = analysis.dof, id = addCon({ type, p: m.get(k), q }); reanalyze(); if (analysis.dof === d || analysis.redundant) { delete doc.cons[id]; reanalyze(); } }
+    return;
+  }
+  if (part === 'lug') {
+    const w = c.lug.w / 2, R = c.lug.D / 2, y = Math.sqrt(R * R - w * w), i0 = c.body / 2 - 4; let first = null;
+    for (const s of [1, -1]) {
+      const a = P(-w, s * i0), b = P(w, s * i0), e = P(w, s * y), d = P(-w, s * y), l = L(a, b), arc = s > 0 ? addArc(O, e, d) : addArc(O, d, e); made.push(arc);
+      con('hor', { e: l }); con('ver', { e: L(b, e) }); con('ver', { e: L(d, a) }); vd(O, a, -w - 6);
+      if (first) { con('ver', { p: first.a, q: a }); con('ver', { p: first.b, q: b }); con('equal', { e: first.arc, f: arc }); }
+      else { hd(a, b, i0 - 4); hd(O, b, i0 - 8); dim({ type: 'rad', e: arc }, { x: w + 8, y: R }); first = { a, b, arc }; }
+    }
+    return;
+  }
+  if (part === 'knob') {
+    const k = c.knob, p = [[-k.d0 / 2, h.top], [k.d0 / 2, h.top], [k.d1 / 2, h.top + k.h], [-k.d1 / 2, h.top + k.h]].map((q) => P(...q)), l = p.map((q, i) => L(q, p[(i + 1) % 4]));
+    con('hor', { e: l[0] }); con('hor', { e: l[2] }); vd(O, p[0], -k.d0 / 2 - 6); vd(p[1], p[2], k.d0 / 2 + 8); hd(p[0], p[1], h.top - 5); hd(O, p[1], h.top - 9); hd(p[3], p[2], h.top + k.h + 5); hd(O, p[2], h.top + k.h + 9);
+    return;
+  }
+  const g = c.side === 'in' ? 1 : -1, X = (z) => g * z, sta = [], end = h.top + (c.knob ? c.knob.h : 0);
+  // 軸の上下に対になる点。xs = 同じ位置の点の代表、寸法は最後に
+  const xs = new Map([[0, O]]), A = P(X(end), 0, { user: true }), B = P(X(h.bot), 0, { user: true }), axis = L(A, B, true); con('hor', { e: axis }); con('on', { p: O, e: axis });
+  xs.set(end, A); xs.set(h.bot, B);
+  const at = (z, r) => { const a = P(X(z), r), b = P(X(z), -r); if (xs.has(z)) con('ver', { p: xs.get(z), q: a }); else xs.set(z, a); con('sym', { p: a, q: b, g: axis }); const s = { z, r, a, b }; sta.push(s); return s; };
+  const both = (p, q, hor = true) => { const e = L(p.a, q.a); if (hor) con('hor', { e }); L(p.b, q.b); }, cap = (p) => L(p.a, p.b), R = c.ring;
+  const r0 = at(0, R.d0 / 2), r1 = at(R.h, R.d1 / 2); both(r0, r1, false); cap(r0); cap(r1);
+  const h1 = at(R.h, c.head.d / 2), h0 = at(h.top, c.head.d / 2); both(h1, h0); cap(h0);
+  let b0;
+  if (c.flange) { const f0 = at(0, c.flange.d / 2), f1 = at(-c.flange.h, c.flange.d / 2); both(f0, f1); cap(f1); b0 = at(-c.flange.h, c.body / 2); vd(f1.a, f1.b, X(-c.flange.h) - g * 26); } else b0 = at(0, c.body / 2);
+  const b1 = at(h.bot + c.lug.h, c.body / 2), g1 = at(h.bot + c.lug.h, c.lug.D / 2), g0 = at(h.bot, c.lug.D / 2), b2 = at(h.bot, c.body / 2);
+  both(b0, b1); both(b1, b2); L(b1.a, g1.a); L(b1.b, g1.b); both(g1, g0); cap(g0);
+  const q = at(h.bot + c.lug.e, c.body / 2), k1 = C(q.a, c.lug.d / 2); con('hor', { p: b2.a, q: q.a }); con('equal', { e: k1, f: C(q.b, c.lug.d / 2) }); dim({ type: 'dia', e: k1 }, { x: X(h.bot) - g * 6, y: c.lug.D / 2 + 9 });
+  let n0;
+  if (c.knob) { n0 = at(h.top, c.knob.d0 / 2); const n1 = at(end, c.knob.d1 / 2); both(n0, n1, false); cap(n1); vd(n0.a, n0.b, X(end) + g * 14); vd(n1.a, n1.b, X(end) + g * 7); }
+  // 径
+  const far = X(h.bot), y1 = R.d0 / 2;
+  vd(r0.a, r0.b, far - g * 32); vd(r1.a, r1.b, X(end) + g * 21); vd(h0.a, h0.b, X(end) + g * (c.knob ? 28 : 7)); vd(b2.a, b2.b, far - g * 7); vd(g0.a, g0.b, far - g * 14);
+  // 軸の向き
+  hd(O, r1.b, -y1 - 7); hd(b2.b, h0.b, -y1 - 14); hd(r1.a, h0.a, y1 + 14); hd(g1.a, g0.a, y1 + 7); hd(q.a, b2.a, y1 + 21);
+  if (c.flange) hd(O, xs.get(-c.flange.h), y1 + 21); if (c.knob) hd(n0.a, A, y1 + 7);
+  // 正面（外から見る）。つばの径は側面図とそろえる
+  const cx = X(end) + g * (R.d0 / 2 + 45), F = P(cx, 0), T = P(cx, R.d0 / 2, { user: true }), big = C(F, R.d0 / 2); con('hor', { p: O, q: F }); con('ver', { p: F, q: T }); con('hor', { p: r0.a, q: T }); con('on', { p: T, e: big });
+  hd(A, F, -y1 - 14); for (const s of [r1, h0]) { const u = P(cx, s.r, { user: true }); con('ver', { p: F, q: u }); con('hor', { p: s.a, q: u }); con('on', { p: u, e: C(F, s.r) }); }
+  if (c.knob) { const w = c.knob.w / 2, y = c.knob.d0 / 2, p = [P(cx - w, -y), P(cx + w, -y), P(cx + w, y), P(cx - w, y)], l = p.map((a, i) => L(a, p[(i + 1) % 4])); con('hor', { e: l[0] }); con('ver', { e: l[1] }); con('hor', { e: l[2] }); con('ver', { e: l[3] }); con('hor', { p: n0.a, q: p[3] }); const d = L(p[0], p[2], true); con('mid', { p: F, e: d }); hd(p[3], p[2], y1 + 7); }
+  if (t.note !== false) { const x = Math.min(X(h.bot), cx - R.d0 / 2, X(end)), y = -y1 - 26; made.push(addText(P(x, y, { anno: true, follow: O, fx: x, fy: y }), templateNote(t), 3.5)); }
 }
 // 円弧と直線の並び → 端の点を共有した図形。ctr[i] があればその点を円弧の中心に使う
 function drawChain(list, { P, L, made }, ctr = []) {

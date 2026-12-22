@@ -50,6 +50,15 @@ const MIWA_CATALOG = (() => {
     memo: [more, features.length && est && (G1 + est + G2)].filter(Boolean).join('。'),
   }));
 })();
+// シリンダー・サムターン（MIWA SD カタログ 2026 の 201・219・227 ページ、LA(DA) の扉厚 33〜42 の行）。形は geom.js の cylinderHalf
+//   ring つば { h 長さ, d0 扉側の径, d1 先の径 }、head 頭 { d, h }、body 胴の径、L 頭から耳の先まで、proud つばから出る量、lug 耳 { D, w 幅, h 長さ, e 穴まで, d 穴 }
+//   カタログの数字は h・d0・L・耳の D・U9 の頭の径だけ。ほかは縮尺どおりの図と写真からの読み取り
+const CYLINDER_DATA = [
+  { id: 'miwaU9DACY', name: 'MIWA U9DA.CY シリンダー（扉厚 40）', cyl: { side: 'out', L: 36.6, proud: 1, ring: { h: 18.5, d0: 44, d1: 34 }, head: { d: 29.7, h: 9.5 }, body: 27, lug: { D: 34, w: 11.5, h: 7.5, e: 2.5, d: 4 }, dt: [33, 42] },
+    code: 'U9DA.CY', memo: 'LA・DA 用。つばの長さ 18.5・つば φ44・全長 36.6・耳 34・頭 φ29.7 はカタログ。つばの先の径・胴・耳の細部は図と写真からの読み取り。頭がつばから出る量 1 は推定。鍵穴・裏の空洞・後ろの連結棒は省略' },
+  { id: 'miwaDATH', name: 'MIWA DA.TH サムターン（扉厚 40）', cyl: { side: 'in', L: 31.5, proud: 1, ring: { h: 14.5, d0: 44, d1: 34 }, head: { d: 30, h: 9 }, body: 27, flange: { d: 31, h: 1.5 }, lug: { D: 34, w: 11.5, h: 7.5, e: 2.8, d: 4 }, knob: { d0: 28.8, d1: 25.6, h: 12.4, w: 8 }, dt: [33, 42] },
+    code: 'DA.TH', memo: 'LA・DA 用。つばの長さ 14.5・つば φ44・全長 31.5 はカタログ。ほかの径・耳・つまみの高さは図からの読み取り。つまみの厚み 8 と頭がつばから出る量 1 は推定。後ろの連結部は省略' },
+].map((t) => ({ kind: 'シリンダー', layer: t.name.replace(/（.*/, ''), material: '扉厚 33〜42 用', outline: { type: 'circle', D: t.cyl.ring.d0 }, features: [], screws: false, at: 'cyl', ...t }));
 const STRIKE_DATA = (() => {
 // MIWA EAL19-1（MH・AM・AL・AU・UUT 用、シリンダー穴あり）。上 70・下 86・高さ 190・上から 41/95/54・扉厚増 0.5 はカタログ、穴の径と最大幅 90・縁の高さ 5 は実物の実測。
 // 辺のカーブ・角 R・縁の幅・切り欠きの途中の丸の位置（np）は写真から計算した推定
@@ -74,6 +83,7 @@ return [
       { type: 'circle', d: 38, x: 42.5, y: 138 }, { type: 'circle', d: 20, x: 42.5, y: 58 }, { type: 'circle', d: 8, x: 25.5, y: 58 }, { type: 'circle', d: 8, x: 59.5, y: 58 }] },
   eal19,
   { ...eal19, id: 'eal19n', name: 'MIWA EAL19-0（シリンダー穴なし）', layer: 'MIWA EAL19-0', features: eal19.features.slice(1), at: 'lev', memo: 'EAL19-1 からシリンダー穴を除いた形。' + eal19.memo },
+  ...CYLINDER_DATA,
   ...MIWA_CATALOG,
 ];
 })();
