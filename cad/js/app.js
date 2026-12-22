@@ -2494,9 +2494,10 @@ function sheetDialog(edit) {
   setTimeout(() => form.title.focus(), 0);
 }
 function closeNewDialog() { const d = $('#new-dlg'); if (d) d.remove(); if (typeof cv !== 'undefined') cv.focus(); }
+const FILE_EXT = '.lscad.json';   // 3D 版は .lscad3d.json。前の版の .json もそのまま開ける
 function saveFile() {
-  download(fileName + '.json', JSON.stringify(doc, null, 1), 'application/json');
-  toast('保存しました（' + fileName + '.json）');
+  download(fileName + FILE_EXT, JSON.stringify(doc, null, 1), 'application/json');
+  toast('保存しました（' + fileName + FILE_EXT + '）');
 }
 function exportDxfFile() {
   const bytes = exportDXF({ dims: settings.dxfDims, construction: settings.dxfCons, textH: settings.textH * settings.scale });
@@ -2506,7 +2507,7 @@ function exportDxfFile() {
 function openFile() { $('#file-open').value = ''; $('#file-open').click(); }
 async function onFileChosen(file) {
   if (!file) return;
-  const name = file.name.replace(/\.[^.]+$/, '');
+  const name = file.name.replace(/\.[^.]+$/, '').replace(/\.lscad(?=( ?\(\d+\))?$)/i, '');   // 「名前.lscad (1).json」は「名前 (1)」に
   const buf = await file.arrayBuffer();
   if (/\.dxf$/i.test(file.name)) {
     const shapes = importDXF(decodeDXF(buf));
@@ -2519,6 +2520,7 @@ async function onFileChosen(file) {
     sel.clear(); fitView();
   } else {
     const d = safeJSON(new TextDecoder().decode(buf));
+    if (d && Array.isArray(d.feats)) { toast('これは 3D 版のファイル（.lscad3d.json）です。LOCKSMITHCAD 3D で開いてください'); return; }
     if (!d || !d.pts || !d.ents || !d.cons) { toast('LOCKSMITHCAD のファイルではありません'); return; }
     const fresh = useTabFor(name);
     const before = snapshot();
@@ -2744,7 +2746,7 @@ const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const RIBBON = [
   { group: 'ファイル', items: [
     { id: 'new', label: '新規', icon: 'new', act: newFile },
-    { id: 'open', label: '開く', icon: 'open', act: openFile, key: 'Ctrl+O', tip: 'スケッチ(.json) または DXF を開く' },
+    { id: 'open', label: '開く', icon: 'open', act: openFile, key: 'Ctrl+O', tip: '図面（.lscad.json・前の .json）または DXF を開く' },
     { id: 'tpl', label: 'テンプレ', icon: 'tpl', act: () => templateDialog(), tip: 'テンプレート（エスカッションなど）を新しい図面で開く／今の図面に別レイヤーで追加' },
     { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S' },
     { id: 'dxf', label: 'DXF', icon: 'dxf', act: exportDxfFile, tip: 'DXF 出力: JWCAD などで開ける DXF に書き出し' },

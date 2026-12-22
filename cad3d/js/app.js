@@ -531,7 +531,7 @@ function addTemplate(t, where, lock) {
 function save(data, name, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })); a.download = name.replace(/[\\/:*?"<>|]+/g, '_'); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
 const saveFile = () => { save(JSON.stringify(D), D.name + '.lscad3d.json', 'application/json'); toast('ファイルに保存しました'); };
 const reset = (d) => { if (cmd) endCmd(false, true); sect = null; sel = []; D = d; commit(); view.home(); };
-const openFile = () => pickFile('.json', async (f) => { const d = load(await f.text()); if (!d) { toast('LOCKSMITHCAD 3D のファイルではありません'); return; } reset(d); });
+const openFile = () => pickFile('.json', async (f) => { const s = await f.text(), d = load(s); if (!d) { let q = null; try { q = JSON.parse(s); } catch { /* */ } toast(q?.pts && q.ents ? 'これは 2D 版の図面（.lscad.json）です。LOCKSMITHCAD（2D）で開いてください' : 'LOCKSMITHCAD 3D のファイルではありません'); return; } reset(d); });
 $('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => { if (!D.feats.length || confirm('今のデザインを閉じて新しく始めますか？（必要なら先に「保存」してください）')) reset(blank()); }], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ['2D 版を開く', () => { location.href = '../cad/'; }], null, ['操作方法', helpDialog]]); });
 function exportFile(kind, ids) {
   const st = stateAt(end()), l = ids.map((id) => ({ name: bodyName(id), shape: st.bodies.get(id), color: lookOf(id).color || '#b4bcc6', own: colorOf(id) })).filter((x) => x.shape); if (!l.length) return null;
