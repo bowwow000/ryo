@@ -59,6 +59,7 @@ function buildTemplate(t, opt = {}) {
     if (t.note !== false) made.push(addText(P(R + 15, -R, { anno: true, follow: c0, fx: R + 15, fy: -R }), templateNote(t), 3.5));
     return made;
   }
+  if (o.type === 'curved') { buildCurved(t, { P, L, C, dim, made, ox, oy, O: opt.at ? null : 'O' }); return made; }
   // ---- 長方形（taper: 下の幅 W・上の幅 Wt の台形、左右対称）のプレート ----
   const W = o.W, H = o.H, off = o.type === 'taper' ? (W - o.Wt) / 2 : 0;
   let plate;
@@ -160,6 +161,66 @@ function buildTemplate(t, opt = {}) {
   if (t.note !== false) made.push(addText(P(W + 20, 0, { anno: true, follow: p00, fx: W + 20, fy: 0 }), templateNote(t), 3.5));   // 図形を動かすと一緒に付いてくる
   return made;
 }
+// 四辺がふくらんだ板（geom.js の curvedPlate・leverHole）を、中心線に左右対称の拘束つきで描く
+function buildCurved(t, { P, L, C, dim, made, ox, oy, O }) {
+  const o = t.outline, g = curvedPlate(o), m = o.W / 2, con = (type, x) => addCon({ type, ...x });
+  const pt = (p, ex) => P(p.x, p.y, ex), arc = (c, a, b) => { const id = addArc(c, a, b); made.push(id); return id; };
+  // 円弧の並び → 端の点を共有した円弧。ctr[i] があればその点を中心に使う
+  const chain = (list, ctr = []) => { const p = list.map((q) => pt(q.a)); const c = list.map((q, i) => ctr[i] || pt(q.c)); return { p, c, e: list.map((q, i) => arc(c[i], p[i], p[(i + 1) % list.length])) }; };
+  // 中心線（下の辺・上の辺のまん中を通る）
+  const B = P(m, 0, { user: true }), T = P(m, o.H, { user: true }), axis = L(B, T, true);
+  con('ver', { e: axis });
+  const out = chain(g.outer), [eb, ebr, er, etr, et, etl, el, ebl] = out.e;
+  if (O) { con('hor', { p: O, q: B }); dim({ type: 'hdist', p: O, q: B }, { x: m / 2, y: -21 }); }
+  con('on', { p: B, e: eb }); con('on', { p: T, e: et });
+  // 端の点 p[i] は円弧 i の始まり: 右下 1・2、右上 3・4 と、左上 5・6、左下 7・0 が左右の組
+  for (const [i, j] of [[1, 0], [2, 7], [3, 6], [4, 5]]) con('sym', { p: out.p[i], q: out.p[j], g: axis });
+  for (const [e, f] of [[eb, ebr], [ebr, er], [er, etr], [etr, et], [et, etl], [etl, el], [ebl, eb]]) addCon(makeTan(e, f));   // 残りの 1 か所は左右対称から決まる
+  // いちばん広い所
+  const M = P(o.W, g.y0, { user: true }), N = P(0, g.y0, { user: true });
+  con('on', { p: M, e: er }); con('hor', { p: M, q: out.c[2] }); con('on', { p: N, e: el }); con('hor', { p: N, q: out.c[6] });
+  dim({ type: 'hdist', p: N, q: M }, { x: m, y: -14 });
+  // 下端・上端の幅（角を丸める前の点）
+  for (const [w, y, e, at] of [[o.Wb, g.yb, eb, -7], [o.Wt, g.yt, et, o.H + 7]]) {
+    const r = P(m + w / 2, y, { user: true }), l = P(m - w / 2, y, { user: true });
+    con('on', { p: r, e }); con('on', { p: r, e: er }); con('on', { p: l, e }); con('on', { p: l, e: el });
+    dim({ type: 'hdist', p: l, q: r }, { x: m, y: at });
+  }
+  dim({ type: 'rad', e: eb }, { x: m - 22, y: 16 });
+  if (o.Rb === o.Rt) con('equal', { e: eb, f: et }); else dim({ type: 'rad', e: et }, { x: m + 20, y: o.H - 14 });
+  dim({ type: 'rad', e: etr }, { x: m + o.Wt / 2 + 7, y: o.H + 2 }); con('equal', { e: etr, f: ebr });
+  // 縁の内側の線（外周から同じ幅だけ内側）
+  if (g.inner) {
+    const w = o.rim.w, inn = chain(g.inner, [out.c[0], null, out.c[2], null, out.c[4], null, out.c[6], null]), [ib, i1, ir, i2, it, i3, il, i4] = inn.e;
+    [[ib, i1], [i1, ir], [ir, i2], [i2, it], [it, i3], [i3, il], [il, i4], [i4, ib]].forEach(([e, f]) => addCon(makeTan(e, f)));
+    dim({ type: 'rad', e: i1 }, { x: o.W + 9, y: 4 }); for (const f of [i2, i3, i4]) con('equal', { e: i1, f });
+    const gap = [[B, m, w, ib, 0], [M, o.W - w, g.y0, ir, 1], [T, m, o.H - w, it, 0], [N, w, g.y0, il, 1]].map(([p, x, y, e, h]) => { const q = P(x, y); con('on', { p: q, e }); const l = L(p, q, true); con(h ? 'hor' : 'ver', { e: l }); return { p, q, l }; });
+    for (const x of gap.slice(1)) con('equal', { e: gap[0].l, f: x.l });
+    dim({ type: 'hdist', p: gap[1].q, q: gap[1].p }, { x: o.W + 9, y: g.y0 + 5 });
+  }
+  // 穴（どれも中心線の上）
+  const ys = [[0, B], [o.H, T]];
+  for (const f of t.features || []) {
+    const c = P(f.x, f.y); con('on', { p: c, e: axis }); ys.push([f.y, c]);
+    if (f.type === 'circle') { dim({ type: 'dia', e: C(c, f.d / 2) }, { x: f.x + f.d * 0.38 + 7, y: f.y + f.d * 0.38 + 7 }); continue; }
+    if (f.type !== 'lever') continue;
+    // 切り欠きの丸の中心: 右は横、左は中央の点が中点になる作図線で対称に
+    const pair = (d) => { const r = P(f.x + d / 2, f.y), l = P(f.x - d / 2, f.y); con('hor', { p: c, q: r }); con('mid', { p: c, e: L(l, r, true) }); return [l, r]; };
+    const [hl, hr] = pair(f.hp), [nl, nr] = pair(f.np), k = chain(leverHole(f), [hr, nr, c, nl, hl, nl, c, nr]).e;
+    dim({ type: 'dia', e: k[2] }, { x: f.x + 13, y: f.y + f.d / 2 + 5 }); con('equal', { e: k[2], f: k[6] });
+    dim({ type: 'dia', e: k[1] }, { x: f.x + f.np / 2 + 6, y: f.y + 12 }); for (const i of [3, 5, 7]) con('equal', { e: k[1], f: k[i] });
+    dim({ type: 'dia', e: k[0] }, { x: f.x + f.hp / 2 + 7, y: f.y - 9 }); con('equal', { e: k[0], f: k[4] });
+    dim({ type: 'hdist', p: nl, q: nr }, { x: f.x, y: f.y - 3 }); dim({ type: 'hdist', p: hl, q: hr }, { x: f.x, y: f.y - f.hp / 2 - 9 });
+    // 上下の丸穴
+    const u = P(f.x, f.y + f.hp / 2), d = P(f.x, f.y - f.hp / 2), ax = L(d, u, true); con('ver', { e: ax }); con('mid', { p: c, e: ax });
+    for (const q of [u, d]) con('equal', { e: k[0], f: C(q, f.hd / 2) });
+    dim({ type: 'vdist', p: d, q: u }, { x: f.x - f.hp / 2 - 7, y: f.y + 9 });
+  }
+  ys.sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < ys.length; i++) dim({ type: 'vdist', p: ys[i - 1][1], q: ys[i][1] }, { x: -7, y: (ys[i - 1][0] + ys[i][0]) / 2 });
+  if (ys.length > 2) dim({ type: 'vdist', p: B, q: T }, { x: -14, y: o.H / 2 }, true);
+  if (t.note !== false) made.push(addText(P(o.W + 20, 0, { anno: true, follow: B, fx: m + 20, fy: 0 }), templateNote(t), 3.5));
+}
 function templateNote(t) {
   const lines = [t.name];
   if (t.code) lines.push('商品コード ' + t.code);
@@ -169,7 +230,7 @@ function templateNote(t) {
     const corner = t.cornerRs ? '角 ' + [...new Set(t.cornerRs)].filter((x) => x > 0).map((x) => 'R' + x).join('・') : t.corners && t.corners.length < 4 ? `角 R${r}（${t.corners.length} か所）` : `角 R${r}`;
     lines.push(corner + (t.screws === false ? '' : t.screwPos ? `・${t.screwNote || ESC_RULE.screwNote} ${t.screwPos.length} か所` : `・四隅 ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）`));
   }
-  if (t.memo) lines.push('※' + t.memo);
+  if (t.memo) lines.push(...('※' + t.memo).split('。').filter(Boolean));
   return lines.join('\n');
 }
 
@@ -200,7 +261,9 @@ function drawTemplatePreview(cvs, t) {
   const sh = templateShapes(t); if (!sh.length) return;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const ext = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
-  for (const g of sh) if (g.t === 'l') { ext(g.a.x, g.a.y); ext(g.b.x, g.b.y); } else { ext(g.c.x - g.r, g.c.y - g.r); ext(g.c.x + g.r, g.c.y + g.r); }
+  for (const g of sh) if (g.t === 'l') { ext(g.a.x, g.a.y); ext(g.b.x, g.b.y); }
+    else if (g.t !== 'c') { const sw = G.wrap2pi(g.a1 - g.a0); for (let i = 0; i <= 24; i++) { const q = G.add(g.c, G.polar(g.r, g.a0 + sw * i / 24)); ext(q.x, q.y); } }   // 円弧は描く所だけ
+    else { ext(g.c.x - g.r, g.c.y - g.r); ext(g.c.x + g.r, g.c.y + g.r); }
   const pad = 14, k = Math.min((w - pad * 2) / Math.max(1e-6, x1 - x0), (h - pad * 2 - 18) / Math.max(1e-6, y1 - y0));
   const ox = (w - (x1 - x0) * k) / 2, oy = (h - 18 - (y1 - y0) * k) / 2;
   const S = (p) => ({ x: ox + (p.x - x0) * k, y: oy + (y1 - p.y) * k });
@@ -212,7 +275,7 @@ function drawTemplatePreview(cvs, t) {
     c.stroke();
   }
   c.fillStyle = '#5b6672'; c.font = '11px system-ui, sans-serif'; c.textAlign = 'center';
-  const o = t.outline, size = o.type === 'circle' ? `φ${o.D}` : o.type === 'taper' ? `上${o.Wt}・下${o.W}×${o.H}` : `${o.W}×${o.H}`;
+  const o = t.outline, size = o.type === 'circle' ? `φ${o.D}` : o.type === 'taper' ? `上${o.Wt}・下${o.W}×${o.H}` : o.type === 'curved' ? `上${o.Wt}・最大${o.W}・下${o.Wb}×${o.H}` : `${o.W}×${o.H}`;
   c.fillText(size + ' mm', w / 2, h - 6);
 }
 

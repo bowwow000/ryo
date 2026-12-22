@@ -365,7 +365,8 @@ function dimGeom(c, k) {
         else { segs.push([G.sub(E1, G.mul(dir, ext)), tail]); arrows.push({ at: E1, dir }, { at: E2, dir: G.mul(dir, -1) }); }
       } else {
         const far = G.dist(L, C) > r ? L : E2;
-        if (c.type === 'rad') { segs.push([C, far]); arrows.push({ at: E2, dir }); }
+        if (c.type === 'rad') {   // 大きな R は中心からではなく、数字の手前から引く（中心が図の外の遠くになるため）
+          const near = G.dist(L, C) - 10 * k; segs.push([r > 100 && near > 0 && near < r ? G.add(C, G.mul(dir, near)) : C, far]); arrows.push({ at: E2, dir }); }
         else { segs.push([E1, far]); arrows.push({ at: E1, dir: G.mul(dir, -1) }, { at: E2, dir }); }
       }
       textAng = G.ang(dir);
