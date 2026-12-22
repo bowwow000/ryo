@@ -127,6 +127,12 @@ function diamondHole(f) {
   const c = D.map(([x, y]) => ({ x: f.x + x * q, y: f.y + y * q })), p = (i, j) => ({ x: c[i].x + (D[i][0] + D[j][0]) * k, y: c[i].y + (D[i][1] + D[j][1]) * k });
   return D.flatMap((_, i) => { const j = (i + 1) % 4, z = (i + 3) % 4; return [{ c: c[i], r: f.r, a: p(i, z), b: p(i, j) }, { a: p(i, j), b: p(j, i) }]; });
 }
+// 丸の左右がすぼまった穴 { x, y, d 中央の丸の径, p 左右の小さい丸の中心間, r その半径 }。並び: [右の丸, 辺, 上, 辺, 左の丸, 辺, 下, 辺]
+function eyeHole(f) {
+  const R = f.d / 2, h = f.p / 2, c = (R - f.r) / h, s = Math.sqrt(1 - c * c), at = (x, r, i, j) => ({ x: f.x + x + i * r * c, y: f.y + j * r * s }), C = { x: f.x, y: f.y };
+  const A = (c0, r, a, b) => ({ c: c0, r, a, b }), r = f.r, u = at(h, r, 1, 1), v = at(0, R, 1, 1), w = at(0, R, -1, 1), z = at(-h, r, -1, 1), z2 = at(-h, r, -1, -1), w2 = at(0, R, -1, -1), v2 = at(0, R, 1, -1), u2 = at(h, r, 1, -1);
+  return [A({ x: f.x + h, y: f.y }, r, u2, u), { a: u, b: v }, A(C, R, v, w), { a: w, b: z }, A({ x: f.x - h, y: f.y }, r, z, z2), { a: z2, b: w2 }, A(C, R, w2, v2), { a: v2, b: u2 }];
+}
 // 長穴 { x, y, w 横, h 縦 }（短い方が半円の径）。並び: [先の半円, 辺, 元の半円, 辺]
 function pillHole(f) {
   const v = f.h > f.w, r = Math.min(f.w, f.h) / 2, l = Math.max(f.w, f.h) / 2 - r, p = (a, b) => (v ? { x: f.x - b, y: f.y + a } : { x: f.x + a, y: f.y + b });
@@ -161,6 +167,7 @@ function featureLoops(f) {
   if (f.type === 'cross') return [{ chain: crossHole(f) }];
   if (f.type === 'pill') return [{ chain: pillHole(f) }];
   if (f.type === 'diamond') return [{ chain: diamondHole(f) }];
+  if (f.type === 'eye') return [{ chain: eyeHole(f) }];
   return null;
 }
 // 左右対称で直線・円弧の外形（curved のほか）

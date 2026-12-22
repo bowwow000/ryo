@@ -13,14 +13,19 @@ export const CASE_FIELDS = [
   ['frontBottom', 'ハンドル中心 → フロント下端'],
   ['frontT', 'フロントの厚み'],
   ['cylD', '扉のシリンダー穴 φ'],
-  ['levD', '扉のハンドル穴 φ'],
+  ['levD', '扉のハンドル穴 φ（AU は 55 でひし形）'],
 ];
+// bs: 選べるバックセット（先頭が最初の値）/ lev: 丸でないハンドル穴。寸法 levD がこの d のままの間だけ、この形で開ける（数字を変えたら φ の丸穴）
 export const CASES = [
-  { id: 'miwaAU', name: 'MIWA AU',
-    // pitch 95 は NLS エスカ No.31（178−83）・No.41（182−87）の穴の間隔から。ほかは図面待ちの仮の値
-    dims: { pitch: 95, top: 130, bottom: 45, back: 25, thick: 19, frontW: 25, frontTop: 160, frontBottom: 75, frontT: 3, cylD: 34, levD: 24 },
-    provisional: ['top', 'bottom', 'back', 'thick', 'frontW', 'frontTop', 'frontBottom', 'frontT', 'cylD', 'levD'] },
+  { id: 'miwaAU', name: 'MIWA AU', bs: [76, 100],   // MIWA 総合カタログ 第 34 版 716・717 ページ
+    dims: { pitch: 95, top: 124, bottom: 34, back: 28, thick: 25, frontW: 29, frontTop: 152, frontBottom: 88, frontT: 6, cylD: 38, levD: 55 },
+    lev: { type: 'diamond', d: 55, r: 5.5 }, provisional: [] },
 ];
+// ハンドル穴がひし形なら輪郭（中心 x, y）、丸なら null
+export function levChain(cid, dims, x, y) {
+  const l = CASES.find((c) => c.id === cid)?.lev;
+  return l && Math.abs(l.d - dims.levD) < 1e-6 ? diamondHole({ ...l, x, y }).map((g) => (g.c ? { ...g, s: G.wrap2pi(G.ang(G.sub(g.b, g.c)) - G.ang(G.sub(g.a, g.c))) } : g)) : null;
+}
 // 3D モデル用: 扉・ケースの箱と穴（x = 横・先端が 0、y = 厚み方向・外側が −、z = 高さ・ハンドル中心が 0）
 //   q = { T 扉の厚み, bs バックセット, side 'R'|'L'（外から見て先端が右・左）, dims, door }
 export function caseBoxes(q) {
@@ -32,7 +37,7 @@ export function caseBoxes(q) {
   return {
     door: box(-(bs + d.back + 65), 0, -h, h, -Math.max(d.bottom, d.frontBottom) - 60, Math.max(d.top, d.frontTop) + 60),
     pocket: box(-(bs + d.back + c), 1, -t - c, t + c, -d.bottom - c, d.top + c), recess: box(-d.frontT, 1, -w, w, -d.frontBottom, d.frontTop),
-    doorBores: [bore(d.pitch, d.cylD, h + 1), bore(0, d.levD, h + 1)],
+    doorBores: [bore(d.pitch, d.cylD, h + 1), { ...bore(0, d.levD, h + 1), chain: levChain(q.cid, d, x, 0) }],
     case: box(-(bs + d.back), -d.frontT, -t, t, -d.bottom, d.top), front: box(-d.frontT, 0, -w, w, -d.frontBottom, d.frontTop),
     caseBores: d.pitch + r < d.top && r < Math.min(d.back, bs - d.frontT) ? [bore(d.pitch, d.cylD, t + 1)] : [], spindle: box(-bs - 4, -bs + 4, -t - 1, t + 1, -4, 4),
   };

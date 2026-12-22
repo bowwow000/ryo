@@ -7,7 +7,7 @@ import * as P from '#profile';
 import * as S from '#solid';
 import { stepFile } from '#step';
 import { stlFile, mf3File } from '#export';
-import { CASES, CASE_FIELDS } from '#cases';
+import { CASES, CASE_FIELDS, levChain } from '#cases';
 
 const $ = (id) => document.getElementById(id);
 const IS_PREVIEW = location.pathname.includes('/preview/');   // 試し版は本番と保存場所を分ける（2D 版と同じ決まり）
@@ -26,9 +26,9 @@ function initialState() {
   const c = CASES[0];
   const s = {
     v: 1, seq: 1,
-    door: { on: true, T: 40, bs: 64, side: 'R', old: [] },
+    door: { on: true, T: 40, bs: c.bs[0], side: 'R', old: [] },
     case: { on: true, id: c.id, dims: { ...c.dims }, prov: [...c.provisional] },
-    plates: [], section: { on: false, axis: 'x', pos: -64, flip: false },
+    plates: [], section: { on: false, axis: 'x', pos: -c.bs[0], flip: false },
   };
   addPlate(s, fromTemplate('esc31'), 'out'); addPlate(s, fromTemplate('esc31'), 'in');
   return s;
@@ -63,6 +63,8 @@ for (const p of st.plates || []) {
   if (p.rim || !TPL.find((x) => x.id === p.src)?.outline.rim) continue;
   Object.assign(p, fromTemplate(p.src)); if (p.align !== 'none') autoAlign(st, p);
 }
+// 仮だったケースの寸法のうち、入れ直していないものはカタログの値にする
+{ const c = CASES.find((x) => x.id === st.case.id); if (st.case.prov.length && !c.provisional.length) { for (const k of st.case.prov) st.case.dims[k] = c.dims[k]; st.case.prov = []; if (st.door.bs === 64) { if (st.section.axis === 'x' && Math.abs(st.section.pos) === 64) st.section.pos *= c.bs[0] / 64; st.door.bs = c.bs[0]; } } }
 let last = JSON.stringify(st); const undo = [];
 function commit() {   // 変更のあと: 元に戻す用に前の状態をしまい、保存して作り直す
   const now = JSON.stringify(st);
@@ -96,11 +98,11 @@ function doorBox() {
   return { x0: -(bs + Math.max(d.back, 0) + 65), y0: -(Math.max(d.bottom, d.frontBottom) + 60), y1: Math.max(d.top, d.frontTop) + 60 };
 }
 function doorSolid() {
-  const { T, bs, old } = st.door, d = st.case.dims, b = doorBox(), h = T / 2, c = 0.5;   // c = ケースのまわりのすき間
+  const { T, bs, old } = st.door, d = st.case.dims, b = doorBox(), h = T / 2, c = 0.5, chain = levChain(st.case.id, d, -bs, 0);   // c = ケースのまわりのすき間
   const cuts = [
     S.boxSolid([-(bs + d.back + c), -d.bottom - c, -d.thick / 2 - c], [1, d.top + c, d.thick / 2 + c]),
     S.boxSolid([-d.frontT, -d.frontBottom, -d.frontW / 2], [1, d.frontTop, d.frontW / 2]),
-    S.boreSolid(-bs, d.pitch, d.cylD, -h - 1, h + 1), S.boreSolid(-bs, 0, d.levD, -h - 1, h + 1),
+    S.boreSolid(-bs, d.pitch, d.cylD, -h - 1, h + 1), chain ? S.prismSolid({ profile: [{ outer: { segs: chain }, holes: [] }], t: T + 2, frame: { o: [0, 0, -h - 1], x: [1, 0, 0], y: [0, 1, 0] } }) : S.boreSolid(-bs, 0, d.levD, -h - 1, h + 1),
     ...old.map((o) => S.boreSolid(-o.x, o.y, o.d, -h - 1, h + 1)),
   ];
   const s = S.cutSolid(S.boxSolid([b.x0, b.y0, -h], [0, b.y1, h]), cuts);
@@ -174,7 +176,7 @@ function runChecks(bodies) {
     else add('info', `ケースの両側に残る扉の厚み: ${n(wall)} mm ずつ`);
   }
   const targets = [];
-  if (st.case.on) targets.push({ label: 'シリンダー穴', x: levX(), y: d.pitch, d: d.cylD }, { label: 'ハンドル穴', x: levX(), y: 0, d: d.levD });
+  if (st.case.on) targets.push({ label: 'シリンダー穴', x: levX(), y: d.pitch, d: d.cylD }, levChain(st.case.id, d, 0, 0) ? { label: 'ハンドルの角芯', x: levX(), y: 0, d: 8, dia: d.levD } : { label: 'ハンドル穴', x: levX(), y: 0, d: d.levD });
   for (const p of st.plates) {
     const body = bodies.find((b) => b.key === 'p' + p.id);
     if (!body || p.face === 'free') continue;
@@ -373,7 +375,7 @@ function renderPanel(checks) {
   el.innerHTML = `
   <section><h3>${chk('door.on', '扉')}</h3>
     ${num('door.T', '厚み')}
-    <div class="row"><span>バックセット</span>${seg('door.bs', [[64, '64'], [76, '76']])}<input type="text" inputmode="decimal" data-num="door.bs" value="${fmtNum(st.door.bs)}" style="width:50px" aria-label="バックセット"></div>
+    <div class="row"><span>バックセット</span>${seg('door.bs', c0.bs.map((v) => [v, String(v)]))}<input type="text" inputmode="decimal" data-num="door.bs" value="${fmtNum(st.door.bs)}" style="width:50px" aria-label="バックセット"></div>
     <div class="row"><span>先端（外から見て）</span>${seg('door.side', [['R', '右'], ['L', '左']])}</div>
     <details ${st.door.old.length ? 'open' : ''}><summary>前の錠の穴（${st.door.old.length}）</summary>
       <p class="note">交換前から扉にある穴。板で隠れるかを確かめます。位置は先端からの距離と、ハンドル中心からの高さ。</p>

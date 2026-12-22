@@ -231,7 +231,7 @@ const DO = {
     const X = -f.bs * (f.side === 'L' ? -1 : 1);   // 板を合わせる基準: 外・内の面の、ハンドルとシリンダーの中心
     for (const [w, z] of [['lev', 0], ['cyl', f.dims.pitch]]) { st.frames.set(`${f.id}_out_${w}`, { ...ORIGIN.XZ, o: [X, -f.T / 2, z] }); st.frames.set(`${f.id}_in_${w}`, { ...INSIDE, o: [X, f.T / 2, z] }); }
     const q = caseBoxes(f), solid = (a) => { const b = R.makeBox(a[0], a[1]); return b; };
-    const bore = (c) => R.makeCylinder(c.d / 2, c.y1 - c.y0, [c.x, c.y0, c.z], [0, 1, 0]);
+    const bore = (c) => (c.chain ? R.basicFaceExtrusion(regionFace({ outer: c.chain, holes: [] }, { ...ORIGIN.XZ, o: [0, c.y1, 0] }), new R.Vector([0, c.y0 - c.y1, 0])) : R.makeCylinder(c.d / 2, c.y1 - c.y0, [c.x, c.y0, c.z], [0, 1, 0]));
     const cut = (s, l) => l.reduce((x, y) => x.cut(y), s);
     if (f.door) st.bodies.set(`b${f.id}_door`, occ(() => cut(solid(q.door), [solid(q.pocket), solid(q.recess), ...q.doorBores.map(bore)]), '扉を作れません。寸法を確かめてください'));
     st.bodies.set(`b${f.id}_case`, occ(() => cut(solid(q.case), [...q.caseBores.map(bore), solid(q.spindle)]), 'ケースを作れません。寸法を確かめてください'));
