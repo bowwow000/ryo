@@ -248,22 +248,25 @@ function edgeOp(st, f, op, r, msg) {
     const out = occ(() => s[op]({ filter: new R.EdgeFinder().inList(E), radius: r }), msg); if (!out.solids.length || !(vol(out) > 0)) throw new Error(msg); put(st, b, out);
   }
 }
-// フィレット・面取りの矢印: 角から面に沿って内へ向かう線。to = 見ている人への向き（正面を向いた、矢印が長く見える面を使う）
-// k = 半径 1 あたりに角から離れる量（直角なら 1）
+// フィレット・面取りの矢印: 角から、両側の面の真ん中（直角の角なら斜め 45°）へ向かう線。to = 見ている人への向き
+// k = 半径 1 あたりの、角から丸めた面までの距離（矢印の根元は縁から始まり、丸めた面の上を動く）、g = 半径を 1 変えるのに引く長さ（直角なら 1。k で割ると少し引いただけで大きく変わりすぎる）
 export function edgeAnchor(st, refs, to, op) {
-  const x = refs[0], q = need(st, x), s = st.bodies.get(q.b), { edges, faces } = shapeInfo(s), F = faces.map((f) => new Set(f.edges.map((e) => e.hashCode)));
-  const list = x.k === 'edge' ? [edges[q.i]] : edges.filter((e) => F[q.i].has(e.hashCode)); let best = null;
+  const x = refs[0], q = need(st, x), s = st.bodies.get(q.b), { edges, faces, size } = shapeInfo(s), F = faces.map((f) => new Set(f.edges.map((e) => e.hashCode)));
+  const list = x.k === 'edge' ? [edges[q.i]] : edges.filter((e) => F[q.i].has(e.hashCode)).slice(0, 12), h = Math.min(0.05, V.len(size) / 1000), long = (d) => Math.sqrt(Math.max(0, 1 - V.dot(d, to) ** 2)); let best = null;
   for (const e of list) {
     const fs = faces.filter((_, i) => F[i].has(e.hashCode)); if (fs.length !== 2) continue;   // 筒の継ぎ目などは丸められない
-    for (const t of V.dist(tup(e.pointAt(0)), tup(e.pointAt(1))) < 1e-7 ? [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875] : [0.5]) {
-      const p = tup(e.pointAt(t)), tan = V.norm(tup(e.tangentAt(t)));
-      fs.forEach((f, i) => { const n = tup(f.normalAt(p)), dir = V.norm(V.cross(n, tan)), sc = Math.sqrt(Math.max(0, 1 - V.dot(dir, to) ** 2)) + (V.dot(n, to) > 0.05 ? 1 : 0); if (!best || sc > best.sc + 1e-6) best = { sc, p, tan, fs: i ? [fs[1], fs[0]] : fs }; });
+    const at = (t) => { const p = tup(e.pointAt(t)), tan = V.norm(tup(e.tangentAt(t))), n = fs.map((f) => tup(f.normalAt(p))); return { p, n, d: n.map((m) => V.norm(V.cross(m, tan))) }; };
+    const o = at(0.5), sg = fs.map((f, i) => { const off = (g) => R.measureDistanceBetween(R.makeVertex(V.add(o.p, V.mul(o.d[i], g * h))), f); return off(1) <= off(-1) ? 1 : -1; });   // 面の内側はどちらか（1 本の角の中では変わらない）
+    for (const t of edgeInfo(s, edges.indexOf(e)).closed ? Array.from({ length: 16 }, (_, i) => i / 16) : [0.5]) {
+      const { p, n, d } = at(t), a = V.mul(d[0], sg[0]), b = V.mul(d[1], sg[1]), m = V.add(a, b); if (V.len(m) < 1e-3) continue;
+      const dir = V.norm(m), sc = long(dir) + 0.25 * n.filter((v) => V.dot(v, to) > -0.02).length;
+      if (!best || sc > best.sc + 1e-6) best = { sc, p, n, a, b, dir };
     }
   }
   if (!best) return null;
-  const into = (f) => { const d = V.norm(V.cross(tup(f.normalAt(best.p)), best.tan)), h = Math.min(0.05, V.len(shapeInfo(s).size) / 1000), off = (g) => R.measureDistanceBetween(R.makeVertex(V.add(best.p, V.mul(d, g * h))), f); return off(1) <= off(-1) ? d : V.mul(d, -1); };
-  const a = into(best.fs[0]), b = into(best.fs[1]), half = Math.acos(Math.max(-1, Math.min(1, V.dot(a, b)))) / 2;
-  return { p: best.p, dir: a, k: op === 'chamfer' ? 1 : Math.max(0.1, Math.min(10, 1 / Math.tan(Math.max(0.05, half)))) };
+  const { p, n, a, b, dir } = best, half = Math.max(0.05, Math.acos(Math.max(-1, Math.min(1, V.dot(a, b)))) / 2), cham = op === 'chamfer', g = cham ? 1 : Math.max(0.1, Math.min(10, 1 / Math.tan(half)));
+  if (long(dir) > 0.35) return { p, dir, g, k: Math.max(0.01, cham ? Math.cos(half) : 1 / Math.sin(half) - 1) };
+  const w = (i, d) => long(d) + (V.dot(n[i], to) > 0.05 ? 1 : 0); return { p, dir: w(0, a) >= w(1, b) ? a : b, g, k: g };   // 真正面から見て矢印が点になってしまう時は、面に沿わせる
 }
 export function holePoints(st, f, ctx) {
   return f.pos.map((h) => {

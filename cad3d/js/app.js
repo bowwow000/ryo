@@ -131,7 +131,7 @@ function arrow() {
   const f = cmd?.feat, box = $('dimbox'); let a = null;
   if (f && f.type === 'extrude' && f.profiles.length && !f.all) try { const q = K.profileAnchor(cmd.base, K.context(D.feats), f.profiles), half = f.mode === 'sym' ? 2 : 1; a = { ...q, dir: q.z, d: f.dist / half, on: (d) => setNum('dist', d * half) }; } catch { /* */ }
   if (f && f.type === 'plane' && f.plane) try { const q = K.planeFrame(cmd.base, f.plane); a = { p: q.o, dir: q.z, d: f.d, on: (d) => setNum('d', d) }; } catch { /* */ }
-  if (f && ['fillet', 'chamfer'].includes(f.type) && f.edges.length) try { const q = K.edgeAnchor(cmd.base, f.edges, view.toEye(), f.type); if (q) a = { ...q, d: f.r * q.k, on: (d) => setNum('r', Math.max(0.1, +(d / q.k).toFixed(4))) }; } catch (e) { console.warn(e); }
+  if (f && ['fillet', 'chamfer'].includes(f.type) && f.edges.length) try { const q = cmd.anchor = (drag && cmd.anchor) || K.edgeAnchor(cmd.base, f.edges, view.toEye(), f.type); /* 引いている間は場所を変えない */ if (q) a = { ...q, d: f.r * q.k, on: (d) => setNum('r', Math.max(0.1, +(d / q.k).toFixed(3))) }; } catch (e) { console.warn(e); }
   view.setArrow(a); box.hidden = !a; if (a && !box.contains(document.activeElement)) box.innerHTML = `<input type="text" inputmode="decimal" aria-label="${f.type === 'fillet' ? '半径' : '距離'}" value="${fmtNum(K2(f, CMD[f.type].main))}">`;
 }
 const K2 = (o, p) => p.split('.').reduce((x, k) => x?.[k], o);
@@ -371,12 +371,12 @@ const evp = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r
 const want = () => { if (cmd?.feat) { const q = CMD[cmd.type].fields.find((x) => x.sel === cmd.field); return new Set(q?.want || []); } if (cmd?.type === 'color') return new Set(['body']); return cmd ? new Set() : new Set(['region', 'edge', 'face', 'plane']); };
 function listen() {
   cv.addEventListener('pointerdown', (e) => {
-    lastTouch = e.pointerType === 'touch'; closeMenu(); const [x, y] = evp(e); if (e.button === 0 && cmd?.feat && view.arrowHit(x, y, lastTouch)) { const s = view.alongArrow(x, y); if (s !== null) { drag = { off: view.arrow.d - s }; view.ctl.enabled = false; cv.setPointerCapture(e.pointerId); e.stopImmediatePropagation(); return; } }
+    lastTouch = e.pointerType === 'touch'; closeMenu(); const [x, y] = evp(e); if (e.button === 0 && cmd?.feat && view.arrowHit(x, y, lastTouch)) { const s = view.alongArrow(x, y); if (s !== null) { drag = { s, v: view.arrow.d / (view.arrow.k || 1) }; view.ctl.enabled = false; cv.setPointerCapture(e.pointerId); e.stopImmediatePropagation(); return; } }
     down = e.isPrimary && e.button === 0 ? [x, y] : null;
   }, true);
   cv.addEventListener('pointermove', (e) => {
     const [x, y] = evp(e), touch = e.pointerType === 'touch';
-    if (drag) { const s = view.alongArrow(x, y); if (s !== null) { const st = 10 ** Math.floor(Math.log10(Math.max(1e-3, view.mmPerPx * 8))), k = view.arrow.k || 1, d = Math.round((s + drag.off) / k / st) * st * k; if (Math.abs(d) > 1e-9) view.arrow.on(+d.toFixed(6)); } return; }
+    if (drag) { const s = view.alongArrow(x, y); if (s !== null) { const st = 10 ** Math.floor(Math.log10(Math.max(1e-3, view.mmPerPx * 8))), k = view.arrow.k || 1, d = Math.round((drag.v + (s - drag.s) / (view.arrow.g || k)) / st) * st * k; if (Math.abs(d) > 1e-9) view.arrow.on(+d.toFixed(8)); } return; }
     if (e.buttons || touch || sketching) return;
     if (cmd?.type === 'measure' || cmd?.type === 'hole') { const q = view.snap(x, y); $('tip').hidden = !q; if (q) { $('tip').textContent = q.label; $('tip').style.left = x + 'px'; $('tip').style.top = y + 'px'; } if (cmd.type === 'measure') return; }
     cv.style.cursor = cmd?.feat && view.arrowHit(x, y) ? 'grab' : ''; const h = view.pick(x, y, want()); if (pickKey(h) !== pickKey(hover)) { hover = h; paint(); }
@@ -597,7 +597,7 @@ ribbon();
 if (innerWidth <= 760) folded = { b: true, s: true };
 try {
   await K.initKernel(new URL('../vendor/opencascade.wasm?v=1.2.1', import.meta.url).href);
-  view = new View(cv, $('viewcube')); view.onframe = () => { const a = view.arrow, b = $('dimbox'); if (!a || b.hidden) return; const s = view.screen(V.add(a.p, V.mul(a.dir, a.d + (a.d < 0 ? -1 : 1) * 40 * view.mmPerPx))); const o = view.screen(V.add(a.p, V.mul(a.dir, a.d))); b.classList.toggle('left', s[0] < o[0] - 4); b.style.left = s[0] + 'px'; b.style.top = s[1] + 'px'; };
+  view = new View(cv, $('viewcube')); view.onturn = () => { if (cmd?.feat?.edges && !drag) arrow(); }; view.onframe = () => { const a = view.arrow, b = $('dimbox'); if (!a || b.hidden) return; const s = view.screen(V.add(a.p, V.mul(a.dir, a.d + (a.d < 0 ? -1 : 1) * 40 * view.mmPerPx * view.stretch()))); const o = view.screen(V.add(a.p, V.mul(a.dir, a.d))); b.classList.toggle('left', s[0] < o[0] - 4); b.style.left = s[0] + 'px'; b.style.top = s[1] + 'px'; };
   listen(); try { rebuild(); } catch (e) { console.error(e); toast('前回のデザインを開けなかったので、新しく始めます'); D = blank(); rebuild(); }
   view.home(0); $('busy').hidden = true;
   const fr = $('sk'), src = `../cad/?embed=1&v=${ver?.[1] ? ver[0].slice(2) : ''}`; let tries = 0; fr.hidden = false; fr.addEventListener('load', () => { SK = fr.contentWindow.SKETCH || null; if (!sketching && document.activeElement === fr) cv.focus(); if (!SK) { if (tries++ < 3) setTimeout(() => { fr.src = src + '&r=' + tries; }, 800 * tries); else toast('スケッチ画面を読み込めませんでした。ページを読み込み直してください'); } }); fr.src = src;

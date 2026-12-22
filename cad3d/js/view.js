@@ -20,7 +20,7 @@ export class View {
     this.scene.add(new TH.HemisphereLight('#ffffff', '#8b95a1', 2.2), this.cam);
     const l = new TH.DirectionalLight('#ffffff', 1.7); l.position.set(-0.5, 1, 1.5); this.cam.add(l);
     this.g = {}; for (const k of ['grid', 'planes', 'bodies', 'tool', 'sketches', 'hi', 'mark', 'arrow']) { this.g[k] = new TH.Group(); this.scene.add(this.g[k]); }
-    const c = (this.ctl = new TH.OrbitControls(this.cam, cv)); c.zoomToCursor = true; c.enableDamping = false; c.mouseButtons = { LEFT: 0, MIDDLE: 2, RIGHT: null };
+    const c = (this.ctl = new TH.OrbitControls(this.cam, cv)); c.addEventListener('end', () => this.onturn?.()); c.zoomToCursor = true; c.enableDamping = false; c.mouseButtons = { LEFT: 0, MIDDLE: 2, RIGHT: null };
     c.addEventListener('change', () => this.draw());
     this.half = 150; this.pickList = []; this.regions = []; this.planes = []; this.points = [];
     this.buildCube(cubeEl); this.buildGrid();
@@ -49,7 +49,7 @@ export class View {
     const step = (now) => {
       const u = ms ? Math.min(1, (now - s) / ms) : 1, e = u * u * (3 - 2 * u), t = t0.clone().lerp(c, e);
       cam.quaternion.copy(q0).slerp(q1, e); cam.position.copy(t).add(new TH.Vector3(0, 0, 3000).applyQuaternion(cam.quaternion)); cam.zoom = z0 * (z1 / z0) ** e; cam.updateProjectionMatrix(); ctl.target.copy(t); cam.updateMatrixWorld();
-      if (u < 1) this.anim = requestAnimationFrame(step); else { cam.up.copy(v3(up)); if (up[2] === 1) { ctl.enabled = true; ctl.update(); } after?.(); }
+      if (u < 1) this.anim = requestAnimationFrame(step); else { cam.up.copy(v3(up)); if (up[2] === 1) { ctl.enabled = true; ctl.update(); } after?.(); this.onturn?.(); }
       this.draw();
     };
     step(ms ? s : s + 1);
@@ -191,14 +191,15 @@ export class View {
     return best || (hit ? { p: hit.p, label: '面の上の点' } : null);
   }
   // ---------- 矢印（距離をつかんで変える）----------
-  setArrow(a) {   // { p, dir, d, on(d) }
+  setArrow(a) {   // { p, dir, d, on(d), k, g }
     this.clear('arrow'); this.arrow = a; if (!a) { this.draw(); return; }
     const m = (g) => { const x = new TH.Mesh(g, new TH.MeshBasicMaterial({ color: '#1d7bf0', depthTest: false, transparent: true })); x.renderOrder = 10; return x; };
     this.shaft = m(new TH.CylinderGeometry(1.6, 1.6, 34, 12).translate(0, 17, 0)); this.head = m(new TH.ConeGeometry(6, 16, 20).translate(0, 42, 0)); this.g.arrow.add(this.shaft, this.head); this.draw();
   }
   toEye() { return new TH.Vector3(0, 0, 1).applyQuaternion(this.cam.quaternion).toArray(); }
-  sizeArrow() { const a = this.arrow; if (!a) return; const g = this.g.arrow, s = a.d < 0 ? -1 : 1; g.position.copy(v3(V.add(a.p, V.mul(a.dir, a.d)))); g.quaternion.setFromUnitVectors(new TH.Vector3(0, 1, 0), v3(V.mul(a.dir, s))); g.scale.setScalar(this.mmPerPx); }
-  arrowHit(x, y, touch) { const a = this.arrow; if (!a) return false; const p = V.add(a.p, V.mul(a.dir, a.d)), q = V.add(p, V.mul(a.dir, (a.d < 0 ? -50 : 50) * this.mmPerPx)), A = this.screen(p), B = this.screen(q), l = (B[0] - A[0]) ** 2 + (B[1] - A[1]) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * (B[0] - A[0]) + (y - A[1]) * (B[1] - A[1])) / l)); return Math.hypot(A[0] + (B[0] - A[0]) * t - x, A[1] + (B[1] - A[1]) * t - y) < (touch ? 22 : 11); }
+  sizeArrow() { const a = this.arrow; if (!a) return; const g = this.g.arrow, s = a.d < 0 ? -1 : 1; g.position.copy(v3(V.add(a.p, V.mul(a.dir, a.d)))); g.quaternion.setFromUnitVectors(new TH.Vector3(0, 1, 0), v3(V.mul(a.dir, s))); g.scale.setScalar(this.mmPerPx); g.scale.y *= this.stretch(); }
+  stretch() { const a = this.arrow; return a?.g ? Math.min(2.5, 1 / Math.sqrt(Math.max(0.01, 1 - V.dot(a.dir, this.toEye()) ** 2))) : 1; }   // 奥へ向かう矢印（フィレット）が短くつぶれて見えないように伸ばす
+  arrowHit(x, y, touch) { const a = this.arrow; if (!a) return false; const p = V.add(a.p, V.mul(a.dir, a.d)), q = V.add(p, V.mul(a.dir, (a.d < 0 ? -50 : 50) * this.mmPerPx * this.stretch())), A = this.screen(p), B = this.screen(q), l = (B[0] - A[0]) ** 2 + (B[1] - A[1]) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * (B[0] - A[0]) + (y - A[1]) * (B[1] - A[1])) / l)); return Math.hypot(A[0] + (B[0] - A[0]) * t - x, A[1] + (B[1] - A[1]) * t - y) < (touch ? 22 : 11); }
   alongArrow(x, y) {   // 画面の点に一番近い、矢印の線の上の位置
     const a = this.arrow, r = this.ray(x, y).ray, d = r.direction.toArray(), w = V.sub(a.p, r.origin.toArray()), b = V.dot(a.dir, d), den = 1 - b * b; if (den < 1e-3) return null; return (b * V.dot(d, w) - V.dot(a.dir, w)) / den;
   }
