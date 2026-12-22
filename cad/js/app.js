@@ -2255,7 +2255,7 @@ TOOLS.paste = () => {
 
 // ---------- 拘束 ----------
 const CON_INFO = {
-  hv: { label: '水平／垂直', hint: '線分、または2点（円は中心）をクリック' },
+  hv: { label: '水平／垂直', hint: '線分、または2点（円は中心）をクリック。2点は横に離れていれば高さ、縦に離れていれば左右をそろえる' },
   coin: { label: '一致', hint: '点と点、または点と線・円をクリック' },
   tan: { label: '正接', hint: '線と円（円弧）、または円どうしをクリック' },
   par: { label: '平行', hint: '2本の線分をクリック' },
@@ -2263,18 +2263,32 @@ const CON_INFO = {
   equal: { label: '等しい', hint: '2本の線分、または2つの円・円弧をクリック' },
   mid: { label: '中点', hint: '点と線分をクリック' },
   conc: { label: '同心', hint: '2つの円・円弧（または中心の点）をクリック' },
-  coll: { label: '同一直線', hint: '2本の線分、線分と点、または2点をクリック（円は中心。2点は水平か垂直の近い方にそろえる）' },
+  coll: { label: '同一直線', hint: '2本の線分、線分と点、または2点をクリック（円は中心。2点は横に離れていれば高さ、縦に離れていれば左右をそろえる）' },
   sym: { label: '対称', hint: '2点（または2本の線・2つの円）→ 対称軸の線分をクリック' },
   fix: { label: '固定', hint: '点・線・円をクリックで固定／固定解除' },
 };
+// 2 点のそろえ方: 斜め 45° で区切り、左右に離れていれば高さ（水平）、上下に離れていれば左右（垂直）を合わせる
+const lineUpDir = (p, q) => { const d = G.sub(PT(q), PT(p)); return Math.abs(d.x) >= Math.abs(d.y) ? 'hor' : 'ver'; };
+const lineUpText = { hor: '高さをそろえる', ver: '左右をそろえる' };
+// 実際に合わせる向き。45° で決めた向きがほかの拘束で決まっていて合わせられないときは、もう片方（図面は変えない）
+function lineUpPick(p, q) {
+  const dir = lineUpDir(p, q), other = dir === 'hor' ? 'ver' : 'hor', off = dir === 'hor' ? PT(q).y - PT(p).y : PT(q).x - PT(p).x;
+  if (Math.abs(off) < 1e-6) return dir;   // もうそろっているときは、向きを変えない
+  const before = snapshot(), red = analysis.redundant;
+  const can = (type) => { try { addCon({ type, p, q }); if (!solveAll()) return false; reanalyze(); return analysis.redundant <= red; } finally { restore(before); reanalyze(); } };
+  return can(dir) || !can(other) ? dir : other;
+}
+function lineUpPts(p, q) {
+  const dir = lineUpDir(p, q), type = lineUpPick(p, q); addCon({ type, p, q });
+  if (type !== dir) toast(type === 'ver' ? '高さはほかの拘束で決まっているので、左右をそろえました' : '左右はほかの拘束で決まっているので、高さをそろえました');
+}
 // picks から拘束を作る。{ok, apply} / {more} / {bad}
 function conFromPicks(type, keys) {
   const it = keys.map((k) => { const [t, id] = splitKey(k); return t === 'p' ? { t: 'p', id } : { t: ENT(id).type, id }; });
   const n = it.length;
   const isLine = (x) => x.t === 'line', isC = (x) => x.t === 'circle' || x.t === 'arc', isP = (x) => x.t === 'p';
   const ctr = (x) => (isP(x) ? x.id : isC(x) ? ENT(x.id).c : null);   // 点、または円・円弧の中心
-  // 2 点（円は中心）を、水平か垂直の近い方にそろえる
-  const lineUp = { ok: true, apply: () => { const [p, q] = it.map(ctr), d = G.sub(PT(q), PT(p)); addCon({ type: Math.abs(d.x) >= Math.abs(d.y) ? 'hor' : 'ver', p, q }); } };
+  const lineUp = { ok: true, apply: () => lineUpPts(...it.map(ctr)) };   // 2 点（円は中心）をそろえる
   const more = { more: true }, bad = { bad: true };
   switch (type) {
     case 'hv':
@@ -2356,7 +2370,7 @@ function applyCon(type, keys) {
   return { ok, done: true };
 }
 TOOLS.con = (type) => {
-  let picks = [];
+  let picks = [], trial = {};   // trial: 2 点目に乗せたときの試し計算
   const T = {
     hint: `${CON_INFO[type].label}: ${CON_INFO[type].hint}`,
     start() {
@@ -2368,7 +2382,7 @@ TOOLS.con = (type) => {
       }
       sel.clear();
     },
-    reset() { picks = []; sel.clear(); },
+    reset() { picks = []; trial = {}; sel.clear(); },
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
       if (ev.button !== 0) return;
@@ -2384,6 +2398,15 @@ TOOLS.con = (type) => {
       redraw();
     },
     move(sx, sy) { hoverKey = pick(sx, sy, { glyphs: false, dims: false }); redraw(); },
+    // 2 点目に乗せたら、どちらを合わせるかを見せる
+    draw() {
+      if (!['hv', 'coll'].includes(type) || picks.length !== 1 || !hoverKey) return;
+      const at = (k) => { const [t, id] = splitKey(k); return t === 'p' ? id : t === 'e' && isCirc(ENT(id)) ? ENT(id).c : null; }, p = at(picks[0]), q = at(hoverKey);
+      if (!p || !q || p === q || !PT(p) || !PT(q)) return;
+      if (trial.key !== p + ' ' + q) trial = { key: p + ' ' + q, dir: lineUpPick(p, q) };
+      const dir = trial.dir, A = PT(p), B = PT(q);
+      strokePreview({ type: 'line', a: A, b: dir === 'hor' ? { x: B.x, y: A.y } : { x: A.x, y: B.y } }, COL.preview, [5, 4]); inferBadge(B, lineUpText[dir]);
+    },
     esc() { if (picks.length) { T.reset(); redraw(); return true; } return false; },
   };
   return T;
