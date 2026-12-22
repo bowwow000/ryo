@@ -1044,7 +1044,19 @@ function pointMenu(pid, x, y) {
   ]);
 }
 
-// 寸法値の編集ボックス
+// 寸法値の編集ボックス。開いている間は、ほかの寸法をクリックするとその数値が入る
+let dimEdit = null;   // { cid, inp }
+const pickDim = (sx, sy) => pick(sx, sy, { pts: false, ents: false, glyphs: false });
+// 数値を写せる寸法（長さどうし・角度どうし）のキー
+function dimSource(sx, sy) {
+  const k = dimEdit && pickDim(sx, sy), id = k && k.slice(2);
+  return k && id !== dimEdit.cid && (doc.cons[id].type === 'ang') === (doc.cons[dimEdit.cid].type === 'ang') ? k : null;
+}
+function insertDimValue(k) {
+  const i = dimEdit.inp;
+  i.setRangeText(fmtNum(doc.cons[k.slice(2)].v, 4), i.selectionStart, i.selectionEnd, 'end');
+  i.focus();
+}
 function editDim(cid) {
   const c = doc.cons[cid]; if (!c) return;
   const old = $('#dim-edit'); if (old) old.remove();
@@ -1053,10 +1065,15 @@ function editDim(cid) {
   inp.id = 'dim-edit'; inp.type = 'text'; inp.inputMode = 'decimal'; inp.value = fmtNum(c.v, 4);
   inp.style.left = (s.x - 45) + 'px'; inp.style.top = (s.y - 13) + 'px';
   stage.appendChild(inp);
+  const me = dimEdit = { cid, inp }, t0 = performance.now();
+  setHint('値を入力して Enter（1200/2 のような式も可）。ほかの寸法をクリックすると、その数値が入ります');
   let done = false;
+  // 開いた直後のクリック（配置のダブルクリックなど）とダブルクリックでは、数字全体を選んだままにする
+  inp.addEventListener('mousedown', (ev) => { if (performance.now() - t0 < 500) { ev.preventDefault(); inp.focus(); inp.select(); } });
+  inp.addEventListener('dblclick', () => inp.select());
   // クリック直後はキャンバスにフォーカスが戻るので少し待ってから
   setTimeout(() => { inp.focus(); inp.select(); inp.addEventListener('blur', close); }, 0);
-  const close = () => { if (!done) { done = true; inp.remove(); cv.focus(); } };
+  const close = () => { if (!done) { done = true; inp.remove(); if (dimEdit === me) { dimEdit = null; hoverKey = null; setHint(tool.hint); redraw(); } cv.focus(); } };
   inp.addEventListener('keydown', (ev) => {
     ev.stopPropagation();
     if (ev.key === 'Enter') {
@@ -1753,7 +1770,7 @@ TOOLS.dim = () => {
   let picks = [];   // { k, w }
   let temp = null;
   const T = {
-    hint: '寸法を付ける線・円・点をクリック（2点、点と線、2本の線でも可）→ 配置位置をクリック → 値を入力して Enter',
+    hint: '寸法を付ける線・円・点をクリック（2点、点と線、2本の線でも可）→ 配置位置をクリック → 値を入力して Enter。付けた寸法の数値をクリックすると値を変更',
     reset() { picks = []; temp = null; sel.clear(); },
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
@@ -1764,6 +1781,8 @@ TOOLS.dim = () => {
         if (k && T.canExtend(k)) { picks.push({ k, w }); sel.add(k); T.build(w); redraw(); return; }
         T.create(); return;
       }
+      const kd = !picks.length && pickDim(sx, sy);
+      if (kd) { openDim(kd.slice(2)); return; }   // 付けてある寸法をクリック → 値を変更
       if (!k) return;
       picks.push({ k, w }); sel.add(k);
       T.build(w); redraw();
@@ -1814,7 +1833,7 @@ TOOLS.dim = () => {
     move(sx, sy) {
       const w = toW(sx, sy);
       if (temp) { T.build(w); }
-      else hoverKey = pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo });
+      else hoverKey = (!picks.length && pickDim(sx, sy)) || pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo });
       redraw();
     },
     create() {
@@ -2893,9 +2912,15 @@ function evPos(ev) { const r = cv.getBoundingClientRect(); return { sx: ev.clien
 let lastPointerType = 'mouse';
 cv.addEventListener('pointerdown', (ev) => {
   lastPointerType = ev.pointerType;
+  // 寸法の値を入力中に、ほかの寸法をクリック → その数値を入れる（入力欄は開いたまま）
+  const at = evPos(ev), src = ev.button === 0 && !spaceDown && !touches.size ? dimSource(at.sx, at.sy) : null;
+  keepEdit = !!src;
+  if (src) { insertDimValue(src); return; }
   if (ev.pointerType === 'touch' && touchDown(ev)) return;
   pointerDown(ev);
 });
+let keepEdit = false;
+cv.addEventListener('mousedown', (ev) => { if (keepEdit) ev.preventDefault(); });   // 入力欄からフォーカスを取らない
 function pointerDown(ev) {
   const { sx, sy } = evPos(ev);
   if (textDraft && ev.button === 0 && !spaceDown) {
@@ -3008,6 +3033,7 @@ cv.addEventListener('pointermove', (ev) => {
     view.cx = pan.cx - (sx - pan.sx) / view.s; view.cy = pan.cy + (sy - pan.sy) / view.s;
     redraw(); return;
   }
+  if (dimEdit) { hoverKey = dimSource(sx, sy); redraw(); return; }
   if (tool && tool.move) tool.move(sx, sy, ev);
   edgeScroll(ev, sx, sy);
 });
@@ -3067,7 +3093,7 @@ cv.addEventListener('pointerup', (ev) => {
   if (tool && tool.up) tool.up(ev, sx, sy);
 });
 cv.addEventListener('pointerleave', () => { mouse.inside = false; });
-cv.addEventListener('dblclick', (ev) => { const { sx, sy } = evPos(ev); if (tool && tool.dbl) tool.dbl(sx, sy); });
+cv.addEventListener('dblclick', (ev) => { if (dimEdit) return; const { sx, sy } = evPos(ev); if (tool && tool.dbl) tool.dbl(sx, sy); });
 cv.addEventListener('contextmenu', (ev) => {
   ev.preventDefault();
   if (!tool || tool.name !== 'select') return;
