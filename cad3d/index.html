@@ -5,21 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LOCKSMITHCAD 3D</title>
   <link rel="icon" type="image/svg+xml" href="../cad/logo.svg">
+  <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#1d6ad6">
-  <link rel="stylesheet" href="style.css?v=202612220949">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="LSCAD 3D">
+  <link rel="stylesheet" href="style.css?v=202612220957">
   <!-- 版の番号（年月日時分 UTC）はこのファイルと fit.html の ?v= で管理。直したら全部を同じ番号に上げる。
-       vendor/ は大きいので、部品を入れ替えたときだけ番号を上げる -->
+       vendor/ は大きいので、部品を入れ替えたときだけ番号を上げる（sw.js の VENDOR も） -->
   <script type="importmap">
   { "imports": {
     "#three": "./vendor/three.js?v=2",
     "#replicad": "./vendor/replicad.js?v=1.2.2",
     "#oc": "./vendor/opencascade.js?v=1.2.1",
-    "#regions": "./js/regions.js?v=202612220949",
-    "#text": "./js/text.js?v=202612220949",
-    "#kernel": "./js/kernel.js?v=202612220949",
-    "#view": "./js/view.js?v=202612220949",
-    "#export": "./js/export.js?v=202612220949",
-    "#cases": "./js/case-data.js?v=202612220949"
+    "#regions": "./js/regions.js?v=202612220957",
+    "#text": "./js/text.js?v=202612220957",
+    "#kernel": "./js/kernel.js?v=202612220957",
+    "#view": "./js/view.js?v=202612220957",
+    "#export": "./js/export.js?v=202612220957",
+    "#cases": "./js/case-data.js?v=202612220957"
   } }
   </script>
 </head>
@@ -51,11 +56,11 @@
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <dialog id="dlg"></dialog>
   <input type="file" id="file" hidden>
-  <script src="../cad/js/geom.js?v=202612220949"></script>
-  <script src="../cad/js/model.js?v=202612220949"></script>
-  <script src="../cad/js/dxf.js?v=202612220949"></script>
-  <script src="../cad/js/esc-data.js?v=202612220949"></script>
-  <script src="../cad/js/strike-data.js?v=202612220949"></script>
-  <script type="module" src="js/app.js?v=202612220949"></script>
+  <script src="../cad/js/geom.js?v=202612220957"></script>
+  <script src="../cad/js/model.js?v=202612220957"></script>
+  <script src="../cad/js/dxf.js?v=202612220957"></script>
+  <script src="../cad/js/esc-data.js?v=202612220957"></script>
+  <script src="../cad/js/strike-data.js?v=202612220957"></script>
+  <script type="module" src="js/app.js?v=202612220957"></script>
 </body>
 </html>
