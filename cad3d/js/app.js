@@ -118,7 +118,8 @@ function show() {
   view.setSketches(sketching ? [] : D.feats.slice(0, cmd?.feat ? cmd.at : end()).filter((f) => f.type === 'sketch' && !f.off && frames.has(f.id) && (visible(f.id) || used.has(f.id))).map((f) => ({ id: f.id, frame: frames.get(f.id), doc: f.doc })));
   const wantPlane = cmd && CMD[cmd.type]?.fields.some((q) => q.want?.includes('plane') && q.sel === cmd.field), pl = [];
   const size = Math.max(30, Math.min(150, view.half * 0.35));
-  if (wantPlane || showOrigin) for (const [p, color] of [['XY', '#3a6fd8'], ['XZ', '#3f9e57'], ['YZ', '#d84b4b']]) pl.push({ ref: { kind: 'origin', p }, frame: K.ORIGIN[p], color, size });
+  const osize = picks.length ? size : Math.min(size, 70 * view.mmPerPx);   // 原点の平面は画面で 140px ほど。ボディがある時は、埋もれて選べなくならないように大きいまま
+  if (wantPlane || showOrigin) for (const [p, color] of [['XY', '#3a6fd8'], ['XZ', '#3f9e57'], ['YZ', '#d84b4b']]) pl.push({ ref: { kind: 'origin', p }, frame: K.ORIGIN[p], color, size: osize });
   for (const f of D.feats.slice(0, cmd?.feat ? cmd.at : end())) if (f.type === 'plane' && !f.off && frames.has(f.id) && (visible(f.id) || wantPlane)) pl.push({ ref: { kind: 'plane', id: f.id }, frame: frames.get(f.id), color: '#d9822b', size });
   if (cmd?.type === 'plane' && !cmd.error && cmd.feat.plane) pl.push({ ref: { kind: 'new' }, frame: frames.get(cmd.feat.id), color: '#d9822b', size });
   view.setPlanes(sketching ? [] : pl); view.g.grid.visible = !sketching;
