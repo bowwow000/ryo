@@ -5,9 +5,11 @@
 function placeMarks(l) {
   const q = l.q, k = q.strike, out = [], ax = (re) => q.main.find((m) => re.test(m.label || 'シリンダー')), dead = q.bolts.find((b) => b.label === 'デッド');
   const h = ax(/ハンドル|ノブ/), c = ax(/シリンダー/); if (h) out.push(['ハンドル', h.y]); if (c) out.push(['シリンダー', c.y]);
-  if (dead) out.push(['デッド', dead.y]); if (k) out.push(['ストライクの中心', placeStrike(l)]); out.push(['フロントの上端', q.front.H], ['フロントの下端', 0]);
+  if (dead) out.push(['デッド', dead.y]); if (k) out.push(['ストライクの中心', placeStrike(l)], ['ストライクの上端', q.front.H - k.down], ['ストライクの下端', q.front.H - k.down - k.H]); out.push(['フロントの上端', q.front.H], ['フロントの下端', 0]);
   return out;
 }
+// 候補の見出し。長さが同じ部品は上端・下端（と中心）が同じ高さになるので、1 つにまとめて書く
+const placeNames = (l) => l.join('・').replace('ストライクの中心・ストライクの上端・ストライクの下端', 'ストライクの上下端').replace('フロントの上端・フロントの下端', 'フロントの上下端');
 const placeStrike = (l) => l.q.front.H - l.q.strike.down - l.q.strike.H / 2;
 const placeSame = (a, b) => (Math.sign(a.x - a.tip) || 1) === (Math.sign(b.x - b.tip) || 1);   // 吊元の向きが同じ
 // ストライクの板の形 [左, 右, 下, 上]。取付ねじの軸と板の上下の中心を 0 とする
@@ -122,7 +124,7 @@ const placeShort = (old, neu) => {
 function placePanel(box, old, neu, opts, done) {
   const at = (o) => Math.abs(o.x - neu.x) < 0.05 && Math.abs(o.y - neu.y) < 0.05;
   box.innerHTML = opts.length ? `<div class="rec-list">${opts.map((o, i) => {
-    const t = [o.names.length ? `${o.names.join('・')}で合わせる` : '', o.hide ? `${o.hide}（${o.from}から ${fmtNum(Math.abs(o.off), 1)} mm ${o.off > 0 ? '上' : '下'}）` : ''].filter(Boolean).join(' = ');
+    const t = [o.names.length ? `${placeNames(o.names)}で合わせる` : '', o.hide ? `${o.hide}（${o.from}から ${fmtNum(Math.abs(o.off), 1)} mm ${o.off > 0 ? '上' : '下'}）` : ''].filter(Boolean).join(' = ');
     return `<button data-at="${i}" class="${at(o) ? 'on' : ''}"><b>${escHtml(t)}${i ? '' : ` <em>${opts.lever ? '基本' : 'おすすめ'}</em>`}${at(o) ? '（いまの位置）' : ''}</b>${placeSeenHtml(o.seen)}<span>エスカッション: ${escHtml(o.rank < 2 ? `${o.esc.t.name}（${o.rank ? '穴の加工が要る' : 'そのまま合いそう'}）` : '合う品なし → 自作')}</span></button>`;
   }).join('')}</div>${placeShort(old, neu)}`
     : '<div class="note">2 つの錠の左右の向きが逆です。「ミラー」で向きをそろえると、置き方を選べます。</div>';
