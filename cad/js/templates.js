@@ -180,13 +180,12 @@ function buildCase(t, K) {
   const f = box(0, 0, F.T, F.H, O), a = P(F.T, q.case.y0), b = P(D, q.case.y0), c = P(D, q.case.y1), d = P(F.T, q.case.y1);
   con('hor', { e: L(a, b) }); con('ver', { e: L(b, c) }); con('hor', { e: L(c, d) }); con('on', { p: a, e: f.lines[1] }); con('on', { p: d, e: f.lines[1] });
   // 軸の穴
-  const axis = q.main.map((m) => P(bs, m.y, { user: true })), wide = Math.max(D, ...[...q.main, ...(q.holes || [])].map((m) => bs + (m.rect ? m.rect.w / 2 : m.pair ? (m.pair.p + m.pair.d) / 2 : m.diamond ? m.diamond.p / 2 + m.diamond.r : m.eye ? m.eye.p / 2 + m.eye.r : m.d / 2)));
+  const axis = q.main.map((m) => P(bs, m.y, { user: true })), wide = Math.max(D, ...[...q.main, ...(q.holes || [])].map((m) => bs + (m.rect ? m.rect.w / 2 : m.pair ? (m.pair.p + m.pair.d) / 2 : m.eye ? m.eye.p / 2 + m.eye.r : m.d / 2)));
   for (const p of axis.slice(1)) con('ver', { p: axis[0], q: p });
   const hole = (m, p) => {
     if (m.d) dim({ type: 'dia', e: C(p, m.d / 2) }, { x: bs + m.d * 0.38 + 7, y: m.y + m.d * 0.38 + 5 });
     if (m.pair) drawAround({ type: 'pair', x: bs, y: m.y, p: m.pair.p, d: m.pair.d, dy: m.d / 2 + 6 }, p, K);
     if (m.pill) drawAround({ type: 'pill', x: bs, y: m.y, ...m.pill }, p, K);
-    if (m.diamond) drawAround({ type: 'diamond', x: bs, y: m.y, d: m.diamond.p + m.diamond.r * 2, r: m.diamond.r }, p, K);
     if (m.eye) drawAround({ type: 'eye', x: bs, y: m.y, ...m.eye }, p, K);
   };
   q.main.forEach((m, i) => hole(m, axis[i]));
