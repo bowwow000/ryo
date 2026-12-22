@@ -226,8 +226,30 @@ function buildCase(t, K) {
     const mx = gx + F.W / 2, k = box(mx - m.w / 2, m.y - m.h / 2, mx + m.w / 2, m.y + m.h / 2), p = P(mx, m.y, { user: true }); con('mid', { p, e: L(k.pts[0], k.pts[2], true) }); con('ver', { p: top, q: p }); ys.push([m.y, p]);
     hd(k.pts[3], k.pts[2], m.y + m.h / 2 + 4); vd(k.pts[1], k.pts[2], -40 + 7);
   }
-  ys.sort((m, n) => m[0] - n[0]); for (let i = 1; i < ys.length; i++) vd(ys[i - 1][1], ys[i][1], gx - 7); vd(ys[ys.length - 1][1], v.pts[3], gx - 7, true); vd(v.pts[0], v.pts[3], gx - 14, true);
+  ys.sort((m, n) => m[0] - n[0]); for (let i = 1; i < ys.length; i++) vd(ys[i - 1][1], ys[i][1], gx - 7); vd(ys[ys.length - 1][1], v.pts[3], gx - 7, true); vd(v.pts[0], v.pts[3], gx - 19, true);
+  if (q.strike) buildStrike(q, K, { v, hd, vd, con, right: gx - 55 });
   if (t.note !== false) made.push(addText(P(wide + 40, 0, { anno: true, follow: O, fx: wide + 40, fy: 0 }), templateNote(t), 3.5));
+}
+// ストライクの正面。フロントの正面の左に、取り付く高さをそろえて置く
+function buildStrike(q, K, { v, hd, vd, con, right }) {
+  const { P, L, C, dim, made, box } = K, k = q.strike, H = q.front.H, y1 = H - k.down, y0 = y1 - k.H, e = k.screw[0], out = k.tongue || 0;
+  const ax = right - Math.max(k.r, out), left = ax - Math.max(k.l, -out), sc = [y0 + e, y1 - e].map((y) => P(ax, y)), cs = sc.map((p) => C(p, k.screw[1] / 2)); con('ver', { p: sc[0], q: sc[1] }); con('equal', { e: cs[1], f: cs[0] });
+  let lb, rb, rt, lt;   // 本体の四隅
+  if (!out) [lb, rb, rt, lt] = box(ax - k.l, y0, ax + k.r, y1).pts;
+  else {   // ねじの高さの間だけ、受けの舌が出っぱる形
+    const s = Math.sign(out), a = ax + s * (s > 0 ? k.r : k.l), z = ax - s * (s > 0 ? k.l : k.r), w = ax + out;
+    const p = [[z, y0], [z, y1], [a, y1], [a, y1 - e], [w, y1 - e], [w, y0 + e], [a, y0 + e], [a, y0]].map((c) => P(...c));
+    p.forEach((c, i) => con(i % 2 ? 'hor' : 'ver', { e: L(c, p[(i + 1) % 8]) })); con('ver', { p: p[3], q: p[6] }); con('hor', { p: sc[1], q: p[3] }); con('hor', { p: sc[0], q: p[6] });
+    [lb, rb, rt, lt] = s > 0 ? [p[0], p[7], p[2], p[1]] : [p[7], p[0], p[1], p[2]];
+    if (s > 0) hd(sc[0], p[5], y0 - 14); else hd(p[5], sc[0], y0 - 14);
+  }
+  hd(lb, sc[0], y0 - 7); hd(sc[0], rb, y0 - 7); hd(rb, v.pts[0], -14); vd(rt, v.pts[3], right + 26);
+  dim({ type: 'dia', e: cs[1] }, { x: ax + 9, y: y1 - e + 5 });
+  const ys = [[y0, lb], [y0 + e, sc[0]]];
+  for (const [a, b, l, r] of k.open) { const o = box(ax - l, y0 + a, ax + r, y0 + b); hd(o.pts[3], sc[1], y0 + b + 4); hd(sc[1], o.pts[2], y0 + b + 4); ys.push([y0 + a, o.pts[0]], [y0 + b, o.pts[3]]); }
+  ys.push([y1 - e, sc[1]], [y1, lt]); for (let i = 1; i < ys.length; i++) vd(ys[i - 1][1], ys[i][1], left - 7);
+  vd(lb, lt, left - 24, true);
+  made.push(addText(P(ax - 8, y1 + 4, { anno: true, follow: sc[1], fx: -8, fy: e + 4 }), 'ストライク', 2.5));
 }
 // シリンダー・サムターン: 左右どちらかに外を向けた側面図と、外から見た正面図。原点 = 扉の面と軸の交点
 //   part（3D 版のスケッチ用）: 'rev' = 回す半分の形、'lug' = 耳を軸の向きに見た形、'knob' = つまみの側面
