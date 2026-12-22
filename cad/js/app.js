@@ -965,16 +965,19 @@ function dimMenu(cid, x, y) {
   ]);
 }
 
-// 線の右クリック: 矢印にする
+// 線・円・円弧の右クリック: 実線 ⇔ 作図線、矢印（線だけ）
 function lineMenu(eid, x, y) {
   const k = 'e:' + eid;
   if (!sel.has(k)) { sel.clear(); sel.add(k); }
   const ids = [...sel].filter((s) => s[0] === 'e' && ENT(s.slice(2)) && ENT(s.slice(2)).type === 'line').map((s) => s.slice(2));
   const e = ENT(eid);
+  const geo = [...sel].filter((s) => s[0] === 'e' && isGeo(ENT(s.slice(2)))).map((s) => s.slice(2));   // 線の種類は、選んだ線・円・円弧の全部が対象
   redraw();
   const setAll = (fn) => commit(() => { for (const id of ids) fn(ENT(id)); });
+  const all = (on) => geo.every((id) => !!ENT(id).cons === on);
   popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [
-    { row: '矢印', opts: [['', '― なし'], ['b', '→ 終点'], ['a', '← 始点'], ['ab', '↔ 両端']].map(([v, l]) => ({
+    { row: '線の種類', opts: [[false, '― 実線'], [true, '- - 作図線']].map(([v, l]) => ({ label: l, title: 'X キーでも切り替えられます', on: all(v), act: () => { if (!all(v)) commit(() => { for (const id of geo) ENT(id).cons = v; }); } })) },
+    ...(e.type !== 'line' ? [] : [{ row: '矢印', opts: [['', '― なし'], ['b', '→ 終点'], ['a', '← 始点'], ['ab', '↔ 両端']].map(([v, l]) => ({
       label: l, on: (e.arw || '') === v, act: () => setAll((ee) => { if (v) ee.arw = v; else { delete ee.arw; delete ee.arwSt; } }),
     })) },
     { row: '形', opts: END_STYLES.filter((s) => s.id !== 'none').map((s) => ({
@@ -985,7 +988,7 @@ function lineMenu(eid, x, y) {
       label: z.label, on: (e.arwSz || 1) === z.v,
       act: () => setAll((ee) => { if (!ee.arw) ee.arw = 'b'; if (z.v === 1) delete ee.arwSz; else ee.arwSz = z.v; }),
     })) },
-    ...detachRow(e),
+    ...detachRow(e)]),
   ]);
 }
 
@@ -2767,7 +2770,7 @@ const RIBBON = [
     { id: 'offset', label: 'オフセット', icon: 'offset', tool: 'offset', key: 'O' },
     { id: 'fillet', label: 'フィレット', icon: 'fillet', tool: 'fillet', key: 'F' },
     { id: 'mirror', label: 'ミラー', icon: 'mirror', tool: 'mirror', key: 'M' },
-    { id: 'cons', label: '作図線', icon: 'cons', act: toggleConstruction, key: 'X', tip: '選択した線を作図線に切替（未選択なら作図線モード）' },
+    { id: 'cons', label: '作図線', icon: 'cons', act: toggleConstruction, key: 'X', tip: '選んだ線を 実線 ⇔ 作図線 に切替（右クリックでも可。何も選んでいなければ作図線モード）' },
     { id: 'tidy', label: 'キレイ', icon: 'tidy', tool: 'tidy', tip: 'かんたんキレイ: 取り込んだ図面の寸法線・文字・ハッチングなどを段階的に整理（図形を選んでおくとその部分だけ）' },
   ] },
   { group: '拘束', compact: true, items: Object.keys(CON_INFO).map((t) => ({ id: 'con-' + t, label: CON_INFO[t].label, icon: t, tool: 'con', arg: t, key: t === 'hv' ? 'H' : undefined })) },
@@ -3031,7 +3034,7 @@ cv.addEventListener('contextmenu', (ev) => {
   const kp = nearPt(sx, sy, 10);
   if (kp) { pointMenu(kp, ev.clientX, ev.clientY); return; }
   const ke = pick(sx, sy, { pts: false, glyphs: false, dims: false });
-  if (ke && ke[0] === 'e' && ENT(ke.slice(2)) && ENT(ke.slice(2)).type === 'line') lineMenu(ke.slice(2), ev.clientX, ev.clientY);
+  if (ke && ke[0] === 'e' && isGeo(ENT(ke.slice(2)))) lineMenu(ke.slice(2), ev.clientX, ev.clientY);
 });
 cv.addEventListener('wheel', (ev) => {
   ev.preventDefault();
