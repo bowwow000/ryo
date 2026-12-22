@@ -116,11 +116,12 @@ function recommendEsc(old, neu) {
 }
 
 TOOLS.recommend = () => {
-  let locks = [], pair = [0, 1], res = [], cur = 0, box = null;
+  let locks = [], pair = [0, 1], res = [], cur = 0, box = null, own = null;   // own = 自作中（esc-own.js）{ v, t, at, res }
   const HEAD = ['そのまま合いそう', '穴の加工をすれば使えそう', '合わない所がある'], COL = ['#2b8a3e', '#1c7ed6', '#c26a00'];
   // 仮表示の色 = 追加したときのレイヤーの色。図面でまだ使っていない色から選ぶ
   const color = () => freeLayerColor([3, 6, 200, 94, 4, 30, 2, 1, 5]);
-  const run = () => { res = recommendEsc(locks[pair[0]], locks[pair[1]]); cur = 0; };
+  const two = () => pair.map((i) => locks[i]), now = () => (own ? (own.res && !own.res.err.length ? own : null) : res[cur]);   // now = いま図面に重ねて見せる品
+  const run = () => { res = recommendEsc(...two()); cur = 0; if (own) own = { v: ownAuto(...two()) }; };
   const panel = () => {
     if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; box.className = 'cmp rec'; stage.appendChild(box); }
     const pairs = locks.flatMap((_, i) => locks.map((__, j) => [i, j])).filter(([i, j]) => i !== j), name = ([i, j]) => `${escHtml(locks[i].short)} → ${escHtml(locks[j].short)}`, on = (p) => p[0] === pair[0] && p[1] === pair[1];
@@ -129,33 +130,36 @@ TOOLS.recommend = () => {
     box.innerHTML = `<div class="ttl">おすすめエスカッション <span class="scope">前の錠 → 新しい錠</span></div>
       ${pairs.length === 2 ? `<div class="lv">${pairs.map((p, i) => `<button data-p="${i}" class="${on(p) ? 'on' : ''}">${name(p)}</button>`).join('')}</div>` : `<select data-pair aria-label="前の錠と新しい錠">${pairs.map((p, i) => `<option value="${i}" ${on(p) ? 'selected' : ''}>${name(p)}</option>`).join('')}</select>`}
       <div class="note">いまの位置: 扉の先端の差 ${fmtNum(dt, 1)} mm、${escHtml((axis(a).label || '軸').replace(/（.*/, ''))}の高さの差 ${fmtNum(Math.abs(dy), 1)} mm${dt > 0.5 ? '<br><b>扉の先端がそろっていません。「移動」で合わせると正しく調べられます</b>' : ''}</div>
-      <div class="rec-list">${rows.map((r, i) => `${r.rank !== last ? (last = r.rank, `<div class="rec-h" style="color:${COL[r.rank]}">${HEAD[r.rank]}</div>`) : ''}<button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}${r.t.memo ? ' ※' : ''}</b><span>${[`先端まで ${fmtNum(r.gap, 1)} mm`, ...r.todo, ...r.care].map(escHtml).join('・')}</span></button>`).join('') || '<p class="note">前の錠の穴がすべて隠れて、扉の先端からはみ出さない品は見つかりませんでした。錠の位置を変えると見つかることがあります。</p>'}</div>
+      <div class="lv own-tab"><button data-own="0" class="${own ? '' : 'on'}">品から選ぶ</button><button data-own="1" class="${own ? 'on' : ''}">自作する</button></div>
+      ${own ? '<div class="own"></div>' : `<div class="rec-list">${rows.map((r, i) => `${r.rank !== last ? (last = r.rank, `<div class="rec-h" style="color:${COL[r.rank]}">${HEAD[r.rank]}</div>`) : ''}<button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}${r.t.memo ? ' ※' : ''}</b><span>${[`先端まで ${fmtNum(r.gap, 1)} mm`, ...r.todo, ...r.care].map(escHtml).join('・')}</span></button>`).join('') || '<p class="note">前の錠の穴がすべて隠れて、扉の先端からはみ出さない品は見つかりませんでした。「自作する」で板を作れます。</p>'}</div>`}
       <div class="btns"><button class="go" ${res.length ? '' : 'disabled'}>図面に追加</button><button class="cancel">閉じる</button></div>
-      <div class="note">寸法だけで選んだ候補です。※ は推定の寸法を含みます。台座の大きさ・ドア枠・内外の向きは、実物とメーカーの資料で確かめてください。</div>`;
+      <div class="note">${own ? '扉と錠の寸法だけで決めた板です。' : '寸法だけで選んだ候補です。※ は推定の寸法を含みます。'}台座の大きさ・ドア枠・内外の向きは、実物とメーカーの資料で確かめてください。</div>`;
     const pickPair = (i) => { pair = pairs[i]; run(); panel(); redraw(); };
     box.querySelectorAll('[data-p]').forEach((x) => x.addEventListener('click', () => pickPair(+x.dataset.p)));
     box.querySelector('[data-pair]')?.addEventListener('change', (ev) => pickPair(+ev.target.value));
     box.querySelectorAll('[data-i]').forEach((x) => x.addEventListener('click', () => { cur = +x.dataset.i; box.querySelectorAll('[data-i]').forEach((y) => y.classList.toggle('on', y === x)); redraw(); }));
+    box.querySelectorAll('[data-own]').forEach((x) => x.addEventListener('click', () => { own = +x.dataset.own ? own || { v: ownAuto(...two()) } : null; panel(); redraw(); }));
+    if (own) ownForm(box.querySelector('.own'), own, ...two(), () => { box.querySelector('.go').disabled = !now(); redraw(); });
     box.querySelector('.go').addEventListener('click', add); box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
   };
   const add = () => {
-    const r = res[cur]; if (!r) return; const lname = r.t.layer || r.t.name, keep = doc.curLayer, aci = color(); let name = lname, made = [];
+    const r = now(); if (!r) return; const lname = r.t.layer || r.t.name, keep = doc.curLayer, aci = color(); let name = lname, made = [];
     for (let k = 2; doc.layers.some((l) => l.name === name); k++) name = `${lname} (${k})`;
     if (!commit(() => { doc.curLayer = layerByName(name, aci).id; made = buildTemplate(r.t, { at: r.at }); doc.curLayer = keep; })) return;
     renderLayers(); setTool('select'); sel = new Set(made.filter((m) => doc.ents[m]).map((m) => 'e:' + m)); redraw();
     toast(`${r.t.name} を、合わせた位置に追加しました（レイヤー「${name}」）`);
   };
   return {
-    hint: 'おすすめ: 前の錠と新しい錠の向きを選び、一覧の品を押すと、図面の上に形が出ます（Esc で閉じる）',
+    hint: 'おすすめ: 前の錠と新しい錠の向きを選び、一覧の品を押すと、図面の上に形が出ます。「自作する」なら寸法を決めて板を作れます（Esc で閉じる）',
     start() {
       locks = findLocks();
       if (locks.length < 2) { toast('「テンプレ」から前の錠と新しい錠のケースを 2 つ入れて、「移動」や拘束で位置を合わせてから押してください', 6000); setTool('select'); return; }
       sel.clear(); run(); panel(); redraw();
     },
-    stop() { if (box) box.remove(); box = null; },
+    stop() { if (box) box.remove(); box = null; own = null; },
     move() {}, down() {},
     draw() {
-      const r = res[cur]; if (!r) return;
+      const r = now(); if (!r) return;
       ctx.setLineDash([]);
       const lines = templateShapes(r.t).map((g) => (g.t === 'l' ? [g.a, g.b] : Array.from({ length: 49 }, (_, i) => G.add(g.c, G.polar(g.r, (g.t === 'c' ? 0 : g.a0) + (g.t === 'c' ? Math.PI * 2 : G.wrap2pi(g.a1 - g.a0)) * i / 48)))).map((p) => toS(G.add(p, r.at))));
       for (const [w, col] of [[7, 'rgba(255,255,255,0.85)'], [3, aciHex(color())]]) {   // 白いふち → 色の線

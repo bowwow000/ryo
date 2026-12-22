@@ -113,7 +113,7 @@ function buildTemplate(t, opt = {}) {
       dim({ type: 'dia', e: ce }, { x: f.x + f.d * 0.38 + 7, y: f.y + f.d * 0.38 + 7 });
       return ce;
     }
-    if (['cross', 'diamond', 'quad', 'pair', 'pill'].includes(f.type)) {
+    if (['cross', 'diamond', 'quad', 'pair', 'pill', 'eye'].includes(f.type)) {
       const c = [...xs, ...ys].map((q) => q[1]).find((q) => q !== p00 && G.dist(PT(q), { x: ox + f.x, y: oy + f.y }) < 0.005) || P(f.x, f.y);
       if (PT(c) && ![...xs.values(), ...ys.values()].includes(c)) place(c, f.x, f.y);
       drawAround(f, c, K); return null;

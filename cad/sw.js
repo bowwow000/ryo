@@ -6,7 +6,7 @@ const SHELL = [
   './', './index.html', './style.css', './logo.svg', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './js/geom.js', './js/model.js', './js/hatch.js', './js/sheet.js', './js/solver.js', './js/dxf.js', './js/print.js',
-  './js/app.js', './js/tidy.js', './js/esc-data.js', './js/strike-data.js', './js/case-tpl.js', './js/templates.js', './js/compare.js', './js/recommend.js', './js/embed.js',
+  './js/app.js', './js/tidy.js', './js/esc-data.js', './js/strike-data.js', './js/case-tpl.js', './js/templates.js', './js/compare.js', './js/recommend.js', './js/esc-own.js', './js/embed.js',
 ];
 
 self.addEventListener('install', (e) => {
