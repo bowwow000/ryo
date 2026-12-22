@@ -2255,7 +2255,7 @@ TOOLS.paste = () => {
 
 // ---------- 拘束 ----------
 const CON_INFO = {
-  hv: { label: '水平／垂直', hint: '線分、または2点をクリック' },
+  hv: { label: '水平／垂直', hint: '線分、または2点（円は中心）をクリック' },
   coin: { label: '一致', hint: '点と点、または点と線・円をクリック' },
   tan: { label: '正接', hint: '線と円（円弧）、または円どうしをクリック' },
   par: { label: '平行', hint: '2本の線分をクリック' },
@@ -2263,7 +2263,7 @@ const CON_INFO = {
   equal: { label: '等しい', hint: '2本の線分、または2つの円・円弧をクリック' },
   mid: { label: '中点', hint: '点と線分をクリック' },
   conc: { label: '同心', hint: '2つの円・円弧をクリック' },
-  coll: { label: '同一直線', hint: '2本の線分をクリック' },
+  coll: { label: '同一直線', hint: '2本の線分、または線分と点（円は中心）をクリック' },
   sym: { label: '対称', hint: '2点（または2本の線・2つの円）→ 対称軸の線分をクリック' },
   fix: { label: '固定', hint: '点・線・円をクリックで固定／固定解除' },
 };
@@ -2272,12 +2272,13 @@ function conFromPicks(type, keys) {
   const it = keys.map((k) => { const [t, id] = splitKey(k); return t === 'p' ? { t: 'p', id } : { t: ENT(id).type, id }; });
   const n = it.length;
   const isLine = (x) => x.t === 'line', isC = (x) => x.t === 'circle' || x.t === 'arc', isP = (x) => x.t === 'p';
+  const ctr = (x) => (isP(x) ? x.id : isC(x) ? ENT(x.id).c : null);   // 点、または円・円弧の中心
   const more = { more: true }, bad = { bad: true };
   switch (type) {
     case 'hv':
       if (n >= 1 && it.every(isLine)) return { ok: true, apply: () => it.forEach((x) => { const e = ENT(x.id); const d = G.sub(PT(e.b), PT(e.a)); addCon({ type: Math.abs(d.x) >= Math.abs(d.y) ? 'hor' : 'ver', e: x.id }); }) };
-      if (n === 1 && isP(it[0])) return more;
-      if (n === 2 && it.every(isP)) return { ok: true, apply: () => { const d = G.sub(PT(it[1].id), PT(it[0].id)); addCon({ type: Math.abs(d.x) >= Math.abs(d.y) ? 'hor' : 'ver', p: it[0].id, q: it[1].id }); } };
+      if (n === 1 && ctr(it[0])) return more;
+      if (n === 2 && it.every(ctr) && ctr(it[0]) !== ctr(it[1])) return { ok: true, apply: () => { const [p, q] = it.map(ctr), d = G.sub(PT(q), PT(p)); addCon({ type: Math.abs(d.x) >= Math.abs(d.y) ? 'hor' : 'ver', p, q }); } };
       return bad;
     case 'coin':
       if (n === 1) return isP(it[0]) || it[0].t ? more : bad;
@@ -2291,7 +2292,17 @@ function conFromPicks(type, keys) {
       if (n === 1) return isP(it[0]) ? bad : more;
       if (n === 2 && !isP(it[0]) && !isP(it[1]) && (isC(it[0]) || isC(it[1]))) return { ok: true, apply: () => addCon(makeTan(it[0].id, it[1].id)) };
       return bad;
-    case 'par': case 'perp': case 'coll':
+    case 'coll':
+      if (n === 1) return more;
+      if (n === 2 && it.every(isLine)) return { ok: true, apply: () => {
+        const red = analysis.redundant, id = addCon({ type, e: it[0].id, f: it[1].id });
+        if (!solveAll()) return; reanalyze();
+        // もう平行と決まっている線どうし（水平と水平など）は、片方の端が線の上にあるだけで足りる
+        if (analysis.redundant > red) { delete doc.cons[id]; addCon({ type: 'on', p: ENT(it[1].id).a, e: it[0].id }); }
+      } };
+      if (n === 2) { const l = it.find(isLine), c = it.find((x) => !isLine(x)); if (l && ctr(c)) return { ok: true, apply: () => addCon({ type: 'on', p: ctr(c), e: l.id }) }; }
+      return bad;
+    case 'par': case 'perp':
       if (n === 1) return isLine(it[0]) ? more : bad;
       if (n === 2 && it.every(isLine)) return { ok: true, apply: () => addCon({ type, e: it[0].id, f: it[1].id }) };
       return bad;
