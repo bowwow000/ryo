@@ -35,7 +35,8 @@ function initialState() {
 }
 function fromTemplate(id) {
   const t = TPL.find((x) => x.id === id);
-  return { name: t.name, src: id, profile: P.templateProfile(t), t: P.templateThickness(t), memo: [t.material ? '' : '板厚は図面になく仮の 1.5', t.memo].filter(Boolean).join('。') };
+  const rim = P.templateRim(t);
+  return { name: t.name, src: id, ...(rim && { rim }), profile: P.templateProfile(t), t: P.templateThickness(t), memo: [t.material ? '' : '板厚は図面になく仮の 1.5', t.memo].filter(Boolean).join('。') };
 }
 function addPlate(s, part, face) {
   const p = { id: s.seq++, on: true, face, align: 'none', hole: 0, dx: 0, dy: 0, ...part };
@@ -56,6 +57,11 @@ function autoAlign(s, p) {
 }
 let st = json(localStorage.getItem(STATE_KEY));
 if (!st || st.v !== 1) st = initialState();
+// 前の版で入れた板のうち、縁がつくようになったもの（EAL19-1）は新しい形に入れ替える
+for (const p of st.plates || []) {
+  if (p.rim || !TPL.find((x) => x.id === p.src)?.outline.rim) continue;
+  Object.assign(p, fromTemplate(p.src)); if (p.align !== 'none') autoAlign(st, p);
+}
 let last = JSON.stringify(st); const undo = [];
 function commit() {   // 変更のあと: 元に戻す用に前の状態をしまい、保存して作り直す
   const now = JSON.stringify(st);
@@ -109,6 +115,7 @@ function plateFrame(p, freeX, lift = 0) {
   const X = levX() + p.dx * sgn(), Y = ty + p.dy, h = st.door.T / 2 + lift;
   return p.face === 'out' ? { o: [X - f.x, Y - f.y, h], x: [1, 0, 0], y: [0, 1, 0] } : { o: [X + f.x, Y - f.y, -h], x: [-1, 0, 0], y: [0, 1, 0] };
 }
+const topOf = (p) => Math.max(p.t, p.rim ? p.rim.h : 0);   // 板のいちばん高い所
 function buildBodies() {
   S.freeSolids();
   const out = [], push = (b) => out.push(b);
@@ -134,11 +141,16 @@ function buildBodies() {
     if (p.face !== 'free') {
       const b = P.profileBox(p.profile), xs = [b.x0, b.x1].map((x) => frame.o[0] + frame.x[0] * x).sort((a, c) => a - c), r = { face: p.face, x0: xs[0], x1: xs[1], y0: frame.o[1] + b.y0, y1: frame.o[1] + b.y1 };
       const lift = Math.max(0, ...laid.filter((q) => q.face === r.face && q.x0 < r.x1 && q.x1 > r.x0 && q.y0 < r.y1 && q.y1 > r.y0).map((q) => q.top));
-      laid.push({ ...r, top: lift + p.t }); if (lift) frame = plateFrame(p, fx, lift);
+      laid.push({ ...r, top: lift + topOf(p) }); if (lift) frame = plateFrame(p, fx, lift);
     }
     const m = P.profileMarks(p.profile), pr = { name: p.name, profile: p.profile, t: p.t, frame };
     if (p.face === 'free') { const b = P.profileBox(p.profile); fx += b.x1 - b.x0 + 25; }
-    push({ key: 'p' + p.id, name: p.name, color: COLORS[i % COLORS.length], opacity: 1, prisms: [pr], solid: S.prismSolid(pr), marks: pts([...m.holes, ...m.corners], frame, p.t) });
+    const prisms = [pr], marks = pts([...m.holes, ...m.corners], frame, p.t);
+    if (topOf(p) > p.t) {   // 縁は板の上に載せる
+      prisms.push({ name: '縁', profile: p.rim.profile, t: p.rim.h - p.t, frame: { ...frame, o: S.framePt(frame, [0, 0, p.t]) } });
+      for (const c of P.profileMarks(p.rim.profile).corners) marks.push({ p: S.framePt(frame, [c.x, c.y, p.rim.h]), label: '縁の角' });
+    }
+    push({ key: 'p' + p.id, name: p.name, color: COLORS[i % COLORS.length], opacity: 1, prisms, solid: S.unionSolids(prisms.map(S.prismSolid)), marks });
   });
   return out;
 }
@@ -362,7 +374,7 @@ function renderPanel(checks) {
     ${st.plates.map((p, i) => {
       const hs = P.profileMarks(p.profile).holes, k = 'plates.' + i;
       return `<div class="plate"><div class="plate-head"><input type="checkbox" data-chk="${k}.on" ${p.on ? 'checked' : ''} aria-label="表示"><span class="swatch" style="background:${COLORS[i % COLORS.length]}"></span><b>${esc(p.name)}</b><button class="x" data-act="del" data-i="${i}" aria-label="この板を消す">×</button></div>
-      ${num(k + '.t', '厚み')}
+      ${num(k + '.t', '厚み')}${p.rim ? num(k + '.rim.h', '縁の高さ') : ''}
       <div class="row"><span>付ける所</span>${seg(k + '.face', [['out', '外'], ['in', '内'], ['free', '単品']])}</div>
       ${p.face === 'free' ? '' : `<div class="row"><span>合わせる</span><select data-align="${i}"><option value="none">中央に置く</option>${hs.map((h, j) => (h.csk ? '' : [['cyl', 'シリンダー'], ['lev', 'ハンドル']].map(([a, l]) => `<option value="${a}:${j}" ${p.align === a && p.hole === j ? 'selected' : ''}>${l} ← ${esc(h.label)}（高さ ${fmtNum(h.y, 1)}）</option>`).join(''))).join('')}</select></div>
       ${num(k + '.dx', 'ずらす 横（＋で先端へ）')}${num(k + '.dy', 'ずらす 高さ')}`}
@@ -392,7 +404,7 @@ function secRange() {
   for (const q of bodies) { const x = q.solid.boundingBox(); a = Math.min(a, x.min[i]); b = Math.max(b, x.max[i]); }
   return a < b ? [Math.floor(a), Math.ceil(b)] : [-100, 100];
 }
-const MINS = { T: 5, t: 0.1, d: 0.5, thick: 1, frontW: 1, frontT: 0.1, cylD: 1, levD: 1, bs: 10, pitch: 1, back: 5, top: 5, bottom: 5, frontTop: 5, frontBottom: 5 };
+const MINS = { h: 0, T: 5, t: 0.1, d: 0.5, thick: 1, frontW: 1, frontT: 0.1, cylD: 1, levD: 1, bs: 10, pitch: 1, back: 5, top: 5, bottom: 5, frontTop: 5, frontBottom: 5 };
 const panel = $('panel');
 panel.addEventListener('change', (e) => {
   const t = e.target, D = t.dataset;
@@ -483,10 +495,10 @@ function exportData(kind, what, lay) {
   const parts = pickd.map((b) => {
     if (lay !== 'flat' || !b.prisms) return b;
     // 寝かせる: 板は裏を下に、ケースは側面を下に（フロントの幅の分だけ持ち上げる）
-    const main = b.prisms[0], z = b.prisms.length > 1 ? Math.max(st.case.dims.frontW / 2, st.case.dims.thick / 2) : 0;
+    const main = b.prisms[0], z = b.key === 'case' ? Math.max(st.case.dims.frontW / 2, st.case.dims.thick / 2) : 0;
     const bx = P.profileBox(main.profile);
     let prisms;
-    if (b.prisms.length === 1) { prisms = [{ ...main, frame: { o: [x - bx.x0, -bx.y0, 0], x: [1, 0, 0], y: [0, 1, 0] } }]; x += bx.x1 - bx.x0 + 5; }
+    if (b.key !== 'case') { prisms = b.prisms.map((q, i) => ({ ...q, frame: { o: [x - bx.x0, -bx.y0, i ? main.t : 0], x: [1, 0, 0], y: [0, 1, 0] } })); x += bx.x1 - bx.x0 + 5; }
     else { const inv = b.prisms.map((q) => turned(q.frame)); prisms = b.prisms.map((q, i) => ({ ...q, frame: { ...inv[i], o: [inv[i].o[0] + x - bx.x0, inv[i].o[1] + st.case.dims.frontBottom, inv[i].o[2] + z] } })); x += bx.x1 - bx.x0 + st.case.dims.frontT + 5; }
     return { ...b, prisms, solid: null };
   });
