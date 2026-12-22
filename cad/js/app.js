@@ -990,7 +990,17 @@ function lineMenu(eid, x, y) {
       act: () => setAll((ee) => { if (!ee.arw) ee.arw = 'b'; if (z.v === 1) delete ee.arwSz; else ee.arwSz = z.v; }),
     })) },
     ...detachRow(e)]),
+    ...blockRow(e),
   ]);
+}
+// まとまり（キレイで作った、形ごと動く組）の右クリック
+function blockRow(e) {
+  const p0 = PT(entPts(e)[0]); if (!p0.bk) return [];
+  const { bk, row } = p0, all = Object.values(doc.pts), linked = all.some((p) => p.row === row && p.bk !== bk);
+  return [{ row: 'まとまり', opts: [
+    ...(linked ? [{ label: '上下のつながりを外す', title: 'この図だけ、上下にも別に動かせるようにします', act: () => { if (commit(() => { const r = nid('b'); for (const p of all) if (p.bk === bk) p.row = r; })) toast('この図だけ、上下にも別に動かせます'); } }] : []),
+    { label: '解く', title: '形ごと動く組をやめて、線を 1 本ずつ直せるようにします', act: () => { if (commit(() => { for (const p of all) if (p.bk === bk) { delete p.bk; delete p.row; } })) toast('まとまりを解きました。線を 1 本ずつ動かせます'); } },
+  ] }];
 }
 
 // 点の右クリック: くっついた点を切り離す
@@ -1019,7 +1029,7 @@ function detachPoint(pid) {
   }
   if (users.length < 2) return;
   // ふつうの共有点: 1つめの図形以外に新しい点を作る（拘束は1つめの図形に残る）
-  if (commit(() => { for (const e of users.slice(1)) swap(e, pid, addPt(P0.x, P0.y)); })) toast(`${users.length} つの図形の端点を切り離しました`);
+  if (commit(() => { for (const e of users.slice(1)) swap(e, pid, addPt(P0.x, P0.y, blockOf([pid]))); })) toast(`${users.length} つの図形の端点を切り離しました`);
 }
 function canDetach(pid) {
   const P0 = PT(pid); if (!P0) return false;
@@ -1202,7 +1212,7 @@ function beginDrag(st) {
     if (isDim(doc.cons[id])) { st.kind = 'dim'; st.cid = id; } else st.mode = 'none';
     return;
   }
-  if (t === 'e' && ENT(id).type === 'circle' && !(sel.size > 1 && sel.has(st.k))) {
+  if (t === 'e' && ENT(id).type === 'circle' && !PT(ENT(id).c).bk && !(sel.size > 1 && sel.has(st.k))) {
     st.kind = 'radius'; st.eid = id; st.lock.add(id + '.r'); return;
   }
   const keys = sel.has(st.k) && sel.size > 1 ? [...sel] : [st.k];
@@ -1218,7 +1228,11 @@ function beginDrag(st) {
   for (const p of [...pts]) if (doc.pts[p].fixed) pts.delete(p);
   if (!pts.size) { st.mode = 'none'; toast('固定されているため動かせません'); return; }
   st.kind = 'move';
-  for (const p of pts) { st.base[p] = { x: PT(p).x, y: PT(p).y }; st.lock.add(p); }
+  const mv = blockMove(pts);
+  if (!mv.size) { st.mode = 'none'; toast('まとまりの中に、固定した点かロックしたレイヤーの図形があるため動かせません'); return; }
+  for (const [p, m] of mv) {   // まとまりの点は形ごと動く。上下がつながった相手は、上下だけ付いてくる
+    st.base[p] = { x: PT(p).x, y: PT(p).y, mx: m.x, my: m.y }; if (m.x) st.lock.add(p);
+  }
 }
 function dragTo(st, sx, sy) {
   const w = toW(sx, sy);
@@ -1228,7 +1242,7 @@ function dragTo(st, sx, sy) {
     ENT(st.eid).r = Math.max(G.dist(w, PT(ENT(st.eid).c)), px(2));
   } else {
     const dx = w.x - st.w.x, dy = w.y - st.w.y;
-    for (const p in st.base) { PT(p).x = st.base[p].x + dx; PT(p).y = st.base[p].y + dy; }
+    for (const p in st.base) { const b = st.base[p]; PT(p).x = b.x + (b.mx ? dx : 0); PT(p).y = b.y + (b.my ? dy : 0); }
   }
   if (!st.slide && solveAll({ lock: st.lock, maxIt: 25 })) return;
   // 動かせない方向がある → 動ける方向だけ、マウスに一番近い所へ（以後のドラッグ中は初めからこちらで解く）
@@ -1896,7 +1910,8 @@ function trimShape(plan) {
   const a1 = plan.hi ? G.ang(G.sub(plan.hi, c)) : G.ang(G.sub(PT(e.b), c));
   return { type: 'arc', c, r, a0, a1 };
 }
-function cutPoint(cut) {
+function cutPoint(cut, e) {
+  const g = blockOf(entPts(e)); if (g) return addPt(cut.x, cut.y, g);   // まとまりの線は、切った点もまとまりに入れる
   for (const id in doc.pts) if (!doc.pts[id].anno && G.dist(doc.pts[id], cut) < 1e-6) return id;
   const id = addPt(cut.x, cut.y);
   addCon({ type: 'on', p: id, e: cut.other });
@@ -1906,17 +1921,17 @@ function applyTrim(plan) {
   const e = ENT(plan.eid);
   if (plan.del) { delete doc.ents[plan.eid]; return; }
   if (e.type === 'circle') {
-    const a = cutPoint(plan.hi), b = cutPoint(plan.lo);
+    const a = cutPoint(plan.hi, e), b = cutPoint(plan.lo, e);
     e.type = 'arc'; e.a = a; e.b = b; delete e.r;
     return;
   }
-  if (!plan.lo) { e.a = cutPoint(plan.hi); return; }
-  if (!plan.hi) { e.b = cutPoint(plan.lo); return; }
+  if (!plan.lo) { e.a = cutPoint(plan.hi, e); return; }
+  if (!plan.hi) { e.b = cutPoint(plan.lo, e); return; }
   const oldB = e.b;
-  e.b = cutPoint(plan.lo);
-  const nb = cutPoint(plan.hi);
-  if (e.type === 'line') { const nl = addLine(nb, oldB, e.cons); ENT(nl).layer = e.layer; addCon({ type: 'coll', e: plan.eid, f: nl }); }
-  else { const na = addArc(e.c, nb, oldB, e.cons); ENT(na).layer = e.layer; addCon({ type: 'equal', e: plan.eid, f: na }); }
+  e.b = cutPoint(plan.lo, e);
+  const nb = cutPoint(plan.hi, e), free = !PT(nb).bk;
+  if (e.type === 'line') { const nl = addLine(nb, oldB, e.cons); ENT(nl).layer = e.layer; if (free) addCon({ type: 'coll', e: plan.eid, f: nl }); }
+  else { const na = addArc(e.c, nb, oldB, e.cons); ENT(na).layer = e.layer; if (free) addCon({ type: 'equal', e: plan.eid, f: na }); }
 }
 TOOLS.trim = () => {
   let plan = null;
@@ -2150,12 +2165,13 @@ TOOLS.fillet = () => {
       if (!pv || pv.tooBig) { toast(pv && pv.tooBig ? '半径が大きすぎます' : 'この2本にはフィレットを付けられません'); return; }
       const p = pv;
       const ok = commit(() => {
-        const e1 = ENT(p.i1), e2 = ENT(p.i2);
-        const t1 = addPt(p.T1.x, p.T1.y), t2 = addPt(p.T2.x, p.T2.y), c = addPt(p.C.x, p.C.y);
-        const keepSharp = p.shared && Object.values(doc.cons).some((k) => conPts(k).includes(p.shared));
+        const e1 = ENT(p.i1), e2 = ENT(p.i2), g = blockOf([...entPts(e1), ...entPts(e2)]);
+        const t1 = addPt(p.T1.x, p.T1.y, g), t2 = addPt(p.T2.x, p.T2.y, g), c = addPt(p.C.x, p.C.y, g);
+        const keepSharp = !g && p.shared && Object.values(doc.cons).some((k) => conPts(k).includes(p.shared));
         e1[p.n1] = t1; e2[p.n2] = t2;
         const arc = p.ccw ? addArc(c, t1, t2, e1.cons) : addArc(c, t2, t1, e1.cons);
         ENT(arc).layer = e1.layer;
+        if (g) return;   // まとまりの中は形が決まっているので、拘束・寸法は付けない
         addCon(makeTan(p.i1, arc)); addCon(makeTan(p.i2, arc));
         addCon({ type: 'rad', e: arc, v: p.r, pos: { t: (p.V.x - p.C.x) * 1.6, h: (p.V.y - p.C.y) * 1.6 } });
         if (keepSharp) {

@@ -1,7 +1,8 @@
 'use strict';
 // ============================================================
 // スケッチのデータ（点・図形・拘束）
-//   pts : { id: {id, x, y, fixed?, user?} }      原点は 'O'
+//   pts : { id: {id, x, y, fixed?, user?, bk?, row?} }      原点は 'O'
+//         bk = まとまり（形は変えず、左右に一緒に動く点の組）/ row = 上下に一緒に動く組（まとまりをまたぐ）
 //   ents: { id: {id, type:'line', a, b, cons} | {type:'circle', c, r} | {type:'arc', c, a, b}
 //          | {type:'text', p, str, h, ang} }
 //         円弧は中心 c から a → b へ反時計回り
@@ -272,11 +273,33 @@ function cleanup() {
   }
 }
 
+// ---------- まとまり（キレイで作る。形は変えずに動く図のかたまり）----------
+const sameBlock = (ids) => { const b = ids.length && doc.pts[ids[0]] && doc.pts[ids[0]].bk; return b && ids.every((i) => doc.pts[i].bk === b) ? b : null; };
+const blockOf = (ids) => { const b = sameBlock(ids); return b ? { bk: b, row: doc.pts[ids[0]].row } : undefined; };
+// 点の組を動かすとき、一緒に動く点 → { x: 左右も動くか, y: 上下も動くか }。固定・ロックの点が入ったまとまりは動かさない
+function blockMove(ids) {
+  const out = new Map(), bks = new Set(), rows = new Set(), hold = frozenPts(), nx = new Set(), ny = new Set();
+  for (const id of ids) { const p = doc.pts[id]; if (p.bk) { bks.add(p.bk); rows.add(p.row); } else out.set(id, { x: true, y: true }); }
+  if (!bks.size) return out;
+  for (const id in doc.pts) { const p = doc.pts[id]; if (p.bk && (p.fixed || hold.has(id))) { nx.add(p.bk); ny.add(p.row); } }
+  for (const id in doc.pts) {
+    const p = doc.pts[id]; if (!p.bk) continue;
+    const m = { x: bks.has(p.bk) && !nx.has(p.bk), y: rows.has(p.row) && !ny.has(p.row) };
+    if (m.x || m.y) out.set(id, m);
+  }
+  return out;
+}
+
 // 点 drop を keep に統合（一致拘束）
 function mergePts(keep, drop) {
   if (keep === drop) return;
   if (drop === 'O') { [keep, drop] = [drop, keep]; }
   const kp = doc.pts[keep], dp = doc.pts[drop];
+  // まとまりの点は、ほかのまとまりや原点と 1 つにすると形がくずれるので、左右と上下をそろえる拘束でつなぐ
+  if ((kp.bk && dp.bk && (kp.bk !== dp.bk || G.dist(kp, dp) > 1e-6)) || (keep === 'O' && dp.bk)) {
+    addCon({ type: 'ver', p: keep, q: drop }); addCon({ type: 'hor', p: keep, q: drop }); return;
+  }
+  if (dp.bk) { kp.bk = dp.bk; kp.row = dp.row; }
   if (dp.fixed) kp.fixed = true;
   if (kp.user ? dp.user && !dp.corner : !dp.corner) delete kp.corner; else if (!kp.user && dp.user && kp.id !== 'O') kp.corner = true;
   if (dp.user) kp.user = kp.user || (kp.id !== 'O');
@@ -321,8 +344,8 @@ function extract(entIds) {
   return { pts, ents, cons };
 }
 function insertClip(clip, dx, dy) {
-  const map = {};
-  for (const id in clip.pts) { const p = clip.pts[id]; map[id] = addPt(p.x + dx, p.y + dy, p.anno ? { anno: true } : p.user ? { user: true, layer: doc.curLayer } : undefined); }
+  const map = {}, gm = {}, re = (k) => gm[k] || (gm[k] = nid('b'));   // まとまりは、貼り付けた側だけの新しい組にする
+  for (const id in clip.pts) { const p = clip.pts[id]; map[id] = addPt(p.x + dx, p.y + dy, { ...(p.anno ? { anno: true } : p.user ? { user: true, layer: doc.curLayer } : {}), ...(p.bk ? { bk: re(p.bk), row: re(p.row) } : {}) }); }
   for (const id in clip.pts) {   // 図形に付いて動く文字: 貼り付けた先でも一緒に動くようにする
     const p = clip.pts[id]; if (!p.follow) continue;
     let f = p.follow;

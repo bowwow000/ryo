@@ -192,7 +192,7 @@ TOOLS.move = () => {
       const dx = sn.x - base.x, dy = sn.y - base.y;
       const { pts } = selMovePts();
       const ok = commit(() => {
-        for (const p of pts) { doc.pts[p].x += dx; doc.pts[p].y += dy; }
+        for (const [p, m] of blockMove(pts)) { if (m.x) doc.pts[p].x += dx; if (m.y) doc.pts[p].y += dy; }
         for (const p of pts) { const q = doc.pts[p], a = q.follow && doc.pts[q.follow]; if (a) { q.fx = q.x - a.x; q.fy = q.y - a.y; } }   // 文字だけ動かしたときは、付いていく位置を覚え直す
       });
       if (ok) toast(`移動しました（横 ${fmtNum(dx, 2)}・縦 ${fmtNum(dy, 2)}）`);

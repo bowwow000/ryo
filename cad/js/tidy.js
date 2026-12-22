@@ -308,6 +308,69 @@ function tidyComponents(list, K, hostsAt) {
   return [...m.values()];
 }
 
+// ---------- 図ごとのまとまり（ストライク・フロント・ケースなど）----------
+//   囲みの重なる線を 1 つの図とみなし、横に並んだ図が 2 つ以上あれば、上下をそろえたまま左右だけ別々に動く組にする
+const TIDY_ROW_H = 50, TIDY_HOLE_GAP = 18;
+function tidyBlocks(res, ids) {
+  const skip = new Set(['text', 'aux', 'center', 'hatch', 'table', 'dup'].flatMap((k) => res[k]));
+  const held = new Set(); for (const id in doc.cons) { const c = doc.cons[id]; for (const p of conPts(c)) held.add(p); for (const x of conEnts(c)) for (const p of entPts(doc.ents[x])) held.add(p); }
+  const mine = (ids || Object.keys(doc.ents)).map((id) => doc.ents[id]).filter((e) => e && e.type !== 'hatch' && !e.cons && !entLayer(e).frame && !entLayer(e).locked && entPts(e).every((p) => p !== 'O' && !doc.pts[p].bk && !doc.pts[p].fixed && !held.has(p)));
+  const pre = (e) => { const n = entLayer(e).name, i = n.indexOf(':'); return i > 0 ? n.slice(0, i) : ''; };
+  const out = [];
+  for (const key of new Set(mine.map(pre))) {   // 重ねた図面（「AU:…」のレイヤー）は図面ごと
+    const list = mine.filter((e) => pre(e) === key), body = list.filter((e) => isGeo(e) && entVisible(e) && !skip.has(e.id));
+    let items = body.map((e) => ({ e, b: tidyBox(e) }));
+    const row = (g) => {
+      const L = g.filter((c) => !c.holes && c.b.y1 - c.b.y0 >= TIDY_ROW_H), H = (c) => c.b.y1 - c.b.y0;
+      const near = (a, c) => Math.min(a.b.y1, c.b.y1) - Math.max(a.b.y0, c.b.y0) >= Math.min(H(a), H(c)) * 0.7;
+      return L.map((a) => L.filter((c) => near(a, c))).sort((p, q) => q.length - p.length || Math.max(...q.map(H)) - Math.max(...p.map(H)))[0] || [];
+    };
+    let cl = tidyClusters(items), r = row(cl);
+    if (r.length < 2 && items.length) {   // 図枠など、全体を囲む線があれば除いてやり直す
+      const all = tidyUnion(items.map((i) => i.b)), t = 0.02 * Math.max(all.x1 - all.x0, all.y1 - all.y0), w = all.x1 - all.x0, h = all.y1 - all.y0;
+      const rim = (b) => (b.x1 - b.x0 > w * 0.9 && (b.y1 < all.y0 + t || b.y0 > all.y1 - t)) || (b.y1 - b.y0 > h * 0.9 && (b.x1 < all.x0 + t || b.x0 > all.x1 - t));
+      items = items.filter((i) => i.e.type !== 'line' || !rim(i.b)); cl = tidyClusters(items); r = row(cl);
+    }
+    if (r.length >= 2) out.push({ cl, row: r, rest: list.filter((e) => !items.some((i) => i.e === e)) });
+  }
+  return out;
+}
+const tidyUnion = (l) => ({ x0: Math.min(...l.map((b) => b.x0)), y0: Math.min(...l.map((b) => b.y0)), x1: Math.max(...l.map((b) => b.x1)), y1: Math.max(...l.map((b) => b.y1)) });
+function tidyBox(e) {
+  if (e.type === 'circle') { const c = PT(e.c); return { x0: c.x - e.r, y0: c.y - e.r, x1: c.x + e.r, y1: c.y + e.r }; }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of entSamples(e, 24)) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+  return { x0, y0, x1, y1 };
+}
+const tidyGap = (a, b) => Math.max(a.x0 - b.x1, b.x0 - a.x1, a.y0 - b.y1, b.y0 - a.y1, 0);
+function tidyClusters(items) {
+  const cl = [], add = (c, gap, same) => {   // 重なる相手を取り込みながら 1 つにする
+    for (let i = 0; i < cl.length; i++) if (same(c, cl[i]) && tidyGap(c.b, cl[i].b) <= gap) { const o = cl.splice(i, 1)[0]; c = { b: tidyUnion([c.b, o.b]), es: c.es.concat(o.es), holes: c.holes && o.holes }; i = -1; }
+    cl.push(c);
+  };
+  for (const { e, b } of items) add({ b, es: [e], holes: e.type === 'circle' }, 0.01, () => true);
+  for (const c of cl.filter((x) => x.holes)) { const i = cl.indexOf(c); if (i >= 0) { cl.splice(i, 1); add(c, TIDY_HOLE_GAP, (p, q) => p.holes && q.holes); } }   // 穴だけの図（扉の加工穴）は、近い穴どうしで 1 つ
+  return cl;
+}
+function tidyApplyBlocks(list) {
+  let n = 0;
+  for (const { cl, row, rest } of list) {
+    const main = nid('b');
+    for (const c of cl) { c.g = { bk: nid('b'), row: row.includes(c) ? main : nid('b') }; for (const e of c.es) if (doc.ents[e.id]) for (const p of entPts(e)) Object.assign(PT(p), c.g); }
+    // 残した中心線・隠した寸法線や文字は、近い図に付ける（図をまたぐ横の線は、両端をそれぞれの図に付ける）
+    const to = (q) => { let b = null, d = 40; for (const c of cl) { const k = tidyGap(c.b, { x0: q.x, x1: q.x, y0: q.y, y1: q.y }); if (k < d) { d = k; b = c; } } return b && b.g; };
+    const set = (p, g) => { if (g && !PT(p).bk) Object.assign(PT(p), g); };
+    for (const e of rest) {
+      if (!doc.ents[e.id]) continue; const b = tidyBox(e), ps = entPts(e);
+      if (e.type === 'text') { const g = to(PT(e.p)), c = g && cl.find((x) => x.g === g), a = c && c.es.find((x) => doc.ents[x.id]); if (a && !PT(e.p).follow) { const f = entPts(a)[0]; Object.assign(PT(e.p), { follow: f, fx: PT(e.p).x - PT(f).x, fy: PT(e.p).y - PT(f).y }); } }
+      else if (e.type === 'line' && b.x1 - b.x0 > b.y1 - b.y0) for (const p of ps) set(p, to(PT(p)));
+      else { const g = to({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }); for (const p of ps) set(p, g); }
+    }
+    n += row.length;
+  }
+  return n;
+}
+
 // 実行。on: { dup, join, text, ... } の有効なもの / mode: 'hide' | 'delete'
 function tidyApply(res, on, mode) {
   let n = 0;
@@ -352,8 +415,8 @@ TOOLS.tidy = () => {
   const on = {}; let level = 2, mode = 'hide';
   const setLevel = (lv) => { level = lv; for (const c of TIDY_CATS) on[c.id] = c.level <= lv; };
   setLevel(2);
-  let res = null, box = null;
-  const analyze = () => { try { res = tidyAnalyze(useSel ? scopeIds : null); } catch (e) { console.error(e); res = null; toast('分析できませんでした: ' + e.message); } };
+  let res = null, box = null, group = true, blocks = [];
+  const analyze = () => { const s = useSel ? scopeIds : null; blocks = []; try { res = tidyAnalyze(s); blocks = tidyBlocks(res, s); } catch (e) { console.error(e); res = null; toast('分析できませんでした: ' + e.message); } };
   const count = (id) => (res ? (id === 'join' ? res.join.reduce((s, j) => s + j.ids.length, 0) : res[id].length) : 0);
   const panel = () => {
     if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; stage.appendChild(box); }
@@ -362,21 +425,28 @@ TOOLS.tidy = () => {
       ${TIDY_CATS.map((c) => `<label><input type="checkbox" data-cat="${c.id}" ${on[c.id] ? 'checked' : ''}><i style="background:${c.color}"></i>${c.label}<b>${count(c.id)}</b></label>`).join('')}
       <div class="mode"><label><input type="radio" name="tidy-mode" value="hide" ${mode === 'hide' ? 'checked' : ''}>隠す（「整理_…」レイヤーへ。あとで表示できる）</label>
       <label><input type="radio" name="tidy-mode" value="delete" ${mode === 'delete' ? 'checked' : ''}>削除する</label></div>
+      <label class="grp" title="キレイのあと、横に並んだ図（ストライク・フロント・ケースなど）を形ごと動かせます。上下はそろったまま、左右だけ別々に動きます"><input type="checkbox" data-grp ${group && blocks.length ? 'checked' : ''} ${blocks.length ? '' : 'disabled'}><i style="background:#1d6ad6"></i>図ごとにまとめる（上下はそろえたまま、左右だけ別々に動く）<b>${blocks.reduce((s, b) => s + b.row.length, 0)}</b></label>
       <div class="btns"><button class="go">実行</button><button class="cancel">閉じる</button></div>
       <div class="note">色の付いた線が整理されます。図形の形からの判断なので、結果を見て Ctrl+Z で戻せます</div>`;
     box.querySelectorAll('[data-lv]').forEach((b) => b.addEventListener('click', () => { setLevel(+b.dataset.lv); panel(); redraw(); }));
     box.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('change', () => { on[b.dataset.cat] = b.checked; level = 0; panel(); redraw(); }));
     box.querySelectorAll('[name="tidy-mode"]').forEach((b) => b.addEventListener('change', () => { mode = b.value; }));
+    box.querySelector('[data-grp]').addEventListener('change', (ev) => { group = ev.target.checked; redraw(); });
     box.querySelector('.go').addEventListener('click', run);
     box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
   };
   const run = () => {
     if (!res) return;
-    let n = 0;
-    const ok = commit(() => { n = tidyApply(res, on, mode); });
+    let n = 0, m = 0; const s = useSel ? new Set(scopeIds) : null, before = new Set(Object.keys(doc.ents));
+    const ok = commit(() => {
+      n = tidyApply(res, on, mode);
+      // つないだ線は新しい図形になるので、整理したあとでもう一度まとめ直す
+      if (group && blocks.length) m = tidyApplyBlocks(tidyBlocks(res, s ? Object.keys(doc.ents).filter((id) => s.has(id) || !before.has(id)) : null));
+    });
     if (!ok) return;
     sel.clear(); renderLayers();
-    toast(n ? `${n} 個を整理しました${mode === 'hide' && TIDY_CATS.some((c) => c.layer && on[c.id] && res[c.id].length) ? '（隠したものはレイヤーの「整理_…」を表示すると見えます）' : ''}` : '整理するものはありませんでした');
+    if (m) toast(`${n ? `${n} 個を整理し、` : ''}${m} つの図をまとめました。ドラッグで、上下はそろったまま左右に動かせます`);
+    else toast(n ? `${n} 個を整理しました${mode === 'hide' && TIDY_CATS.some((c) => c.layer && on[c.id] && res[c.id].length) ? '（隠したものはレイヤーの「整理_…」を表示すると見えます）' : ''}` : '整理するものはありませんでした');
     analyze(); panel(); redraw();
   };
   return {
@@ -387,6 +457,10 @@ TOOLS.tidy = () => {
     down() {},
     draw() {
       if (!res) return;
+      if (group) for (const { b } of blocks.flatMap((x) => x.row)) {
+        const a = toS({ x: b.x0, y: b.y1 }), c = toS({ x: b.x1, y: b.y0 });
+        ctx.strokeStyle = '#1d6ad6'; ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]); ctx.strokeRect(a.x - 6, a.y - 6, c.x - a.x + 12, c.y - a.y + 12); ctx.setLineDash([]);
+      }
       ctx.lineCap = 'round';
       for (const c of TIDY_CATS) {
         if (!on[c.id]) continue;

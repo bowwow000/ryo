@@ -11,8 +11,13 @@ function buildSystem(lock) {
   lock = lock || new Set();
   const idx = Object.create(null);
   const X = [];
+  // まとまり（bk・row）の点は 1 つずつ動かさず、組ごとの「ずれ」（はじめは 0）を変数にする
+  const bi = Object.create(null), stop = new Set(), vb = new Map();
+  for (const id in doc.pts) { const p = doc.pts[id]; if (p.bk && (p.fixed || lock.has(id))) { stop.add('x' + p.bk); stop.add('y' + p.row); } }
+  const bv = (k) => { if (stop.has(k)) return -1; if (!vb.has(k)) { vb.set(k, X.length); X.push(0); } return vb.get(k); };
   for (const id in doc.pts) {
     const p = doc.pts[id];
+    if (p.bk && !p.anno) { bi[id] = [bv('x' + p.bk), bv('y' + p.row)]; continue; }
     if (p.fixed || p.anno || lock.has(id)) continue;   // anno = 文字の基準点（拘束の対象外）
     idx[id] = X.length; X.push(p.x, p.y);
   }
@@ -21,8 +26,9 @@ function buildSystem(lock) {
     if (e.type !== 'circle' || lock.has(id + '.r')) continue;
     idx[id + '.r'] = X.length; X.push(e.r);
   }
-  const x = (id) => { const i = idx[id]; return i === undefined ? doc.pts[id].x : X[i]; };
-  const y = (id) => { const i = idx[id]; return i === undefined ? doc.pts[id].y : X[i + 1]; };
+  const off = (i) => (i < 0 ? 0 : X[i]);
+  const x = (id) => { const g = bi[id]; if (g) return doc.pts[id].x + off(g[0]); const i = idx[id]; return i === undefined ? doc.pts[id].x : X[i]; };
+  const y = (id) => { const g = bi[id]; if (g) return doc.pts[id].y + off(g[1]); const i = idx[id]; return i === undefined ? doc.pts[id].y : X[i + 1]; };
   const P = (id) => ({ x: x(id), y: y(id) });
   const R = (eid) => {
     const e = doc.ents[eid];
@@ -43,7 +49,7 @@ function buildSystem(lock) {
 
   const depsOf = (ptIds, entIds) => {
     const s = new Set();
-    const addP = (id) => { const i = idx[id]; if (i !== undefined) { s.add(i); s.add(i + 1); } };
+    const addP = (id) => { const g = bi[id]; if (g) { for (const i of g) if (i >= 0) s.add(i); return; } const i = idx[id]; if (i !== undefined) { s.add(i); s.add(i + 1); } };
     for (const id of ptIds) addP(id);
     for (const eid of entIds) {
       const e = doc.ents[eid];
@@ -154,7 +160,7 @@ function buildSystem(lock) {
   // 円弧: 始点と終点は中心から等距離
   for (const id in doc.ents) {
     const e = doc.ents[id];
-    if (e.type !== 'arc') continue;
+    if (e.type !== 'arc' || (doc.pts[e.c].bk && sameBlock([e.c, e.a, e.b]))) continue;
     push('arc:' + id, depsOf([e.c, e.a, e.b], []), () => Math.hypot(x(e.b) - x(e.c), y(e.b) - y(e.c)) - Math.hypot(x(e.a) - x(e.c), y(e.a) - y(e.c)));
   }
 
@@ -164,8 +170,9 @@ function buildSystem(lock) {
       if (k.endsWith('.r')) doc.ents[k.slice(0, -2)].r = X[i];
       else { doc.pts[k].x = X[i]; doc.pts[k].y = X[i + 1]; }
     }
+    for (const k in bi) { doc.pts[k].x += off(bi[k][0]); doc.pts[k].y += off(bi[k][1]); }
   };
-  return { X, idx, eqs, consts, writeBack };
+  return { X, idx, bi, eqs, consts, writeBack };
 }
 
 // 式を「変数を共有するグループ」に分ける
@@ -268,7 +275,7 @@ function solveDoc(opts = {}) {
   for (const q of sys.consts) if (!(Math.abs(q.f()) < 1e-6)) return false;
   let ok = true, W = null;
   // hold: ドラッグでつかんでいる点。できるだけ今の位置（マウスの所）に残す
-  if (opts.hold) { W = new Float64Array(sys.X.length).fill(1); for (const id of opts.hold) { const i = sys.idx[id]; if (i !== undefined) W[i] = W[i + 1] = 1e-4; } }
+  if (opts.hold) { W = new Float64Array(sys.X.length).fill(1); for (const id of opts.hold) { for (const i of sys.bi[id] || []) if (i >= 0) W[i] = 1e-4; const i = sys.idx[id]; if (i !== undefined) W[i] = W[i + 1] = 1e-4; } }
   for (const grp of components(sys.eqs, sys.X.length)) {
     if (!lmSolve(grp, sys.X, opts.maxIt || 60, W)) { ok = false; break; }
   }
@@ -327,5 +334,6 @@ function analyzeDoc() {
     if (k.endsWith('.r')) { if (freeVars.has(i)) freeR.add(k.slice(0, -2)); }
     else if (freeVars.has(i) || freeVars.has(i + 1)) freePts.add(k);
   }
+  for (const k in sys.bi) if (sys.bi[k].some((i) => freeVars.has(i))) freePts.add(k);
   return { dof: sys.X.length - rankTotal, redundant, freePts, freeR };
 }
