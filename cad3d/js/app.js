@@ -307,7 +307,7 @@ const SPECIAL = {
     cmd = { type: 'inter', title: '干渉', html: () => (out.length ? `<p>重なっている所: ${out.length} か所</p>${out.map((o, i) => `<div class="row"><span>${esc(o.t)}<br><small>${fmtNum(o.vol, 2)} mm³</small></span><button data-n="${i}">見る</button></div>`).join('')}` : '<p>ボディどうしの重なりはありません。</p><p class="note">面がぴったり接しているだけの所は、重なりに数えません。</p>'), click: (d) => { if (d.n !== undefined) { view.setTool(out[+d.n].shape, 'cut'); view.setBodies(lastBodies.map((b) => ({ ...b, opacity: 0.25 }))); } } };
     cmdPanel(); if (out.length) cmd.click({ n: 0 });
   },
-  dxf() { pickFile('.dxf', async (f) => { const sh = importDXF(decodeDXF(await f.arrayBuffer())); const keep = doc; let d, n; try { doc = newDoc(); n = addShapes(sh); d = clone(doc); } finally { doc = keep; } if (!n) { toast('図形が見つかりませんでした'); return; } insert({ type: 'sketch', name: f.name.replace(/\.dxf$/i, ''), plane: { kind: 'origin', p: 'XY' }, doc: d }); commit(); view.home(); toast('DXF をスケッチとして入れました。「押し出し」で立体にできます'); }); },
+  dxf() { pickFile('.dxf', async (f) => { const sh = importDXF(decodeDXF(await f.arrayBuffer())); const keep = doc; let d, n; try { doc = newDoc(); n = addShapes(sh); d = clone(doc); } finally { doc = keep; } if (!n) { toast('図形が見つかりませんでした'); return; } insert({ type: 'sketch', name: f.name.replace(/\.dxf$/i, ''), plane: { kind: 'origin', p: 'XY' }, doc: d }); commit(); view.home(); toast('DXF をスケッチとして入れました。「押し出し」で立体にできます' + skippedNote(sh)); }); },
   color() {   // ボディを選んで色を押す
     const bs = stateAt(end()).bodies; if (!bs.size) { toast('ボディがありません'); return; }
     let ids = [...new Set(sel.filter((s) => s.b && bs.has(s.b)).map((s) => s.b))]; const shown = [...bs.keys()].filter(visible); if (!ids.length && shown.length === 1) ids = shown;
@@ -530,9 +530,10 @@ function addTemplate(t, where, lock) {
 // ファイル・書き出し
 // ============================================================
 function save(data, name, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })); a.download = name.replace(/[\\/:*?"<>|]+/g, '_'); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
-const saveFile = () => { save(JSON.stringify(D), D.name + '.lscad3d.json', 'application/json'); toast('ファイルに保存しました'); };
+const saveFile = () => { save(JSON.stringify(D), D.name + '.lsc3', 'application/octet-stream'); toast('ファイルに保存しました'); };
 const reset = (d) => { if (cmd) endCmd(false, true); sect = null; sel = []; D = d; commit(); view.home(); };
-const openFile = () => pickFile('.json', async (f) => { const d = load(await f.text()); if (!d) { toast('LOCKSMITHCAD 3D のファイルではありません'); return; } reset(d); });
+const openDesign = async (f) => { const s = await f.text(), d = load(s); if (!d) { let q = null; try { q = JSON.parse(s); } catch { /* */ } toast(q?.pts && q.ents ? 'これは 2D 版の図面（.lsc2）です。LOCKSMITHCAD（2D）で開いてください' : 'LOCKSMITHCAD 3D のファイルではありません'); return; } reset(d); };
+const openFile = () => pickFile(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? '' : '.lsc3', openDesign);
 $('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => { if (!D.feats.length || confirm('今のデザインを閉じて新しく始めますか？（必要なら先に「保存」してください）')) reset(blank()); }], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ['2D 版を開く', () => { location.href = '../cad/'; }], null, ['操作方法', helpDialog]]); });
 function exportFile(kind, ids) {
   const st = stateAt(end()), l = ids.map((id) => ({ name: bodyName(id), shape: st.bodies.get(id), color: lookOf(id).color || '#b4bcc6', own: colorOf(id) })).filter((x) => x.shape); if (!l.length) return null;
@@ -556,7 +557,7 @@ function ribbon() { $('ribbon').innerHTML = RIB.map(([g, l]) => `<div class="rg"
 $('ribbon').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) startCmd(b.dataset.t); });
 $('b-undo').addEventListener('click', undo); $('b-redo').addEventListener('click', redo); $('b-finish').addEventListener('click', finishSketch);
 $('dname').addEventListener('change', (e) => { D.name = e.target.value.trim() || '名称未設定'; commit(); });
-const ver = /v=(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(import.meta.url);
+const ver = /v=(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(document.querySelector('script[type=module]').src);
 if (ver) $('ver').textContent = '版 ' + new Date(Date.UTC(+ver[1], ver[2] - 1, +ver[3], +ver[4], +ver[5])).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 ribbon();
 if (innerWidth <= 760) folded = { b: true, s: true };
@@ -567,4 +568,12 @@ try {
   view.home(0); $('busy').hidden = true;
   const fr = $('sk'), src = `../cad/?embed=1&v=${ver?.[1] ? ver[0].slice(2) : ''}`; let tries = 0; fr.hidden = false; fr.addEventListener('load', () => { SK = fr.contentWindow.SKETCH || null; if (!sketching && document.activeElement === fr) cv.focus(); if (!SK) { if (tries++ < 3) setTimeout(() => { fr.src = src + '&r=' + tries; }, 800 * tries); else toast('スケッチ画面を読み込めませんでした。ページを読み込み直してください'); } }); fr.src = src;
   window.cad3d = { K, get D() { return D; }, get view() { return view; }, get cmd() { return cmd; }, get SK() { return SK; }, get hist() { return hist; }, get sel() { return sel; }, stateAt, end, startCmd, okCmd, endCmd, exportFile, reset, blank, load, TPL, addTemplate, regionsOf };   // 動作確認用
+  // アプリとしてインストール（PWA）・ネットがなくても開けるように。形の計算部品を読み終えてから始める（二重に取りに行かない）。
+  // スケッチ画面は 2D 版なので、2D 版の分も入れておく
+  if ('serviceWorker' in navigator) for (const u of ['./sw.js', '../cad/sw.js']) navigator.serviceWorker.register(u).catch((e) => console.warn('SW登録失敗', u, e));
+  // インストールしたアプリ: .lsc3 のファイルをダブルクリックで開いたとき
+  if ('launchQueue' in window) window.launchQueue.setConsumer(async (q) => {
+    const h = q.files?.[0]; if (!h) return; if (sketching) { toast('先にスケッチを終了してから、ファイルを開き直してください'); return; }
+    try { const old = D; await openDesign(await h.getFile()); if (D !== old && old.feats.length) toast('開きました。前のデザインには「元に戻す」で戻れます'); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); }
+  });
 } catch (e) { console.error(e); $('busy').innerHTML = '<p>3D を表示できませんでした。</p><p class="s">通信を確かめて読み込み直すか、別のブラウザで開いてください。</p>'; }

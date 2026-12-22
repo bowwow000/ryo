@@ -20,6 +20,8 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // 3D 版の中のスケッチ画面が使う書体は、3D 版が保存したものを使う
+  if (url.origin === location.origin && url.pathname.startsWith(new URL('../cad3d/vendor/', self.registration.scope).pathname)) { e.respondWith(fetch(req).catch(async () => (await caches.match(req, { ignoreSearch: true })) || Response.error())); return; }
   if (url.origin !== location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);

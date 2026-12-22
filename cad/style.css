@@ -122,6 +122,8 @@ button { font: inherit; color: inherit; }
 #st-xy { font-family: ui-monospace, Consolas, monospace; min-width: 200px; }
 #st-dof.full { color: #16191d; font-weight: 600; }
 #st-dof.free { color: var(--accent); }
+#st-save { color: #c92a2a; font-weight: 600; }
+#st-save[hidden] { display: none; }
 #status .unit { margin-left: auto; }
 
 #toast {

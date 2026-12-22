@@ -523,10 +523,10 @@ addEventListener('keydown', (e) => {
   if (dlg.open || e.target.matches?.('input[type=text]')) return;
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); doUndo(); } else if (e.key === 'Escape') setMeasure(false);
 });
-const ver = /v=(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(import.meta.url);
+const ver = /v=(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(document.querySelector('script[type=module]').src);
 if (ver) $('ver').textContent = '版 ' + new Date(Date.UTC(+ver[1], ver[2] - 1, +ver[3], +ver[4], +ver[5])).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 try {
-  await S.initSolid(new URL('../vendor/manifold.wasm', import.meta.url).href);
+  await S.initSolid(new URL('../vendor/manifold.wasm?v=4.0.0', import.meta.url).href);
   initView();
   try { refresh(); } catch (e) { console.error(e); st = initialState(); last = JSON.stringify(st); refresh(); toast('前回のデータを読み込めなかったので、最初の状態で開きました'); }
   setView('iso'); $('busy').hidden = true;

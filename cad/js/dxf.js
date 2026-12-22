@@ -95,9 +95,10 @@ function exportDXF(opts) {
   }
   if (opts.dims) {
     const th = opts.textH;   // 文字高さ（図面上の mm）
+    const vis = ptStates().vis;   // 非表示レイヤーの図形の寸法は、画面・印刷と同じく出さない
     for (const id in doc.cons) {
       const c = doc.cons[id];
-      if (!isDim(c) || c.noPrint) continue;
+      if (!isDim(c) || c.noPrint || !conVisible(c, vis)) continue;
       const dg = dimGeom(c, th / 3);
       if (!dg) continue;
       for (const [a, b] of dg.segs) line(a, b, 'DIM');
@@ -202,6 +203,7 @@ function dxfText(s) {
 
 function importDXF(text) {
   const raw = parseDXF(text);
+  const skipped = {};
   const shapes = []; // {type:'line',a,b} {type:'circle',c,r} {type:'arc',c,r,a0,a1} {type:'point',p}
   const first = (e, code, def = 0) => { const f = e.g.find((p) => p[0] === code); return f ? parseFloat(f[1]) : def; };
   const bulgeSeg = (p1, p2, b) => {
@@ -282,11 +284,19 @@ function importDXF(text) {
         if (closed && vs.length > 2) bulgeSeg(vs[vs.length - 1], vs[0], vs[vs.length - 1].b);
         break;
       }
+      default:
+        if (!['ENDSEC', 'SEQEND', 'VERTEX', 'VIEWPORT', 'ATTDEF', 'SOLID'].includes(e.type)) skipped[e.type] = (skipped[e.type] || 0) + 1;
     }
     for (let q = n0; q < shapes.length; q++) shapes[q].layer = lay;
   }
-  shapes.layers = raw.layers;
+  shapes.layers = raw.layers; shapes.skipped = skipped;
   return shapes;
+}
+// 読み込めなかった種類の知らせ（なければ空）。抜けたまま気づかないのを防ぐ
+const DXF_NAMES = { INSERT: 'ブロック', ELLIPSE: '楕円', DIMENSION: '寸法', HATCH: 'ハッチング', LEADER: '引出線', '3DFACE': '面' };
+function skippedNote(shapes) {
+  const l = Object.entries(shapes.skipped || {}); if (!l.length) return '';
+  return `※ 読み込めない図形があります: ${l.map(([k, n]) => `${DXF_NAMES[k] || k} ${n} 個`).join('・')}。元の図面と見比べてください`;
 }
 
 // 読み込んだ図形をスケッチに追加（同じ位置の端点は共有）

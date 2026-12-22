@@ -45,6 +45,9 @@ jobs:
           if [ -d _preview/cad3d ]; then
             mkdir -p preview
             cp -r _preview/cad3d preview/cad3d
+            if [ -f preview/cad3d/manifest.webmanifest ]; then
+              sed -i 's/"name": "LOCKSMITHCAD 3D"/"name": "LOCKSMITHCAD 3D 試し版"/; s/"short_name": "LSCAD 3D"/"short_name": "3D試し版"/' preview/cad3d/manifest.webmanifest
+            fi
           fi
           rm -rf _preview
       - uses: actions/configure-pages@v5
