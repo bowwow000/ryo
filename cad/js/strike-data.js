@@ -16,10 +16,12 @@ return [
     screwPos: [[12.5, 295], [72.5, 295], [12.5, 10], [72.5, 10]], screwD: 4.2, screwCsk: 6, screwNote: '皿穴（下穴 φ4.2・皿 D6）',
     features: [{ type: 'circle', d: 15, x: 42.5, y: 254 }, { type: 'circle', d: 26, x: 42.5, y: 201 }, { type: 'circle', d: 15, x: 42.5, y: 171 },
       { type: 'circle', d: 38, x: 42.5, y: 138 }, { type: 'circle', d: 20, x: 42.5, y: 58 }, { type: 'circle', d: 8, x: 25.5, y: 58 }, { type: 'circle', d: 8, x: 59.5, y: 58 }] },
-  // 同じ参考図の緑の線: MIWA EAL19-1 の外形（上 70・下 86・高さ 190、シリンダー中心は上から 41、レバー中心はその 95 下）
-  { id: 'eal19', kind: 'エスカッション', name: 'MIWA EAL19-1 外形（参考）', layer: 'MIWA EAL19-1 外形',
-    outline: { type: 'taper', W: 86, Wt: 70, H: 190 }, cornerRs: [10, 5, 5, 10], screws: false,
-    features: [{ type: 'circle', d: 36, x: 43, y: 149 }, { type: 'mark', x: 43, y: 54 }],
-    memo: '角 R（上 R5・下 R10）と、左右の辺のゆるいカーブ（直線で近似）は図面に寸法がなく推定。レバー側の穴は寸法がないので中心の位置だけ' },
+  // MIWA EAL19-1（MH・AM・AL・AU・UUT 用、シリンダー穴あり）。上 70・下 86・高さ 190・上から 41/95/54・扉厚増 0.5 はカタログ、穴の径と最大幅 90・縁の高さ 5 は実物の実測。
+  // 辺のカーブ・角 R・縁の幅・切り欠きの途中の丸の位置（np）は写真から計算した推定
+  { id: 'eal19', kind: 'エスカッション', name: 'MIWA EAL19-1', layer: 'MIWA EAL19-1',
+    material: '板厚 t0.5（縁の高さ 5）',
+    outline: { type: 'curved', W: 90, H: 190, Wb: 86, Wt: 70, Rb: 220, Rt: 220, r: 3, rim: { w: 6.5, h: 5, r: 3.5 } }, screws: false,
+    features: [{ type: 'circle', d: 36, x: 45, y: 149 }, { type: 'lever', x: 45, y: 54, d: 29.5, hd: 8.5, hp: 44.5, nd: 6.5, np: 33.6 }],
+    memo: 'MH・AM・AL・AU・UUT 用。穴の径・最大幅 90・縁の高さは実測、上下の幅と全長・穴の高さはカタログ。辺のカーブ・角 R・縁の幅・切り欠きの途中の丸の位置は写真からの推定' },
 ];
 })();

@@ -87,6 +87,33 @@ const G = {
   },
 };
 
+// ---------- テンプレートの形（2D 版・3D 版で共用）。円弧の並び [{ c, r, a, b }]、反時計回り ----------
+// 四辺が外へふくらんだ板 { W 最大幅, H 全長, Wb 下端の幅, Wt 上端の幅, Rb/Rt 下・上の辺の R, r 角 R, rim: { w 縁の幅, r 内側の角 R } }
+//   原点は外接する四角の左下。Wb・Wt は角を丸める前の幅。並び: 下・右下・右・右上・上・左上・左・左下
+function curvedPlate(o) {
+  const m = o.W / 2, sag = (R, w) => R - Math.sqrt(R * R - w * w / 4), yb = sag(o.Rb, o.Wb), yt = o.H - sag(o.Rt, o.Wt);
+  // 左右の辺: 下端・上端の角を通り、いちばん広い所が W になる円
+  const reach = (R, w) => Math.sqrt(R * R - (R - (o.W - w) / 2) ** 2);
+  let lo = o.H / 2, hi = 1e6; for (let i = 0; i < 200; i++) { const R = (lo + hi) / 2; if (reach(R, o.Wb) + reach(R, o.Wt) < yt - yb) lo = R; else hi = R; }
+  const Rs = hi, y0 = yb + reach(Rs, o.Wb);
+  const loop = (d, r) => {   // d = 内側へのずらし
+    const S = [{ c: { x: m, y: o.Rb }, r: o.Rb - d }, { c: { x: o.W - Rs, y: y0 }, r: Rs - d }, { c: { x: m, y: o.H - o.Rt }, r: o.Rt - d }, { c: { x: Rs, y: y0 }, r: Rs - d }];
+    const V = [[o.W, 0], [o.W, o.H], [0, o.H], [0, 0]], near = (l, i) => l.reduce((a, b) => (G.dist(a, { x: V[i][0], y: V[i][1] }) < G.dist(b, { x: V[i][0], y: V[i][1] }) ? a : b));
+    const F = S.map((s, i) => { const t = S[(i + 1) % 4], c = near(G.ccInter(s.c, s.r - r, t.c, t.r - r), i), on = (q) => G.add(q.c, G.mul(G.norm(G.sub(c, q.c)), q.r)); return { c, r, a: on(s), b: on(t) }; });
+    return S.flatMap((s, i) => [{ ...s, a: F[(i + 3) % 4].b, b: F[i].a }, F[i]]);
+  };
+  return { outer: loop(0, o.r), inner: o.rim ? loop(o.rim.w, o.rim.r) : null, Rs, y0, yb, yt };
+}
+// レバー（握り玉）用の穴 { x, y, d 中央の穴, hd 外側の丸の径, hp その中心間, nd 途中の丸の径, np その中心間 }。左右の切り欠きが中央とつながった 1 つの輪郭
+//   並び: 右外・右上の途中・中央の上・左上の途中・左外・左下の途中・中央の下・右下の途中
+function leverHole(f) {
+  const C = { x: f.x, y: f.y }, at = (d) => ({ x: f.x + d, y: f.y }), up = (l) => l.reduce((a, b) => (a.y > b.y ? a : b)), dn = (p) => ({ x: p.x, y: 2 * f.y - p.y });
+  const q1 = up(G.ccInter(at(f.hp / 2), f.hd / 2, at(f.np / 2), f.nd / 2)), q2 = up(G.ccInter(C, f.d / 2, at(f.np / 2), f.nd / 2)), mx = (p) => ({ x: 2 * f.x - p.x, y: p.y });
+  const A = (c, r, a, b) => ({ c, r: r / 2, a, b });
+  return [A(at(f.hp / 2), f.hd, dn(q1), q1), A(at(f.np / 2), f.nd, q1, q2), A(C, f.d, q2, mx(q2)), A(at(-f.np / 2), f.nd, mx(q2), mx(q1)),
+    A(at(-f.hp / 2), f.hd, mx(q1), dn(mx(q1))), A(at(-f.np / 2), f.nd, dn(mx(q1)), dn(mx(q2))), A(C, f.d, dn(mx(q2)), dn(q2)), A(at(f.np / 2), f.nd, dn(q2), dn(q1))];
+}
+
 // 数値の表示（小数は3桁まで、末尾の0は省く）
 function fmtNum(v, digits = 3) {
   if (!isFinite(v)) return '';

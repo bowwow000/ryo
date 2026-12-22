@@ -496,7 +496,7 @@ function sketchDxf(f) { if (!SK) { toast('準備中です。少し待ってか�
 // ============================================================
 const dlg = $('dlg'); dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('.cancel')) dlg.close(); });
 const tplSize = (o) => (o.type === 'circle' ? `φ${o.D}` : `${o.W}×${o.H}`), tplT = (t) => { const m = /t\s*(\d+(?:\.\d+)?)/.exec(t.material || ''); return m ? +m[1] : 1.5; };
-function tplSvg(t) { const o = t.outline, c = o.type === 'circle', W = c ? o.D : o.W, H = c ? o.D : o.H, k = c ? W / 2 : 0, d = (o.W - (o.Wt || o.W)) / 2, y = (v) => H - v - k; const f = (t.features || []).map((q) => (q.type === 'circle' ? `<circle cx="${q.x + k}" cy="${y(q.y)}" r="${q.d / 2}"/>` : q.w ? `<rect x="${q.x - q.w / 2}" y="${y(q.y) - q.h / 2}" width="${q.w}" height="${q.h}"/>` : '')).join(''); return `<svg viewBox="${-W * 0.05} ${-H * 0.03} ${W * 1.1} ${H * 1.06}" stroke="#1d4f91" stroke-width="1.2" fill="#fff"><g vector-effect="non-scaling-stroke">${c ? `<circle cx="${k}" cy="${k}" r="${k}" fill="#dfe6ee"/>` : `<path d="M0 ${H}L${d} 0H${W - d}L${W} ${H}z" fill="#dfe6ee"/>`}${f}</g></svg>`; }
+function tplSvg(t) { const o = t.outline, c = o.type === 'circle', W = c ? o.D : o.W, H = c ? o.D : o.H, k = c ? W / 2 : 0, d = (o.W - (o.Wt || o.W)) / 2, y = (v) => H - v - k, arcs = (l) => `M${l[0].a.x} ${y(l[0].a.y)}` + l.map((g) => `A${g.r} ${g.r} 0 ${G.wrap2pi(G.ang(G.sub(g.b, g.c)) - G.ang(G.sub(g.a, g.c))) > Math.PI ? 1 : 0} 0 ${g.b.x} ${y(g.b.y)}`).join('') + 'z', cp = o.type === 'curved' && curvedPlate(o); const f = (t.features || []).map((q) => (q.type === 'circle' ? `<circle cx="${q.x + k}" cy="${y(q.y)}" r="${q.d / 2}"/>` : q.w ? `<rect x="${q.x - q.w / 2}" y="${y(q.y) - q.h / 2}" width="${q.w}" height="${q.h}"/>` : q.type === 'lever' ? `<path d="${arcs(leverHole(q))}"/><circle cx="${q.x}" cy="${y(q.y + q.hp / 2)}" r="${q.hd / 2}"/><circle cx="${q.x}" cy="${y(q.y - q.hp / 2)}" r="${q.hd / 2}"/>` : '')).join(''); return `<svg viewBox="${-W * 0.05} ${-H * 0.03} ${W * 1.1} ${H * 1.06}" stroke="#1d4f91" stroke-width="1.2" fill="#fff"><g vector-effect="non-scaling-stroke">${c ? `<circle cx="${k}" cy="${k}" r="${k}" fill="#dfe6ee"/>` : cp ? `<path d="${arcs(cp.outer)}" fill="#dfe6ee"/>${cp.inner ? `<path d="${arcs(cp.inner)}" fill="none"/>` : ''}` : `<path d="M0 ${H}L${d} 0H${W - d}L${W} ${H}z" fill="#dfe6ee"/>`}${f}</g></svg>`; }
 function tplDialog() {
   if (!SK) { toast('準備中です。少し待ってからもう一度押してください'); return; }
   const lock = [...D.feats.slice(0, end())].reverse().find((f) => f.type === 'lockset' && !f.off); let where = lock ? 'out' : 'flat';
@@ -509,7 +509,7 @@ function tplDialog() {
 }
 // 板の穴のうち、ハンドルかシリンダーの中心に合わせるもの（2D の間隔が合う組 → 一番大きい穴）
 function tplAnchor(t, pitch) {
-  const hs = (t.features || []).filter((f) => f.type === 'circle'); let b = null;
+  const hs = (t.features || []).filter((f) => f.type === 'circle' || f.type === 'lever'); let b = null;
   for (const u of hs) for (const l of hs) if (Math.abs(u.x - l.x) < 0.5 && Math.abs(u.y - l.y - pitch) < 0.5 && (!b || l.d > b.d)) b = l; if (b) return [b, 'lev'];
   if (hs.length) { b = hs.reduce((m, h) => (h.d > m.d ? h : m)); return [b, t.outline.type !== 'circle' && b.y < t.outline.H / 2 ? 'lev' : 'cyl']; } return [t.outline.type === 'circle' ? { x: 0, y: 0 } : { x: t.outline.W / 2, y: t.outline.H / 2 }, 'cyl'];
 }
@@ -519,6 +519,11 @@ function addTemplate(t, where, lock) {
   const rs = regionsOf(d).filter((r) => !r.text), pick = [rs.reduce((a, b) => (b.area > a.area ? b : a)), ...scr.map(([x, y]) => rs.find((r) => inRegion(r, x + (sd + sc) / 4, y))).filter(Boolean)];
   const sk = insert({ type: 'sketch', name: t.name.replace('エスカッション ', ''), plane, doc: d }); D.vis[sk.id] = false;
   const ex = insert({ type: 'extrude', name: '板 ' + sk.name, profiles: [...new Set(pick)].map((r) => ({ sk: sk.id, ents: r.ents, pt: r.pt })), mode: 'one', all: false, dist: T, dist2: 0, op: 'new' }); D.names['b' + ex.id] = sk.name;
+  if (o.rim) {   // 縁: 外周と内側の線の間を、扉から離れる向きに高くする（ほかのボディにはくっつけない）
+    const r = rs.find((q) => inRegion(q, o.W / 2, o.rim.w / 2)); D.feats.find((f) => f.id === ex.id).profiles.push({ sk: sk.id, ents: r.ents, pt: r.pt });
+    const skip = [...K.runHistory(D.feats)[D.feats.indexOf(ex)].state.bodies.keys()].filter((b) => b !== 'b' + ex.id);
+    insert({ type: 'extrude', name: '縁 ' + sk.name, profiles: [{ sk: sk.id, ents: r.ents, pt: r.pt }], mode: 'one', all: false, dist: o.rim.h, dist2: 0, op: 'join', skip });
+  }
   if (scr.length && (sc - sd) / 2 < T) {   // 皿 = 下穴の表側の角の面取り（90°）
     hist = K.runHistory(D.feats); const s = hist[D.feats.indexOf(ex)].state, b = s.bodies.get('b' + ex.id), fr = s.frames.get(sk.id);
     if (b) { const n = K.shapeInfo(b).edges.length, e = []; for (let i = 0; i < n; i++) { const q = K.edgeInfo(b, i); if (q.t === 'CIRCLE' && q.closed && Math.abs(q.r - sd / 2) < 1e-6) { const l = K.toLocal(fr, q.c); if (Math.abs(l[2] - T) < 1e-6 && scr.some(([x, y]) => Math.hypot(l[0] - x, l[1] - y) < 1e-4)) e.push(K.makeRef(s, 'b' + ex.id, 'edge', i)); } } if (e.length) insert({ type: 'chamfer', name: '皿 ' + sk.name, edges: e, r: (sc - sd) / 2 }); }

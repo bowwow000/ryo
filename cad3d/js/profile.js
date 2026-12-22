@@ -76,7 +76,7 @@ export function profileMarks(profile) {
       else {
         const p = loopPts(h.loop), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
         const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-        holes.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, label: `穴 ${fmtNum(x1 - x0)}×${fmtNum(y1 - y0)}` });
+        holes.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, label: `穴 ${fmtNum(x1 - x0, 1)}×${fmtNum(y1 - y0, 1)}` });
         for (const g of h.loop.segs) corners.push({ x: g.a.x, y: g.a.y });
       }
     }
@@ -88,7 +88,9 @@ export function profileMarks(profile) {
 export function templateProfile(t) {
   const o = t.outline, holes = [];
   let outer;
+  const arcs = (l) => ({ segs: l.map((g) => ({ ...g, s: G.wrap2pi(G.ang(G.sub(g.b, g.c)) - G.ang(G.sub(g.a, g.c))) })) });
   if (o.type === 'circle') outer = circleLoop(0, 0, o.D / 2);
+  else if (o.type === 'curved') outer = arcs(curvedPlate(o).outer);
   else {
     const W = o.W, H = o.H, off = o.type === 'taper' ? (W - o.Wt) / 2 : 0;
     const R = t.cornerRs || [0, 1, 2, 3].map((i) => (!t.corners || t.corners.includes(i) ? t.cornerR ?? ESC_RULE.cornerR : 0));   // 0 右下・1 右上・2 左上・3 左下
@@ -96,6 +98,7 @@ export function templateProfile(t) {
   }
   for (const f of t.features || []) {
     if (f.type === 'circle') holes.push({ loop: circleLoop(f.x, f.y, f.d / 2, false) });
+    else if (f.type === 'lever') { holes.push({ loop: reverseLoop(arcs(leverHole(f))) }); for (const k of [1, -1]) holes.push({ loop: circleLoop(f.x, f.y + k * f.hp / 2, f.hd / 2, false) }); }
     else if (f.type === 'rect' || f.type === 'slot')
       holes.push({ loop: reverseLoop(rectLoop(f.x - f.w / 2, f.y - f.h / 2, f.x + f.w / 2, f.y + f.h / 2, f.type === 'slot' ? Math.min(f.w, f.h) / 2 : f.r || 0)) });
   }
