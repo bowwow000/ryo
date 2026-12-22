@@ -26,7 +26,7 @@ function buildTemplate(t, opt = {}) {
   const round = (i1, i2, r) => {
     const p = filletPlan(i1, i2, r); if (!p || p.tooBig) return null;
     const e1 = ENT(p.i1), e2 = ENT(p.i2);
-    const t1 = P(p.T1.x, p.T1.y), t2 = P(p.T2.x, p.T2.y), c = P(p.C.x, p.C.y);
+    const t1 = addPt(p.T1.x, p.T1.y), t2 = addPt(p.T2.x, p.T2.y), c = addPt(p.C.x, p.C.y);   // もう図面の座標なので P は使わない
     e1[p.n1] = t1; e2[p.n2] = t2;
     const arc = p.ccw ? addArc(c, t1, t2, e1.cons) : addArc(c, t2, t1, e1.cons);
     made.push(arc);
@@ -549,15 +549,19 @@ function templateDialog() {
     drawTemplatePreview(pcv, t);
     pname.textContent = t ? t.name + (t.memo ? '（※推定あり）' : '') : 'カーソルを乗せると形を表示';
   };
+  const relabel = tplFoldInit(list, form.querySelector('.tpl-fold'), () => !!form.q.value.trim());
   const render = () => {
     const q = form.q.value.trim().toLowerCase().replace(/[xｘ]/g, '×');
     const hit = TEMPLATES.filter((t) => tplMakerHit(t) && (!q || (t.kind + ' ' + t.name + ' ' + (t.code || '') + ' ' + size(t) + ' ' + (t.memo || '')).toLowerCase().includes(q)));
     if (cur && !hit.some((t) => t.id === cur)) { cur = null; show(null); }   // 見えていないものを入れないように
-    list.innerHTML = hit.map((t) => `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${escHtml(t.name)}</span><b>${size(t)}</b>${t.memo ? `<i title="${escHtml(t.memo)}">※</i>` : ''}</label>`).join('') || '<p class="note">見つかりません</p>';
+    list.innerHTML = tplGroups(hit, (t) => `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${escHtml(t.name)}</span><b>${size(t)}</b>${t.memo ? `<i title="${escHtml(t.memo)}">※</i>` : ''}</label>`, !!q) || '<p class="note">見つかりません</p>';
+    relabel();
     list.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => { cur = r.value; render(); show(cur); }));
     list.querySelectorAll('label').forEach((l) => l.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse') show(l.querySelector('input').value); }));
-    list.querySelectorAll('label').forEach((l) => l.addEventListener('dblclick', () => { cur = l.querySelector('input').value; insertTemplate(cur, false); }));
   };
+  let before = null, tap = null;   // 1 つ前と今回に押したもの。見出し → 品 と続けて押したときを、品のダブルクリックと間違えない
+  list.addEventListener('click', (ev) => { if (ev.target.tagName === 'INPUT' && ev.detail === 0) return; before = tap; tap = ev.target.closest('label')?.querySelector('input').value || null; }, true);
+  list.addEventListener('dblclick', (ev) => { const v = ev.target.closest('label')?.querySelector('input').value; if (v && v === before && v === tap) { cur = v; insertTemplate(cur, false); } });
   form.q.addEventListener('input', render);
   form.maker.addEventListener('change', () => { tplMaker = form.maker.value; list.scrollTop = 0; render(); });
   list.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') show(cur); });   // 外れたら選んでいるものに戻す
@@ -569,19 +573,32 @@ function templateDialog() {
   form.addEventListener('submit', (ev) => { ev.preventDefault(); if (cur) insertTemplate(cur, false); else toast('テンプレートを選んでください'); });
   setTimeout(() => form.q.focus(), 0);
 }
-// newTab: true = 新しいタブ（原点に固定・完全拘束）/ false = 今の図面の空いている所に、別レイヤーで
+// 置く場所（テンプレートの基準点の位置）: 描いてある図形の右側。何もなければ原点から少し離す（原点には固定しない）
+function templateSpot(t) {
+  let x1 = -Infinity, y0 = Infinity, l = Infinity, b = Infinity;
+  for (const k in doc.ents) {
+    const e = doc.ents[k]; if (!entVisible(e) || entLayer(e).frame) continue;
+    for (const p of entSamples(e, 8)) { x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); }
+  }
+  const arc = (g) => Array.from({ length: 25 }, (_, i) => G.add(g.c, G.polar(g.r, g.a0 + G.wrap2pi(g.a1 - g.a0) * i / 24)));
+  for (const g of templateShapes(t)) for (const p of g.t === 'l' ? [g.a, g.b] : g.t === 'c' ? [{ x: g.c.x - g.r, y: g.c.y - g.r }] : arc(g)) { l = Math.min(l, p.x); b = Math.min(b, p.y); }
+  if (!isFinite(l)) l = b = 0;
+  const x = isFinite(x1) ? Math.ceil((x1 + 50) / 10) * 10 : 50, y = isFinite(y0) ? Math.floor(y0 / 10) * 10 : 50;
+  return { x: Math.round((x - l) * 100) / 100, y: Math.round((y - b) * 100) / 100 };
+}
+// newTab: true = 新しいタブ / false = 今の図面の空いている所に、別レイヤーで
 function insertTemplate(id, newTab) {
   const t = templateById(id); if (!t) return;
   closeNewDialog();
   const lname = t.layer || t.name;
   if (newTab) {
-    const fresh = useTabFor(t.name);
+    templateShapes(t); const fresh = useTabFor(t.name);
     const before = snapshot();
     let ok = false;
     try {
       doc = newDoc(); fileName = t.name;
-      const l = layerByName(lname, 7); doc.curLayer = l.id;
-      buildTemplate(t); cleanup(); solveAll(); ok = true;
+      const at = templateSpot(t), l = layerByName(lname, 7); doc.curLayer = l.id;
+      buildTemplate(t, { at }); cleanup(); solveAll(); ok = true;
     } catch (e) { console.error(e); toast('作れませんでした: ' + e.message); }
     if (!ok) { restore(before); reanalyze(); redraw(); return; }
     sel.clear(); if (fresh) autosave(); else pushUndo(before);
@@ -589,15 +606,7 @@ function insertTemplate(id, newTab) {
     toast(`${t.name} を新しい図面で開きました`);
     return;
   }
-  // 今の図面: 描いてある図形の右側に置く
-  let x1 = -Infinity, y0 = Infinity;
-  for (const k in doc.ents) {
-    const e = doc.ents[k]; if (!entVisible(e) || entLayer(e).frame) continue;
-    for (const p of entSamples(e, 8)) { x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); }
-  }
-  const at = isFinite(x1) ? { x: Math.ceil((x1 + 40) / 10) * 10, y: Math.floor(y0 / 10) * 10 } : { x: 0, y: 0 };
-  if (t.outline.type === 'circle') { at.x += t.outline.D / 2; at.y += t.outline.D / 2; }
-  if (t.lock && isFinite(x1)) at.x += t.lock.front.W + 80;   // 左にフロントの正面図があるぶん
+  const at = templateSpot(t);
   let made = [];
   const keep = doc.curLayer;
   let name = lname; for (let k = 2; doc.layers.some((l) => l.name === name); k++) name = lname + ' (' + k + ')';

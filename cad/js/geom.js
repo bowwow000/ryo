@@ -156,7 +156,25 @@ function cylSvg(c, size = '') {
 const TPL_MAKERS = [['NLS', 'NLS（日本ロックサービス）'], ['JL', 'JL（日本ロックセキュリティ）'], ['MIWA', 'MIWA（美和ロック）']];
 let tplMaker = '';
 const tplMakerOf = (t) => t.name.split(' ')[0], tplMakerHit = (t) => !tplMaker || tplMakerOf(t) === tplMaker;
-const tplMakerSelect = (all) => `<select name="maker" class="tpl-maker" style="font:inherit;font-size:13px;width:100%;box-sizing:border-box;padding:7px 8px;margin:0 0 6px;border:1px solid #cfd6de;border-radius:4px;background:#fff" aria-label="メーカー">${[['', 'すべてのメーカー'], ...TPL_MAKERS].map(([v, l]) => `<option value="${v}" ${v === tplMaker ? 'selected' : ''}>${l} ${all.filter((t) => !v || tplMakerOf(t) === v).length} 点</option>`).join('')}</select>`;
+const tplMakerSelect = (all) => `<div style="display:flex;gap:6px;margin:0 0 6px"><select name="maker" class="tpl-maker" style="font:inherit;font-size:13px;flex:1;min-width:0;box-sizing:border-box;padding:7px 8px;margin:0;border:1px solid #cfd6de;border-radius:4px;background:#fff" aria-label="メーカー">${[['', 'すべてのメーカー'], ...TPL_MAKERS].map(([v, l]) => `<option value="${v}" ${v === tplMaker ? 'selected' : ''}>${l} ${all.filter((t) => !v || tplMakerOf(t) === v).length} 点</option>`).join('')}</select><button type="button" class="tpl-fold" style="font:inherit;white-space:nowrap;font-size:12px;margin:0;padding:0 10px;border:1px solid #cfd6de;border-radius:4px;background:#fff;color:#1b63c6;cursor:pointer">すべて折りたたむ</button></div>`;
+// 一覧を「メーカー 種類」ごとの折りたたみにする。閉じたものはブラウザにおぼえる。文字で絞り込んでいる間は全部開く
+const TPL_FOLD_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.tplfold' : 'sketchcad.tplfold';
+const tplFold = new Set((() => { try { const v = JSON.parse(localStorage.getItem(TPL_FOLD_KEY)); return Array.isArray(v) ? v : []; } catch { return []; } })());
+function tplGroups(list, html, searching, inner = '') {
+  const m = new Map(); for (const t of list) { const k = `${tplMakerOf(t)} ${t.kind}`; if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
+  const no = (k) => TPL_MAKERS.findIndex((x) => x[0] === k.split(' ')[0]);
+  return [...m].sort((a, b) => no(a[0]) - no(b[0])).map(([k, l]) => `<details class="tpl-g" data-g="${k}" ${searching || !tplFold.has(k) ? 'open' : ''} style="grid-column:1/-1"><summary style="position:sticky;top:0;z-index:1;padding:6px 8px;background:#eef2f6;border-bottom:1px solid #dde3ea;font-size:12px;font-weight:600;cursor:pointer;user-select:none">${k}<span style="font-weight:400;color:#5b6672">　${l.length} 点</span></summary><div style="${inner}">${l.map(html).join('')}</div></details>`).join('');
+}
+// list: 一覧の入れ物、btn: 「すべて折りたたむ／開く」、searching(): 絞り込み中か。戻り値 = 一覧を書き直したあとに呼ぶ
+function tplFoldInit(list, btn, searching) {
+  const gs = () => [...list.querySelectorAll('.tpl-g')], label = () => { btn.textContent = gs().some((d) => d.open) || !gs().length ? 'すべて折りたたむ' : 'すべて開く'; };
+  const put = (d, open) => { d.open = open; if (searching()) return; if (open) tplFold.delete(d.dataset.g); else tplFold.add(d.dataset.g); };
+  const save = () => { try { localStorage.setItem(TPL_FOLD_KEY, JSON.stringify([...tplFold])); } catch { /* おぼえられなくても使える */ } label(); };
+  list.style.height = '50vh';   // 開け閉めで画面の大きさが変わらないように
+  list.addEventListener('click', (e) => { const h = e.target.closest('summary'); if (!h) return; e.preventDefault(); put(h.parentElement, !h.parentElement.open); save(); });
+  btn.addEventListener('click', () => { const open = !gs().some((d) => d.open); for (const d of gs()) put(d, open); save(); if (!open) list.scrollTop = 0; });
+  return label;
+}
 // 穴 1 つ分の輪郭の一覧 [{ circle: { x, y, r } } | { chain }]。長方形・長穴は null
 function featureLoops(f) {
   const c = (dx, dy, d) => ({ circle: { x: f.x + dx, y: f.y + dy, r: d / 2 } });

@@ -245,9 +245,9 @@ button { font: inherit; color: inherit; }
 #new-dlg .tpl-body { display: flex; gap: 10px; margin-top: 8px; }
 #new-dlg .tpl-body .tpl-list { flex: 1; min-width: 0; margin-top: 0; }
 #new-dlg .tpl-prev { width: 240px; flex: none; display: flex; flex-direction: column; border: 1px solid #e3e8ee; border-radius: 4px; background: #fafcfe; }
-#new-dlg .tpl-prev canvas { width: 100%; flex: 1; min-height: 260px; display: block; }
+#new-dlg .tpl-prev canvas { width: 100%; flex: 1; height: 0; min-height: 0; display: block; }
 #new-dlg .tpl-prev-name { margin: 0; padding: 4px 8px 6px; font-size: 11px; color: var(--sub); text-align: center; }
-@media (max-width: 640px) { #new-dlg .tpl-body { flex-direction: column; } #new-dlg .tpl-prev { width: auto; } #new-dlg .tpl-prev canvas { min-height: 160px; } }
+@media (max-width: 640px) { #new-dlg .tpl-body { flex-direction: column; } #new-dlg .tpl-prev { width: auto; } #new-dlg .tpl-prev canvas { flex: none; height: 130px; } #new-dlg .tpl-list { height: 30vh !important; } #new-dlg form.tpl { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; box-sizing: border-box; } }
 #new-dlg .tpl-list { max-height: 50vh; overflow-y: auto; margin-top: 8px; border: 1px solid #e3e8ee; border-radius: 4px; }
 #new-dlg .tpl-list label { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 12px; cursor: pointer; border-bottom: 1px solid #f0f3f6; }
 #new-dlg .tpl-list label:hover { background: #f3f8ff; }
