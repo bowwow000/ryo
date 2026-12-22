@@ -271,3 +271,11 @@ button { font: inherit; color: inherit; }
 html.embed, html.embed body, html.embed #cv { background: transparent; }
 html.embed .app-title, html.embed #tabs, html.embed #sheet-edit { display: none; }
 @media (max-width: 760px) { html.embed #status { display: none; } }
+#tidy-opts.rec { width: 330px; max-width: calc(100vw - 24px); }
+#tidy-opts.rec select { width: 100%; margin-bottom: 4px; }
+#tidy-opts .rec-list { max-height: min(46vh, 420px); overflow-y: auto; margin-top: 6px; border: 1px solid #e3e8ed; border-radius: 4px; }
+#tidy-opts .rec-h { position: sticky; top: 0; background: #f6f8fa; font-size: 11px; font-weight: 600; padding: 4px 8px; }
+#tidy-opts .rec-list button { display: block; width: 100%; text-align: left; padding: 6px 8px; border: 0; border-top: 1px solid #edf0f3; background: #fff; cursor: pointer; font-size: 12px; }
+#tidy-opts .rec-list button.on { background: #e7f1fd; }
+#tidy-opts .rec-list button b { display: block; font-weight: 600; }
+#tidy-opts .rec-list button span { display: block; margin-top: 2px; font-size: 11px; color: var(--sub); line-height: 1.4; }

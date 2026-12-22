@@ -1,0 +1,150 @@
+// ============================================================
+// おすすめエスカッション: 位置を合わせた 2 つの錠ケース（前の錠 → 新しい錠）から、合いそうな品を並べる
+// ============================================================
+// 図面の中の錠ケース（テンプレートで入れたもの）を探す。レイヤー名で品を、円・円弧の並びで今の位置を見つける
+function findLocks() {
+  const out = [];
+  for (const l of doc.layers) {
+    if (l.visible === false) continue;
+    const t = CASE_TPL.find((c) => l.name === c.layer || l.name.startsWith(c.layer + ' (')); if (!t) continue;
+    const q = t.lock, ents = Object.values(doc.ents).filter((e) => e.layer === l.id && !e.cons), round = ents.filter((e) => isCirc(e)).map((e) => ({ x: PT(e.c).x, y: PT(e.c).y, r: radius(e) }));
+    const want = [...q.main, ...(q.holes || [])].flatMap((m) => lockDiscs(m, 0, m.y).filter((d) => !d.soft));
+    let best = null;
+    for (const w of want) for (const c of round) {
+      if (Math.abs(c.r - w.r) > 0.05) continue;
+      const x = c.x - w.x, y = c.y - w.y, n = want.filter((v) => round.some((d) => Math.abs(d.r - v.r) < 0.05 && Math.hypot(d.x - v.x - x, d.y - v.y - y) < 0.05)).length;
+      if (!best || n > best.n) best = { x, y, n };
+    }
+    if (!best) continue;
+    // 扉の先端: 横から見たフロント（高さ H の縦線が厚み T の間隔で 2 本）の、軸から遠い方
+    const up = ents.filter((e) => e.type === 'line' && Math.abs(PT(e.a).x - PT(e.b).x) < 0.01 && Math.abs(Math.abs(PT(e.a).y - PT(e.b).y) - q.front.H) < 0.05).map((e) => PT(e.a).x);
+    let tip = null;
+    for (const a of up) for (const b of up) if (Math.abs(Math.abs(a - b) - q.front.T) < 0.02) { const far = Math.abs(a - best.x) > Math.abs(b - best.x) ? a : b; if (tip === null || Math.abs(far - best.x) < Math.abs(tip - best.x)) tip = far; }
+    if (tip === null) tip = best.x - q.bs;
+    out.push({ id: l.id, layer: l.name, t, q, x: best.x, y: best.y, tip, short: l.name.replace(/^MIWA /, '').replace(/ ケース/, '') });
+  }
+  return out;
+}
+// 扉の穴 1 つを、円の集まりで表す（soft: 図の円とは一致しない、覆えたかを見るためだけの点）
+function lockDiscs(m, x, y) {
+  const s = [], add = (dx, dy, r, soft) => s.push({ x: x + dx, y: y + dy, r, soft });
+  if (m.d) add(0, 0, m.d / 2);
+  if (m.pair) for (const k of [-1, 1]) add(k * m.pair.p / 2, 0, m.pair.d / 2);
+  if (m.diamond) for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) add(a * m.diamond.p / 2, b * m.diamond.p / 2, m.diamond.r);
+  if (m.eye) { add(0, 0, m.eye.d / 2); for (const k of [-1, 1]) add(k * m.eye.p / 2, 0, m.eye.r); }
+  if (m.pill) for (const k of [-1, 1]) add(0, k * (m.pill.h - m.pill.w) / 2, m.pill.w / 2);
+  if (m.rect) { for (const a of [-1, 0, 1]) for (const b of [0, 0.5, 1]) add(a * m.rect.w / 2, b * m.rect.h, 0, true); if (m.rect.notch) add(0, m.rect.notch.up, m.rect.notch.r); }
+  return s;
+}
+// 板の形: 外形の中か、板のある所かを、線との交わりの数で調べる
+const plateCache = new Map();
+function plateShape(t) {
+  if (plateCache.has(t.id)) return plateCache.get(t.id);
+  const segs = [], poly = (ps) => { for (let i = 1; i < ps.length; i++) segs.push([ps[i - 1], ps[i]]); }, curve = (g, sw, n) => Array.from({ length: n + 1 }, (_, i) => G.add(g.c, G.polar(g.r, g.a0 + sw * i / n)));
+  const sh = templateShapes({ ...t, id: t.id + ':plate', rim: null, outline: { ...t.outline, rim: null } });
+  for (const g of sh) { if (g.t === 'l') poly([g.a, g.b]); else if (g.t === 'c') poly(curve({ ...g, a0: 0 }, Math.PI * 2, 48)); else poly(curve(g, G.wrap2pi(g.a1 - g.a0), 12)); }
+  const xs = segs.flat().map((p) => p.x), ys = segs.flat().map((p) => p.y);
+  const at = (p) => {   // 'out' = 板の外 / 'hole' = 板の穴の中 / 'plate' = 板
+    const y = p.y + 1.234e-5; let l = 0, r = 0;
+    for (const [a, b] of segs) if ((a.y > y) !== (b.y > y)) { if (a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) > p.x) r++; else l++; }
+    return !l || !r ? 'out' : r % 2 ? 'plate' : 'hole';
+  };
+  const s = { sh, at, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), screws: sh.filter((g) => g.t === 'c' && g.r <= 3.25).map((g) => g.c) };
+  plateCache.set(t.id, s); return s;
+}
+// 1 つの品を、前の錠 old・新しい錠 neu に当てて調べる。いちばん良い置き方を返す（前の穴が隠れない・先端からはみ出すときは null）
+function escFit(t, old, neu) {
+  const S = plateShape(t), axes = neu.q.main.map((m) => ({ m, x: neu.x, y: neu.y + m.y })), dir = Math.sign(neu.x - neu.tip) || 1;
+  const feats = (t.features || []).filter((f) => f.type !== 'mark'), big = feats.filter((f) => f.type !== 'circle' || f.d >= 13), tip = dir > 0 ? Math.max(neu.tip, old.tip) : Math.min(neu.tip, old.tip);
+  const oldDiscs = [...old.q.main, ...(old.q.holes || [])].flatMap((m) => lockDiscs(m, old.x, old.y + m.y)), newDiscs = axes.flatMap((a) => lockDiscs(a.m, a.x, a.y));
+  // 新しい錠の穴とハンドルの台座の下になる所は、前の穴が重なっていても見えない
+  const under = [...newDiscs, ...axes.map((a) => ({ x: a.x, y: a.y, r: a.m.diamond ? a.m.diamond.p / 2 + 6 : a.m.pair ? (a.m.pair.p + a.m.pair.d) / 2 : 0 }))], covered = (p) => under.some((d) => Math.hypot(p.x - d.x, p.y - d.y) <= d.r + 1);
+  const spots = [];
+  for (const f of big) for (const a of axes) spots.push({ x: a.x - f.x, y: a.y - f.y });
+  for (const f of big) for (const g of big) for (const a of axes) for (const b of axes) if (f.y > g.y && a.y > b.y && Math.abs(f.y - g.y - a.y + b.y) < 6) spots.push({ x: a.x - (f.x + g.x) / 2, y: (a.y + b.y - f.y - g.y) / 2 });   // 上下のずれを半分ずつに
+  if (!big.length) { const ys = [...oldDiscs, ...newDiscs].flatMap((d) => [d.y - d.r, d.y + d.r]); spots.push({ x: neu.x - (S.x0 + S.x1) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 - (S.y0 + S.y1) / 2 }); }
+  let best = null;
+  for (const o of spots) {
+    const gap = dir > 0 ? S.x0 + o.x - tip : tip - (S.x1 + o.x); if (gap < -0.01) continue;
+    // 前の錠の穴: 1 点でも板の外に出たら、隠れていない
+    let seen = 0, n = 0, bare = false;
+    for (const d of oldDiscs) for (const k of d.r ? [1, 0.6, 0] : [0]) for (let i = 0; i < (k ? 32 : 1); i++) { const p = { x: d.x + d.r * k * Math.cos(i * Math.PI / 16), y: d.y + d.r * k * Math.sin(i * Math.PI / 16) }, c = S.at({ x: p.x - o.x, y: p.y - o.y }); n++; if (c === 'out') bare = true; if (c === 'hole' && !covered(p)) seen++; }
+    if (bare) continue;
+    const used = new Set(), todo = [], care = []; let off = 0, pts = 0;
+    for (const a of axes) {
+      const nm = a.m.label ? a.m.label.replace(/（.*/, '') : 'シリンダー', cyl = /シリンダー/.test(nm);
+      const near = feats.map((f) => ({ f, e: Math.hypot(f.x + o.x - a.x, f.y + o.y - a.y) })).filter((v) => v.e < 3 && (v.f.type !== 'circle' || v.f.d >= 13)).sort((p, q) => p.e - q.e)[0];
+      if (!near) { todo.push(`${nm}の穴を開ける`); continue; }
+      const f = near.f; used.add(f); off = Math.max(off, near.e); pts++;
+      if (near.e > 0.5) care.push(`${nm}の穴が ${fmtNum(near.e, 1)} mm ずれる`);
+      if (f.type !== 'circle') { care.push(`${nm}の穴の形を確かめる`); continue; }
+      if (cyl) { if (f.d < 32) todo.push(`${nm}の穴 φ${fmtNum(f.d)} を広げる`); else if (f.d > 40) care.push(`${nm}の穴 φ${fmtNum(f.d)} が大きい`); continue; }
+      const span = a.m.diamond ? a.m.diamond.p : a.m.pair ? a.m.pair.p : a.m.eye ? a.m.eye.p : 0, edge = a.m.diamond ? 8 : a.m.pair ? a.m.pair.d : a.m.eye ? a.m.eye.r * 2 : 0;
+      if (a.m.d && f.d < a.m.d) todo.push(`${nm}の穴 φ${fmtNum(f.d)} を広げる`);
+      if (!span) continue;
+      const small = feats.filter((g) => g.type === 'circle' && g.d < 13), pick = (vx, vy) => [-1, 1].map((k) => small.find((g) => Math.hypot(g.x + o.x - a.x - k * vx * span / 2, g.y + o.y - a.y - k * vy * span / 2) < 2));
+      const h = pick(1, 0), v = a.m.diamond ? pick(0, 1) : [];
+      for (const g of [...h, ...v]) if (g) used.add(g);
+      if (f.d < span + edge && !h.every(Boolean) && !(v.length && v.every(Boolean))) todo.push(`${nm}のねじの穴（間隔 ${fmtNum(span)}）を開ける`);
+    }
+    const extra = feats.filter((f) => !used.has(f) && !(f.type === 'circle' && f.d <= 6.5)); if (extra.length) care.push(`使わない穴が ${extra.length} か所残る`);
+    if (seen) care.push('前の錠の穴が、板の穴から少し見える');
+    const hit = S.screws.filter((s) => [...oldDiscs, ...newDiscs].some((d) => Math.hypot(s.x + o.x - d.x, s.y + o.y - d.y) < d.r + 2)).length; if (hit) care.push(`ビス ${hit} 本が扉の穴にかかる`);
+    const rank = extra.length || hit || off > 1 || care.some((c) => /大きい|形を/.test(c)) ? 2 : todo.length ? 1 : 0, cost = rank * 1000 + extra.length * 60 + hit * 40 + todo.length * 25 + off * 10 + seen / n * 20 - pts;
+    if (!best || cost < best.cost) best = { t, at: o, rank, cost, todo, care, gap, area: (S.x1 - S.x0) * (S.y1 - S.y0) };
+  }
+  return best;
+}
+function recommendEsc(old, neu) {
+  const key = neu.short.replace(/ .*/, ''), named = (t) => (new RegExp(`(^|[^A-Z0-9])${key}([^A-Z0-9]|$)`).test(t.name.replace(/^(NLS|JL|MIWA) /, '')) ? 1 : 0);
+  return TEMPLATES.filter((t) => t.kind === 'エスカッション').map((t) => { try { return escFit(t, old, neu); } catch (e) { console.error(e); return null; } }).filter(Boolean)
+    .sort((a, b) => a.rank - b.rank || named(b.t) - named(a.t) || a.cost - b.cost || a.area - b.area);
+}
+
+TOOLS.recommend = () => {
+  let locks = [], pair = [0, 1], res = [], cur = 0, box = null;
+  const HEAD = ['そのまま合いそう', '穴の加工をすれば使えそう', '合わない所がある'], COL = ['#2b8a3e', '#1c7ed6', '#c26a00'];
+  const run = () => { res = recommendEsc(locks[pair[0]], locks[pair[1]]); cur = 0; };
+  const panel = () => {
+    if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; box.className = 'cmp rec'; stage.appendChild(box); }
+    const pairs = locks.flatMap((_, i) => locks.map((__, j) => [i, j])).filter(([i, j]) => i !== j), name = ([i, j]) => `${escHtml(locks[i].short)} → ${escHtml(locks[j].short)}`, on = (p) => p[0] === pair[0] && p[1] === pair[1];
+    const [a, b] = pair.map((i) => locks[i]), axis = (l) => l.q.main[l.q.main.length - 1], dy = b.y + axis(b).y - a.y - axis(a).y, dt = Math.abs(b.tip - a.tip), show = res.filter((r) => r.rank < 2), rows = show.length >= 3 ? res.slice(0, Math.max(show.length, 8)) : res.slice(0, 8);
+    let last = -1;
+    box.innerHTML = `<div class="ttl">おすすめエスカッション <span class="scope">前の錠 → 新しい錠</span></div>
+      ${pairs.length === 2 ? `<div class="lv">${pairs.map((p, i) => `<button data-p="${i}" class="${on(p) ? 'on' : ''}">${name(p)}</button>`).join('')}</div>` : `<select data-pair aria-label="前の錠と新しい錠">${pairs.map((p, i) => `<option value="${i}" ${on(p) ? 'selected' : ''}>${name(p)}</option>`).join('')}</select>`}
+      <div class="note">いまの位置: 扉の先端の差 ${fmtNum(dt, 1)} mm、${escHtml((axis(a).label || '軸').replace(/（.*/, ''))}の高さの差 ${fmtNum(Math.abs(dy), 1)} mm${dt > 0.5 ? '<br><b>扉の先端がそろっていません。「移動」で合わせると正しく調べられます</b>' : ''}</div>
+      <div class="rec-list">${rows.map((r, i) => `${r.rank !== last ? (last = r.rank, `<div class="rec-h" style="color:${COL[r.rank]}">${HEAD[r.rank]}</div>`) : ''}<button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}${r.t.memo ? ' ※' : ''}</b><span>${[`先端まで ${fmtNum(r.gap, 1)} mm`, ...r.todo, ...r.care].map(escHtml).join('・')}</span></button>`).join('') || '<p class="note">前の錠の穴がすべて隠れて、扉の先端からはみ出さない品は見つかりませんでした。錠の位置を変えると見つかることがあります。</p>'}</div>
+      <div class="btns"><button class="go" ${res.length ? '' : 'disabled'}>図面に追加</button><button class="cancel">閉じる</button></div>
+      <div class="note">寸法だけで選んだ候補です。※ は推定の寸法を含みます。台座の大きさ・ドア枠・内外の向きは、実物とメーカーの資料で確かめてください。</div>`;
+    const pickPair = (i) => { pair = pairs[i]; run(); panel(); redraw(); };
+    box.querySelectorAll('[data-p]').forEach((x) => x.addEventListener('click', () => pickPair(+x.dataset.p)));
+    box.querySelector('[data-pair]')?.addEventListener('change', (ev) => pickPair(+ev.target.value));
+    box.querySelectorAll('[data-i]').forEach((x) => x.addEventListener('click', () => { cur = +x.dataset.i; box.querySelectorAll('[data-i]').forEach((y) => y.classList.toggle('on', y === x)); redraw(); }));
+    box.querySelector('.go').addEventListener('click', add); box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
+  };
+  const add = () => {
+    const r = res[cur]; if (!r) return; const lname = r.t.layer || r.t.name, keep = doc.curLayer; let name = lname, made = [];
+    for (let k = 2; doc.layers.some((l) => l.name === name); k++) name = `${lname} (${k})`;
+    if (!commit(() => { doc.curLayer = layerByName(name, freeLayerColor()).id; made = buildTemplate(r.t, { at: r.at }); doc.curLayer = keep; })) return;
+    renderLayers(); setTool('select'); sel = new Set(made.filter((m) => doc.ents[m]).map((m) => 'e:' + m)); redraw();
+    toast(`${r.t.name} を、合わせた位置に追加しました（レイヤー「${name}」）`);
+  };
+  return {
+    hint: 'おすすめ: 前の錠と新しい錠の向きを選び、一覧の品を押すと、図面の上に形が出ます（Esc で閉じる）',
+    start() {
+      locks = findLocks();
+      if (locks.length < 2) { toast('「テンプレ」から前の錠と新しい錠のケースを 2 つ入れて、「移動」や拘束で位置を合わせてから押してください', 6000); setTool('select'); return; }
+      sel.clear(); run(); panel(); redraw();
+    },
+    stop() { if (box) box.remove(); box = null; },
+    move() {}, down() {},
+    draw() {
+      const r = res[cur]; if (!r) return;
+      ctx.setLineDash([]); ctx.lineWidth = 2.5; ctx.strokeStyle = COL[r.rank];
+      for (const g of templateShapes(r.t)) {
+        const ps = g.t === 'l' ? [g.a, g.b] : Array.from({ length: 49 }, (_, i) => G.add(g.c, G.polar(g.r, (g.t === 'c' ? 0 : g.a0) + (g.t === 'c' ? Math.PI * 2 : G.wrap2pi(g.a1 - g.a0)) * i / 48)));
+        ctx.beginPath(); ps.forEach((p, i) => { const s = toS(G.add(p, r.at)); if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); }); ctx.stroke();
+      }
+    },
+  };
+};

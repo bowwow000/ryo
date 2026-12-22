@@ -2783,6 +2783,7 @@ const SVG = {
   move: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
   measure: '<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',
   compare: '<path d="M4 6h7v12H4z"/><path d="M13 6h7v12h-7z" stroke-dasharray="3 2"/><path d="M12 3v18"/>',
+  recommend: '<rect x="3" y="3" width="10" height="18" rx="1.5"/><circle cx="8" cy="8" r="2"/><circle cx="8" cy="15" r="1.5"/><path d="M15 13l2.5 2.5L22 10"/>',
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${SVG[k] || `<path d="${GLYPH[k]}"/>`}</svg>`;
 
@@ -2820,6 +2821,7 @@ const RIBBON = [
     { id: 'move', label: '移動', icon: 'move', tool: 'move', key: 'W', tip: '選んだ図形を、基準点 → 移動先のクリックで動かす（端点・中心・交点・中点に吸着）' },
     { id: 'measure', label: '測る', icon: 'measure', tool: 'measure', key: 'Shift+M', tip: '2点の距離（横・縦も）を測る' },
     { id: 'compare', label: '比較', icon: 'compare', tool: 'compare', tip: '重ねた2つの図面の、片方にしかない線を色分け' },
+    { id: 'recommend', label: 'おすすめ', icon: 'recommend', tool: 'recommend', tip: '位置を合わせた2つの錠ケースから、合いそうなエスカッションを並べる（LA→AU・AU→LA の向きを選べる）' },
   ] },
   { group: '編集', compact: true, cols: 2, items: [
     { id: 'undo', label: '元に戻す', icon: 'undo', act: undo, key: 'Ctrl+Z' },
