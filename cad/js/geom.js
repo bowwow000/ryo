@@ -153,7 +153,7 @@ function cylSvg(c, size = '') {
   return `<svg ${size}viewBox="${x0} -24 ${w} 48" stroke="#1d4f91" stroke-width="0.6" fill="#dfe6ee">${d}</svg>`;
 }
 // テンプレートのメーカー = 名前の頭（NLS・JL・MIWA）。一覧の上のドロップダウンで絞り込む（選んだものは画面を開いている間おぼえる）
-const TPL_MAKERS = [['NLS', 'NLS（日本ロックサービス）'], ['JL', 'JL（日本ロックセキュリティ）'], ['MIWA', 'MIWA（美和ロック）']];
+const TPL_MAKERS = [['NLS', 'NLS（日本ロックサービス）'], ['JL', 'JL（日本ロックセキュリティ）'], ['MIWA', 'MIWA（美和ロック）'], ['GOAL', 'GOAL（ゴール）']];
 let tplMaker = '';
 const tplMakerOf = (t) => t.name.split(' ')[0], tplMakerHit = (t) => !tplMaker || tplMakerOf(t) === tplMaker;
 const tplMakerSelect = (all) => `<div style="display:flex;gap:6px;margin:0 0 6px"><select name="maker" class="tpl-maker" style="font:inherit;font-size:13px;flex:1;min-width:0;box-sizing:border-box;padding:7px 8px;margin:0;border:1px solid #cfd6de;border-radius:4px;background:#fff" aria-label="メーカー">${[['', 'すべてのメーカー'], ...TPL_MAKERS].map(([v, l]) => `<option value="${v}" ${v === tplMaker ? 'selected' : ''}>${l} ${all.filter((t) => !v || tplMakerOf(t) === v).length} 点</option>`).join('')}</select><button type="button" class="tpl-fold" style="font:inherit;white-space:nowrap;font-size:12px;margin:0;padding:0 10px;border:1px solid #cfd6de;border-radius:4px;background:#fff;color:#1b63c6;cursor:pointer">すべて折りたたむ</button></div>`;

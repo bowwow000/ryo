@@ -1,21 +1,21 @@
 // ============================================================
 // 自作エスカッション: 前の錠の穴を隠して、新しい錠の穴を開けた長方形の板を作る（「おすすめ」の「自作する」）
 // ============================================================
-// v = { W, H, ax 左の辺→新しい錠の軸, ay 下の辺→いちばん下の軸, ds 軸ごとの穴の径, tap 上下のねじ穴も, seat 台座の径, r 角 R, sc ビスあり, edge ビスの辺からの距離 }
+// v = { W, H, ax 左の辺→新しい錠の軸, ay 下の辺→いちばん下の軸, ds 軸ごとの穴の径, tap 上下のねじ穴も, seat 座の径, r 角 R, sc ビスあり, edge ビスの辺からの距離 }
 const ownLow = (neu) => neu.y + Math.min(...neu.q.main.map((m) => m.y));
 const ownScrews = (v) => (v.sc ? [[v.edge, v.H - v.edge], [v.W - v.edge, v.H - v.edge], [v.edge, v.edge], [v.W - v.edge, v.edge]] : []);
 const ownTip = (old, neu) => { const dir = Math.sign(neu.x - neu.tip) || 1; return { dir, tip: dir > 0 ? Math.max(neu.tip, old.tip) : Math.min(neu.tip, old.tip) }; };
 const ownGap = (v, old, neu) => { const { dir, tip } = ownTip(old, neu), x0 = neu.x - v.ax; return dir > 0 ? x0 - tip : tip - x0 - v.W; };
 const ownAxisName = (m) => (m.label ? m.label.replace(/（.*/, '') : 'シリンダー');
-// 台座（ハンドル・ノブの丸座）が載る軸。シリンダーは穴のまわりだけ
+// 座（ハンドル・ノブの丸座）が載る軸。シリンダーは穴のまわりだけ
 const ownSeats = (neu, v) => neu.q.main.filter((m) => /ハンドル|ノブ/.test(m.label || '')).map((m) => ({ x: neu.x, y: neu.y + m.y, r: v.seat / 2, m }));
 function ownHoles(old, neu) {
   const at = (l, ms) => ms.flatMap((m) => lockDiscs(m, l.x, l.y + m.y));
   return { oldD: at(old, [...old.q.main, ...(old.q.holes || [])]), newD: at(neu, neu.q.main) };
 }
-// ちょうどよい大きさ: 穴のまわりに 8 mm、台座のまわりに 3 mm。軸を左右の中央に置き、扉の先端に近すぎるときだけ片側を詰める
+// ちょうどよい大きさ: 穴のまわりに 8 mm、座のまわりに 3 mm。軸を左右の中央に置き、扉の先端に近すぎるときだけ片側を詰める
 function ownAuto(old, neu, keep = {}) {
-  const v = { r: 5, sc: true, edge: 10, seat: 62, tap: false, ds: neu.q.main.map((m) => m.d || 0), ...keep }, { dir, tip } = ownTip(old, neu), { oldD, newD } = ownHoles(old, neu);
+  const v = { r: 5, sc: true, edge: 10, seat: neu.q.seat ?? 62, tap: false, ds: neu.q.main.map((m) => m.d || 0), ...keep }, { dir, tip } = ownTip(old, neu), { oldD, newD } = ownHoles(old, neu);
   const ds = [...[...oldD, ...newD].map((d) => ({ x: d.x, y: d.y, r: d.r + 8 })), ...ownSeats(neu, v).map((s) => ({ ...s, r: s.r + 3 }))], up5 = (x) => Math.ceil(x / 5 - 1e-6) * 5;
   const u = (d) => (d.x - neu.x) * dir, far = Math.max(...ds.map((d) => u(d) + d.r)), half = Math.max(far, ...ds.map((d) => d.r - u(d))), room = (neu.x - tip) * dir - 5;   // room = 先端の側に取れる幅
   v.W = up5(half * 2); let side = v.W / 2;
@@ -23,7 +23,7 @@ function ownAuto(old, neu, keep = {}) {
   v.ax = dir > 0 ? side : v.W - side;
   const lo = Math.min(...ds.map((d) => d.y - d.r)), hi = Math.max(...ds.map((d) => d.y + d.r)), low = ownLow(neu);
   v.H = up5(hi - lo);
-  for (let i = 0; ; i++) {   // ビスが穴や台座にかかる間は、上下にのばす
+  for (let i = 0; ; i++) {   // ビスが穴や座にかかる間は、上下にのばす
     v.ay = Math.round((low - (hi + lo) / 2 + v.H / 2) * 2) / 2;
     if (i >= 20 || !ownScrewHits(v, old, neu)) return v;
     v.H += 5;
@@ -68,8 +68,8 @@ function ownCheck(v, t, at, old, neu) {
   if (bare) care.unshift('前の錠の穴が板からはみ出して見える');
   if (seen) care.push('前の錠の穴が、板の穴から少し見える');
   if (ownGap(v, old, neu) < -0.01) care.unshift('板が扉の先端からはみ出す');
-  if (ownSeats(neu, v).some((s) => inset(s) < 0)) care.push(`台座 φ${fmtNum(v.seat)} が板からはみ出す`);
-  const n = ownScrewHits(v, old, neu); if (n) care.push(`ビス ${n} 本が、扉の穴か台座に近い`);
+  if (ownSeats(neu, v).some((s) => inset(s) < 0)) care.push(`座 φ${fmtNum(v.seat)} が板からはみ出す`);
+  const n = ownScrewHits(v, old, neu); if (n) care.push(`ビス ${n} 本が、扉の穴か座に近い`);
   if (neu.q.holes) care.push(`${neu.short} は扉だけに開ける穴がほかに ${neu.q.holes.length} か所。板にも要るか確かめる`);
   if (neu.q.main.some((m) => m.pill && m.d)) care.push('サムターン側は穴の形が違う（長穴）');
   return { err, care };
@@ -82,7 +82,7 @@ function ownForm(host, st, old, neu, cb) {
     ${num('W', '幅', v.W)}${num('H', '高さ', v.H)}
     ${num('gap', '扉の先端まで', ownGap(v, old, neu), '')}${num('ay', `下端〜${escHtml(ownAxisName(low))}芯`, v.ay)}
     ${neu.q.main.map((m, i) => (m.d ? num('d' + i, `${escHtml(ownAxisName(m))} φ`, v.ds[i]) : '')).join('')}
-    ${ownSeats(neu, v).length ? num('seat', '台座 φ', v.seat) : ''}${num('r', '角 R', v.r)}${num('edge', 'ビス 辺から', v.edge)}</div>
+    ${ownSeats(neu, v).length ? num('seat', '座 φ（参考）', v.seat) : ''}${num('r', '角 R', v.r)}${num('edge', 'ビス 辺から', v.edge)}</div>
     <label><input type="checkbox" data-c="sc" ${v.sc ? 'checked' : ''}>四隅の M4 皿ビス</label>
     ${hasTap ? `<label><input type="checkbox" data-c="tap" ${v.tap ? 'checked' : ''}>ハンドルの上下にもねじの穴を開ける</label>` : ''}
     <div class="own-s"></div><button class="own-auto">自動の寸法に戻す</button>`;
@@ -92,7 +92,7 @@ function ownForm(host, st, old, neu, cb) {
     host.querySelector('[data-n="edge"]').disabled = !v.sc;
     st.t = ownTemplate(v, old, neu); st.at = { x: neu.x - v.ax, y: ownLow(neu) - v.ay }; st.res = ownCheck(v, st.t, st.at, old, neu);
     const { err, care } = st.res, s = host.querySelector('.own-s');
-    s.innerHTML = [...err.map((x) => `<div class="bad">${escHtml(x)}</div>`), ...care.map((x) => `<div class="warn">${escHtml(x)}</div>`)].join('') || '<div class="ok">前の錠の穴は、板と台座ですべて隠れます</div>';
+    s.innerHTML = [...err.map((x) => `<div class="bad">${escHtml(x)}</div>`), ...care.map((x) => `<div class="warn">${escHtml(x)}</div>`)].join('') || '<div class="ok">前の錠の穴は、板と座ですべて隠れます</div>';
     cb();
   };
   host.querySelectorAll('[data-n]').forEach((i) => i.addEventListener('input', () => {

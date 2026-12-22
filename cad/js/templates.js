@@ -229,14 +229,14 @@ function buildCase(t, K) {
 }
 // ストライクの正面。フロントの正面の左に、取り付く高さをそろえて置く。左右の間隔は決めない
 function buildStrike(q, K, { v, hd, vd, con, right }) {
-  const { P, L, C, dim, made, box } = K, k = q.strike, H = q.front.H, y1 = H - k.down, y0 = y1 - k.H, e = k.screw[0], out = k.tongue || 0;
+  const { P, L, C, dim, made, box } = K, k = q.strike, H = q.front.H, y1 = H - k.down, y0 = y1 - k.H, e = k.screw[0], te = k.te ?? e, out = k.tongue || 0;   // te = 出っぱりが始まる所（ストライクの端から）
   const ax = right - Math.max(k.r, out), left = ax - Math.max(k.l, -out), sc = [y0 + e, y1 - e].map((y) => P(ax, y)), cs = sc.map((p) => C(p, k.screw[1] / 2)); con('ver', { p: sc[0], q: sc[1] }); con('equal', { e: cs[1], f: cs[0] });
   let lb, rb, rt, lt;   // 本体の四隅
   if (!out) [lb, rb, rt, lt] = box(ax - k.l, y0, ax + k.r, y1).pts;
   else {   // ねじの高さの間だけ、受けの舌が出っぱる形
     const s = Math.sign(out), a = ax + s * (s > 0 ? k.r : k.l), z = ax - s * (s > 0 ? k.l : k.r), w = ax + out;
-    const p = [[z, y0], [z, y1], [a, y1], [a, y1 - e], [w, y1 - e], [w, y0 + e], [a, y0 + e], [a, y0]].map((c) => P(...c));
-    p.forEach((c, i) => con(i % 2 ? 'hor' : 'ver', { e: L(c, p[(i + 1) % 8]) })); con('ver', { p: p[3], q: p[6] }); con('hor', { p: sc[1], q: p[3] }); con('hor', { p: sc[0], q: p[6] });
+    const p = [[z, y0], [z, y1], [a, y1], [a, y1 - te], [w, y1 - te], [w, y0 + te], [a, y0 + te], [a, y0]].map((c) => P(...c));
+    p.forEach((c, i) => con(i % 2 ? 'hor' : 'ver', { e: L(c, p[(i + 1) % 8]) })); con('ver', { p: p[3], q: p[6] }); if (te === e) { con('hor', { p: sc[1], q: p[3] }); con('hor', { p: sc[0], q: p[6] }); } else { vd(p[3], p[2], w + s * 15.5); vd(p[7], p[6], w + s * 15.5); }
     [lb, rb, rt, lt] = s > 0 ? [p[0], p[7], p[2], p[1]] : [p[7], p[0], p[1], p[2]];
     if (s > 0) hd(sc[0], p[5], y0 - 14); else hd(p[5], sc[0], y0 - 14);
   }

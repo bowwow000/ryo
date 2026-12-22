@@ -21,7 +21,7 @@ function findLocks() {
     let tip = null;
     for (const a of up) for (const b of up) if (Math.abs(Math.abs(a - b) - q.front.T) < 0.02) { const far = Math.abs(a - best.x) > Math.abs(b - best.x) ? a : b; if (tip === null || Math.abs(far - best.x) < Math.abs(tip - best.x)) tip = far; }
     if (tip === null) tip = best.x - q.bs;
-    out.push({ id: l.id, layer: l.name, t, q, x: best.x, y: best.y, tip, short: l.name.replace(/^MIWA /, '').replace(/ ケース/, '') });
+    out.push({ id: l.id, layer: l.name, t, q, x: best.x, y: best.y, tip, short: l.name.replace(/^(MIWA|GOAL) /, '').replace(/ ケース/, '') });
   }
   return out;
 }
@@ -69,7 +69,7 @@ function escFit(t, old, neu) {
   const S = plateShape(t), axes = neu.q.main.map((m) => ({ m, x: neu.x, y: neu.y + m.y })), dir = Math.sign(neu.x - neu.tip) || 1;
   const feats = plateHoles(t), big = feats.filter((f) => f.big), tip = dir > 0 ? Math.max(neu.tip, old.tip) : Math.min(neu.tip, old.tip);
   const oldDiscs = [...old.q.main, ...(old.q.holes || [])].flatMap((m) => lockDiscs(m, old.x, old.y + m.y)), newDiscs = axes.flatMap((a) => lockDiscs(a.m, a.x, a.y));
-  // 新しい錠の穴とハンドルの台座の下になる所は、前の穴が重なっていても見えない
+  // 新しい錠の穴とハンドルの座の下になる所は、前の穴が重なっていても見えない
   const under = [...newDiscs, ...axes.map((a) => ({ x: a.x, y: a.y, r: a.m.pair ? (a.m.pair.p + a.m.pair.d) / 2 : 0 }))], covered = (p) => under.some((d) => Math.hypot(p.x - d.x, p.y - d.y) <= d.r + 1);
   const spots = [];
   for (const f of big) for (const a of axes) spots.push({ x: a.x - f.x, y: a.y - f.y });
@@ -110,7 +110,7 @@ function escFit(t, old, neu) {
 }
 function recommendEsc(old, neu) {
   // 名前か、説明の「…用」に新しい錠の名前がある品を先に
-  const key = neu.short.replace(/ .*/, ''), named = (t) => (new RegExp(`(^|[^A-Z0-9])${key}([^A-Z0-9]|$)`).test(t.name.replace(/^(NLS|JL|MIWA) /, '') + ' ' + (/^[^。]*用/.exec(t.memo || '') || [''])[0]) ? 1 : 0);
+  const key = neu.short.replace(/ .*/, ''), named = (t) => (new RegExp(`(^|[^A-Z0-9])${key}([^A-Z0-9]|$)`).test(t.name.replace(/^(NLS|JL|MIWA|GOAL) /, '') + ' ' + (/^[^。]*用/.exec(t.memo || '') || [''])[0]) ? 1 : 0);
   return TEMPLATES.filter((t) => t.kind === 'エスカッション').map((t) => { try { return escFit(t, old, neu); } catch (e) { console.error(e); return null; } }).filter(Boolean)
     .sort((a, b) => a.rank - b.rank || named(b.t) - named(a.t) || a.cost - b.cost || a.area - b.area);
 }
@@ -133,7 +133,7 @@ TOOLS.recommend = () => {
       <div class="lv own-tab"><button data-own="0" class="${own ? '' : 'on'}">品から選ぶ</button><button data-own="1" class="${own ? 'on' : ''}">自作する</button></div>
       ${own ? '<div class="own"></div>' : `<div class="rec-list">${rows.map((r, i) => `${r.rank !== last ? (last = r.rank, `<div class="rec-h" style="color:${COL[r.rank]}">${HEAD[r.rank]}</div>`) : ''}<button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}${r.t.memo ? ' ※' : ''}</b><span>${[`先端まで ${fmtNum(r.gap, 1)} mm`, ...r.todo, ...r.care].map(escHtml).join('・')}</span></button>`).join('') || '<p class="note">前の錠の穴がすべて隠れて、扉の先端からはみ出さない品は見つかりませんでした。「自作する」で板を作れます。</p>'}</div>`}
       <div class="btns"><button class="go" ${res.length ? '' : 'disabled'}>図面に追加</button><button class="cancel">閉じる</button></div>
-      <div class="note">${own ? '扉と錠の寸法だけで決めた板です。' : '寸法だけで選んだ候補です。※ は推定の寸法を含みます。'}台座の大きさ・ドア枠・内外の向きは、実物とメーカーの資料で確かめてください。</div>`;
+      <div class="note">${own ? '扉と錠の寸法だけで決めた板です。' : '寸法だけで選んだ候補です。※ は推定の寸法を含みます。'}座の大きさ・ドア枠・内外の向きは、実物とメーカーの資料で確かめてください。</div>`;
     const pickPair = (i) => { pair = pairs[i]; run(); panel(); redraw(); };
     box.querySelectorAll('[data-p]').forEach((x) => x.addEventListener('click', () => pickPair(+x.dataset.p)));
     box.querySelector('[data-pair]')?.addEventListener('change', (ev) => pickPair(+ev.target.value));
