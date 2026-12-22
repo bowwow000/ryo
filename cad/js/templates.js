@@ -465,6 +465,7 @@ function templateDialog() {
   const size = (t) => t.outline.type === 'circle' ? `φ${t.outline.D}` : t.outline.type === 'taper' ? `${t.outline.Wt}/${t.outline.W}×${t.outline.H}` : `${t.outline.W}×${t.outline.H}`;
   dlg.innerHTML = `<form class="tpl">
     <h3>テンプレート</h3>
+    ${tplMakerSelect(TEMPLATES)}
     <input name="q" placeholder="絞り込み（例: AU、LA、90×250、φ55）" autocomplete="off">
     <div class="tpl-body"><div class="tpl-list"></div><div class="tpl-prev"><canvas></canvas><p class="tpl-prev-name">カーソルを乗せると形を表示</p></div></div>
     <p class="note">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL の品は図面どおり）。寸法はあとから変えられます。</p>
@@ -482,13 +483,15 @@ function templateDialog() {
   };
   const render = () => {
     const q = form.q.value.trim().toLowerCase().replace(/[xｘ]/g, '×');
-    const hit = TEMPLATES.filter((t) => !q || (t.kind + ' ' + t.name + ' ' + (t.code || '') + ' ' + size(t) + ' ' + (t.memo || '')).toLowerCase().includes(q));
+    const hit = TEMPLATES.filter((t) => tplMakerHit(t) && (!q || (t.kind + ' ' + t.name + ' ' + (t.code || '') + ' ' + size(t) + ' ' + (t.memo || '')).toLowerCase().includes(q)));
+    if (cur && !hit.some((t) => t.id === cur)) { cur = null; show(null); }   // 見えていないものを入れないように
     list.innerHTML = hit.map((t) => `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${escHtml(t.name)}</span><b>${size(t)}</b>${t.memo ? `<i title="${escHtml(t.memo)}">※</i>` : ''}</label>`).join('') || '<p class="note">見つかりません</p>';
     list.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => { cur = r.value; render(); show(cur); }));
     list.querySelectorAll('label').forEach((l) => l.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse') show(l.querySelector('input').value); }));
     list.querySelectorAll('label').forEach((l) => l.addEventListener('dblclick', () => { cur = l.querySelector('input').value; insertTemplate(cur, false); }));
   };
   form.q.addEventListener('input', render);
+  form.maker.addEventListener('change', () => { tplMaker = form.maker.value; list.scrollTop = 0; render(); });
   list.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') show(cur); });   // 外れたら選んでいるものに戻す
   render();
   dlg.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') closeNewDialog(); });

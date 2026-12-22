@@ -51,5 +51,5 @@ return [
     memo: '穴の横位置は図面に寸法がなく中央と推定' },
   { no: 44, code: 'NL00455', name: 'No.44 AU B/S76→TK4L(T) B/S64', outline: { type: 'rect', W: 104, H: 329 },
     features: [c(11, 29.5, 289), c(11, 74.5, 289), c(38, 52, 215), c(11, 52, 184), c(34, 52, 160), c(20, 52, 80), c(11, 35, 80), c(11, 69, 80), c(11, 52, 40)] },
-].map((t) => ({ id: 'esc' + t.no, material: MAT, ...t, name: 'エスカッション ' + t.name, layer: t.name }));
+].map((t) => ({ id: 'esc' + t.no, kind: 'エスカッション', material: MAT, ...t, name: 'NLS ' + t.name, layer: 'NLS ' + t.name }));
 })();

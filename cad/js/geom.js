@@ -146,6 +146,11 @@ function cylSvg(c, size = '') {
   const L = c.lug, k = c.knob, x0 = Math.min(g * h.bot, g * end) - 3, w = end - h.bot + 6, d = [both(h.core), ...[1, -1].map((s) => P([[s * c.body / 2, h.bot], [s * L.D / 2, h.bot], [s * L.D / 2, h.bot + L.h], [s * c.body / 2, h.bot + L.h]])), both(h.ring), k && both([[k.d0 / 2, h.top], [k.d1 / 2, end]])].filter(Boolean).map((q) => `<path d="${q}"/>`).join('');
   return `<svg ${size}viewBox="${x0} -24 ${w} 48" stroke="#1d4f91" stroke-width="0.6" fill="#dfe6ee">${d}</svg>`;
 }
+// テンプレートのメーカー = 名前の頭（NLS・JL・MIWA）。一覧の上のドロップダウンで絞り込む（選んだものは画面を開いている間おぼえる）
+const TPL_MAKERS = [['NLS', 'NLS（日本ロックサービス）'], ['JL', 'JL（日本ロックセキュリティ）'], ['MIWA', 'MIWA（美和ロック）']];
+let tplMaker = '';
+const tplMakerOf = (t) => t.name.split(' ')[0], tplMakerHit = (t) => !tplMaker || tplMakerOf(t) === tplMaker;
+const tplMakerSelect = (all) => `<select name="maker" class="tpl-maker" style="font:inherit;font-size:13px;width:100%;box-sizing:border-box;padding:7px 8px;margin:0 0 6px;border:1px solid #cfd6de;border-radius:4px;background:#fff" aria-label="メーカー">${[['', 'すべてのメーカー'], ...TPL_MAKERS].map(([v, l]) => `<option value="${v}" ${v === tplMaker ? 'selected' : ''}>${l} ${all.filter((t) => !v || tplMakerOf(t) === v).length} 点</option>`).join('')}</select>`;
 // 穴 1 つ分の輪郭の一覧 [{ circle: { x, y, r } } | { chain }]。長方形・長穴は null
 function featureLoops(f) {
   const c = (dx, dy, d) => ({ circle: { x: f.x + dx, y: f.y + dy, r: d / 2 } });

@@ -59,6 +59,7 @@ let st = json(localStorage.getItem(STATE_KEY));
 if (!st || st.v !== 1) st = initialState();
 // 前の版で入れた板のうち、縁がつくようになったもの（EAL19-1）は新しい形に入れ替える
 for (const p of st.plates || []) {
+  p.name = p.name.replace(/^エスカッション (?=No\.)/, 'NLS ');
   if (p.rim || !TPL.find((x) => x.id === p.src)?.outline.rim) continue;
   Object.assign(p, fromTemplate(p.src)); if (p.align !== 'none') autoAlign(st, p);
 }
@@ -185,7 +186,7 @@ function runChecks(bodies) {
       if (st.case.on && st.case.id === 'miwaAU') add('info', `${nm}: LA・DA 用の品です。AU ケースに付くかは品番で確かめてください`);
       continue;
     }
-    const f = body.prisms[0].frame, sec = S.profileSection(p.profile), nm = `${p.face === 'out' ? '外' : '内'}・${p.name.replace('エスカッション ', '')}`;
+    const f = body.prisms[0].frame, sec = S.profileSection(p.profile), nm = `${p.face === 'out' ? '外' : '内'}・${p.name}`;
     const loc = (x, y) => [(x - f.o[0]) * f.x[0], y - f.o[1]];
     const box = P.profileBox(p.profile), inBox = ([x, y]) => x > box.x0 && x < box.x1 && y > box.y0 && y < box.y1;
     const lift = Math.abs(f.o[2]) - D.T / 2; if (lift > 1e-6) add('info', `${nm}: 下の板に重ねて表示（扉の面から ${n(lift)} mm）`);
@@ -468,11 +469,12 @@ const dlg = $('dlg');
 dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('.cancel')) dlg.close(); });
 function addAndShow(part, face) { addPlate(st, part, face); commit(); setView('iso'); dlg.close(); }
 function tplDialog() {
-  dlg.innerHTML = `<h3>テンプレートから板を追加</h3><input type="text" placeholder="絞り込み（例: AU、LA、90×250、φ38）" aria-label="絞り込み"><div class="grid"></div><button class="cancel">閉じる</button>`;
+  dlg.innerHTML = `<h3>テンプレートから板を追加</h3>${tplMakerSelect(TPL)}<input type="text" placeholder="絞り込み（例: AU、LA、90×250、φ38）" aria-label="絞り込み"><div class="grid"></div><button class="cancel">閉じる</button>`;
   const g = dlg.querySelector('.grid'), size = (o) => (o.type === 'circle' ? `φ${o.D}` : `${o.W}×${o.H}`);
   const hay = (t) => `${t.kind} ${t.name} ${t.code || ''} ${size(t.outline)} ${(t.features || []).map((f) => (f.d ? 'φ' + f.d : '')).join(' ')}`.toLowerCase();
-  const list = (q) => { const w = q.toLowerCase().replace(/[x*]/g, '×').split(/\s+/).filter(Boolean); g.innerHTML = TPL.filter((t) => w.every((x) => hay(t).replace(/x/g, '×').includes(x))).map((t) => `<button data-t="${t.id}">${t.cyl ? cylSvg(t.cyl, 'width="120" height="120" ') : P.profileSVG(P.templateProfile(t))}<span>${esc(t.name.replace('エスカッション ', ''))}<br>${size(t.outline)}</span></button>`).join('') || '<p class="note">見つかりません</p>'; };
+  const list = (q) => { const w = q.toLowerCase().replace(/[x*]/g, '×').split(/\s+/).filter(Boolean); g.innerHTML = TPL.filter((t) => tplMakerHit(t) && w.every((x) => hay(t).replace(/x/g, '×').includes(x))).map((t) => `<button data-t="${t.id}">${t.cyl ? cylSvg(t.cyl, 'width="120" height="120" ') : P.profileSVG(P.templateProfile(t))}<span>${esc(t.name)}<br>${size(t.outline)}</span></button>`).join('') || '<p class="note">見つかりません</p>'; };
   dlg.querySelector('input').addEventListener('input', (e) => list(e.target.value)); list('');
+  dlg.querySelector('.tpl-maker').addEventListener('change', (e) => { tplMaker = e.target.value; list(dlg.querySelector('input').value); });
   g.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; const t = TPL.find((x) => x.id === b.dataset.t), strike = !t.cyl && t.kind !== 'エスカッション';   // 扉に付けない品は単品で置く
     addAndShow(fromTemplate(b.dataset.t), strike ? 'free' : t.cyl ? t.cyl.side : 'out'); });
   dlg.showModal();
