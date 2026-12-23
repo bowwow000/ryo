@@ -107,12 +107,39 @@ const placeShort = (old, neu) => {
   if (!old.q.strike || !neu.q.strike) return ''; const h = placeHide(old, neu, 0); if (h && !h.left) return '';
   return `<div class="note">どの高さでも前の${h ? ['', '受座の外形', 'ビス穴'][h.left] : 'トロヨケの穴'}は隠しきれません。枠の補修か、大きいストライクを検討してください。</div>`;
 };
+// 候補の横に出す小さな図: 前（左）と新しい錠（右）を、その候補の高さで並べ、合わせる所に色を付けて点線で結ぶ
+//   部品は簡単な形（ストライク・フロント・デッド・シリンダー・ハンドル）。位置と長さは実寸の比率。span = 図に入れる高さの範囲
+function placeSpan(old, neu, opts) {
+  const ends = (l, y) => { const k = l.q.strike, m = l.q.main.map((v) => v.y), a = [0, l.q.front.H, ...(k ? [l.q.front.H - k.down, l.q.front.H - k.down - k.H] : []), ...m.map((v) => v - 14), ...m.map((v) => v + 14)]; return [Math.min(...a) + y, Math.max(...a) + y]; };
+  const all = [ends(old, old.y), ...opts.map((o) => ends(neu, o.y))]; return [Math.min(...all.map((v) => v[0])), Math.max(...all.map((v) => v[1]))];
+}
+function placeIcon(old, neu, o, span) {
+  const W0 = 76, H0 = 76, top = 11, k = (H0 - top - 3) / (span[1] - span[0]), Y = (v) => +(top + (span[1] - v) * k).toFixed(1), n1 = (v) => +v.toFixed(1), G = '#b9c2cc', hit = (n) => o.names.some((v) => v.startsWith(n)), hide = !o.names.length;
+  const col = (l) => aciHex(layerById(l.id).aci), out = [], box = (x, w, a, b, c, on) => `<rect x="${x}" y="${Y(a)}" width="${w}" height="${n1((a - b) * k)}" rx="1" fill="${on ? c : '#fff'}" fill-opacity="${on ? 0.28 : 1}" stroke="${on ? c : G}" stroke-width="${on ? 1.5 : 1}"/>`;
+  const one = (l, y, x, name) => {
+    const c = col(l), q = l.q, s = q.strike, f = y + q.front.H, dead = q.bolts.find((b) => b.label === 'デッド');
+    out.push(`<text x="${x + 17}" y="8" fill="${c}">${name}</text>`);
+    if (s) out.push(box(x, 8, f - s.down, f - s.down - s.H, c, hide || hit('ストライク')), `<rect x="${x + 2.5}" y="${Y(f - s.down - s.H / 2 + s.box[0] / 2)}" width="3" height="${n1(s.box[0] * k)}" fill="${hide || hit('ストライク') ? c : G}"/>`);
+    if (dead) out.push(`<rect x="${x + 10}" y="${n1(Y(y + dead.y) - 2)}" width="4" height="4" fill="${hit('デッド') ? c : G}"/>`);
+    out.push(box(x + 14, 4, f, y, c, hit('フロント')));
+    for (const m of q.main) {
+      const lever = /ハンドル|ノブ/.test(m.label || ''), on = hit(lever ? 'ハンドル' : 'シリンダー'), v = Y(y + m.y), e = on ? c : G;
+      out.push(lever ? `<path d="M${x + 27} ${v}h7" stroke="${e}" stroke-width="3" stroke-linecap="round"/><circle cx="${x + 27}" cy="${v}" r="3" fill="${e}"/>` : `<circle cx="${x + 27}" cy="${v}" r="4" fill="${on ? c : '#fff'}" fill-opacity="${on ? 0.28 : 1}" stroke="${e}" stroke-width="${on ? 1.5 : 1}"/><path d="M${x + 27} ${n1(v - 1.6)}v3.2" stroke="${e}" stroke-width="1.2"/>`);
+    }
+  };
+  one(old, old.y, 1, '前'); one(neu, o.y, 40, '新');
+  // 合わせる高さの点線（隠れる高さの候補は、前のストライクの上下の端から）
+  const at = new Map(placeMarks(old)), ys = hide ? [at.get('ストライクの上端'), at.get('ストライクの下端')] : o.names.map((v) => at.get(v));
+  for (const v of new Set(ys.map((h) => Y(old.y + h)))) out.push(`<path d="M0 ${v}H${W0}" stroke="#e4570c" stroke-width="1.2" stroke-dasharray="3 2"/>`);
+  return `<svg class="pl-ic" viewBox="0 0 ${W0} ${H0}" aria-hidden="true">${out.join('')}</svg>`;
+}
 // 候補のボタンと、上下にずらす欄。done = 動かしたあと
 function placePanel(box, old, neu, opts, done) {
   const at = (o) => (sideOn || Math.abs(o.x - neu.x) < 0.05) && Math.abs(o.y - neu.y) < 0.05;
-  box.innerHTML = opts.length ? `<div class="rec-list">${opts.map((o, i) => {
+  const span = opts.length ? placeSpan(old, neu, opts) : null;
+  box.innerHTML = opts.length ? `<div class="rec-list pics">${opts.map((o, i) => {
     const t = [o.names.length ? `${placeNames(o.names)}で合わせる` : '', o.hide ? `${o.hide}（${o.from}から ${fmtNum(Math.abs(o.off), 1)} mm ${o.off > 0 ? '上' : '下'}）` : ''].filter(Boolean).join(' = ');
-    return `<button data-at="${i}" class="${at(o) ? 'on' : ''}"><b>${escHtml(t)}${i ? '' : ` <em>${opts.lever ? '基本' : 'おすすめ'}</em>`}${at(o) ? '（いまの位置）' : ''}</b>${placeSeenHtml(o.seen)}<span>エスカッション: ${escHtml(o.rank < 2 ? `${o.esc.t.name}（${o.rank ? '穴の加工が要る' : 'そのまま合いそう'}）` : '合う品なし → 自作')}</span></button>`;
+    return `<button data-at="${i}" class="${at(o) ? 'on' : ''}">${placeIcon(old, neu, o, span)}<div><b>${escHtml(t)}${i ? '' : ` <em>${opts.lever ? '基本' : 'おすすめ'}</em>`}${at(o) ? '（いまの位置）' : ''}</b>${placeSeenHtml(o.seen)}<span>エスカッション: ${escHtml(o.rank < 2 ? `${o.esc.t.name}（${o.rank ? '穴の加工が要る' : 'そのまま合いそう'}）` : '合う品なし → 自作')}</span></div></button>`;
   }).join('')}</div>${placeShort(old, neu)}`
     : '<div class="note">2 つの錠の左右の向きが逆です。「ミラー」で向きをそろえると、置き方を選べます。</div>';
   box.querySelectorAll('[data-at]').forEach((x) => x.addEventListener('click', () => {
