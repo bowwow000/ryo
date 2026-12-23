@@ -3357,8 +3357,7 @@ function initTabs() {
   const s = [...document.scripts].find((x) => /app\.js\?v=\d+/.test(x.src)); const el = document.getElementById('st-ver');
   if (!s || !el) return;
   const v = s.src.match(/v=(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/); if (!v) return;
-  const d = new Date(Date.UTC(+v[1], v[2] - 1, +v[3], +v[4], +v[5]));
-  el.textContent = '版 ' + d.toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  el.textContent = verText('cad', v.slice(1));
 })();
 // アプリとしてインストール（PWA）・ネットがなくても開けるように
 if (!EMBED && 'serviceWorker' in navigator && location.protocol !== 'file:') {

@@ -592,7 +592,7 @@ $('ribbon').addEventListener('click', (e) => { const b = e.target.closest('[data
 $('b-undo').addEventListener('click', undo); $('b-redo').addEventListener('click', redo); $('b-finish').addEventListener('click', finishSketch);
 $('dname').addEventListener('change', (e) => { D.name = e.target.value.trim() || '名称未設定'; commit(); });
 const ver = /v=(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(document.querySelector('script[type=module]').src);
-if (ver) $('ver').textContent = '版 ' + new Date(Date.UTC(+ver[1], ver[2] - 1, +ver[3], +ver[4], +ver[5])).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+if (ver) $('ver').textContent = verText('cad3d', ver.slice(1));
 ribbon();
 if (innerWidth <= 760) folded = { b: true, s: true };
 try {

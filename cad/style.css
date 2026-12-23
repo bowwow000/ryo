@@ -127,6 +127,8 @@ button { font: inherit; color: inherit; }
 #st-save { color: #c92a2a; font-weight: 600; }
 #st-save[hidden] { display: none; }
 #status .unit { margin-left: auto; }
+/* スマホ: 1 行に収める（カーソルの位置と単位は出さない） */
+@media (max-width: 640px) { #st-xy, #status .u-mm { display: none; } #status span { white-space: nowrap; } #st-layer { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #status .unit { font-size: 11px; } }
 
 #toast {
   position: fixed; left: 50%; top: 110px; transform: translate(-50%, -10px); opacity: 0;

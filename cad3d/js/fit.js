@@ -558,7 +558,7 @@ addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); doUndo(); } else if (e.key === 'Escape') setMeasure(false);
 });
 const ver = /v=(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(document.querySelector('script[type=module]').src);
-if (ver) $('ver').textContent = '版 ' + new Date(Date.UTC(+ver[1], ver[2] - 1, +ver[3], +ver[4], +ver[5])).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+if (ver) $('ver').textContent = verText('cad3d', ver.slice(1));
 try {
   await S.initSolid(new URL('../vendor/manifold.wasm?v=4.0.0', import.meta.url).href);
   initView();
