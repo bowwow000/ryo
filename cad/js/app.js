@@ -2869,8 +2869,8 @@ const RIBBON = [
     { id: 'cons', label: '作図線', icon: 'cons', act: toggleConstruction, key: 'X', tip: '選んだ線を 実線 ⇔ 作図線 に切替（右クリックでも可。何も選んでいなければ作図線モード）' },
     { id: 'tidy', label: 'キレイ', icon: 'tidy', tool: 'tidy', tip: 'かんたんキレイ: 取り込んだ図面の寸法線・文字・ハッチングなどを段階的に整理（図形を選んでおくとその部分だけ）' },
   ] },
-  { group: '拘束', compact: true, items: Object.keys(CON_INFO).map((t) => ({ id: 'con-' + t, label: CON_INFO[t].label, icon: t, tool: 'con', arg: t, key: t === 'hv' ? 'H' : undefined })) },
-  { group: '寸法', compact: true, cols: 1, items: [{ id: 'dim', label: '寸法', icon: 'dim', tool: 'dim', key: 'D' }] },
+  { group: '拘束', items: Object.keys(CON_INFO).map((t) => ({ id: 'con-' + t, label: CON_INFO[t].label, ...(t === 'hv' ? { lines: '水平<br>垂直' } : {}), icon: t, tool: 'con', arg: t, key: t === 'hv' ? 'H' : undefined })) },
+  { group: '寸法', items: [{ id: 'dim', label: '寸法', icon: 'dim', tool: 'dim', key: 'D' }] },
   { group: '重ね合わせ', items: [
     { id: 'overlay', label: '重ねる', icon: 'overlay', act: () => overlayFile(), tip: 'DXF を今の図面に重ねて読み込む（色付き・「名前:レイヤー」に分かれる）' },
     { id: 'move', label: '移動', icon: 'move', tool: 'move', key: 'W', tip: '選んだ図形を、基準点 → 移動先のクリックで動かす（端点・中心・交点・中点に吸着）' },

@@ -4,9 +4,9 @@
 //   入りきらないときは、欄ごとに 4 個 → 3 個（スマホではさらに 2 個・1 個）まで減らす
 //   欄の名前を押すと、その欄の全部のアイコンが出る。そこで固定すると、狭くても上に残る
 // ============================================================
-let ribPins = { items: [], groups: [] };   // items: 固定したアイコン / groups: 全部出したままの欄
+let ribPins = { items: [], groups: [], order: [] };   // items: 固定したアイコン / groups: 全部出したままの欄 / order: 並べ替えた欄の順（空 = 最初の並び）
 const ribKey = () => SETTINGS_KEY + '.ribbon';   // 3D 版の中のスケッチ画面でも覚える
-const loadRibPins = () => { const v = safeJSON(localStorage.getItem(ribKey())) || {}, l = (a) => (Array.isArray(a) ? a : []); ribPins = { items: l(v.items), groups: l(v.groups) }; };
+const loadRibPins = () => { const v = safeJSON(localStorage.getItem(ribKey())) || {}, l = (a) => (Array.isArray(a) ? a : []); ribPins = { items: l(v.items), groups: l(v.groups), order: l(v.order) }; };
 const saveRibPins = () => { try { localStorage.setItem(ribKey(), JSON.stringify(ribPins)); } catch { /* */ } };
 // 減らしたときに残す順（書いていない品は、並びの順でこのあと）
 const RIB_FIRST = {
@@ -14,7 +14,7 @@ const RIB_FIRST = {
   拘束: ['con-hv', 'con-coin', 'con-coll', 'con-fix'], 重ね合わせ: ['place', 'recommend', 'overlay', 'move'],
 };
 // 減らす順。使う回数が少ない欄から
-const RIB_SHRINK = ['重ね合わせ', 'ファイル', '修正', '作成', '拘束', '選択', '編集'];
+const RIB_SHRINK = ['拘束', '重ね合わせ', 'ファイル', '修正', '作成', '選択', '編集'];
 
 function ribbonShow(gEl, max) {
   const g = RIBBON.find((x) => x.group === gEl.dataset.group), btns = [...gEl.querySelectorAll('.rbtn')], ids = btns.map((b) => b.dataset.id);
@@ -30,9 +30,9 @@ function ribbonShow(gEl, max) {
 function fitRibbon() {
   const bar = $('#ribbon'), gs = [...document.querySelectorAll('.rgroup')]; if (!bar || !gs.length) return;
   for (const g of gs) ribbonShow(g, 99);
-  const over = () => bar.scrollWidth > bar.clientWidth + 1, by = (n) => gs.find((g) => g.dataset.group === n);
+  const over = () => bar.scrollWidth > bar.clientWidth, by = (n) => gs.find((g) => g.dataset.group === n);
   // 固定した欄は減らさない。固定しすぎて入りきらない分は、横に送って見る
-  shrink: for (const max of [4, 3, 2, 1]) for (const n of RIB_SHRINK) {
+  shrink: for (const max of [8, 6, 4, 3, 2, 1]) for (const n of RIB_SHRINK) {
     if (!over()) break shrink;
     const g = by(n); if (g && !ribPins.groups.includes(n)) ribbonShow(g, max);
   }
@@ -67,13 +67,71 @@ function openRibMenu(gEl) {
   const all = document.createElement('label'); all.className = 'rm-all';
   all.innerHTML = `<input type="checkbox" ${ribPins.groups.includes(name) ? 'checked' : ''}> 「${escHtml(name)}」を全部出したままにする`;
   all.querySelector('input').addEventListener('change', (ev) => { ribPins.groups = ribPins.groups.filter((x) => x !== name).concat(ev.target.checked ? [name] : []); saveRibPins(); fitRibbon(); });
-  m.appendChild(all); document.body.appendChild(m); lab.setAttribute('aria-expanded', 'true');
+  m.appendChild(all);
+  if (ribPins.order.length) { const b = document.createElement('button'); b.className = 'rm-reset'; b.textContent = '欄の並びを最初に戻す'; b.addEventListener('click', () => { closeRibMenu(); resetRibOrder(); }); m.appendChild(b); }   // 右クリックのない iPhone などのため
+  document.body.appendChild(m); lab.setAttribute('aria-expanded', 'true');
   const r = gEl.getBoundingClientRect(); m.style.left = `${Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 6))}px`; m.style.top = `${r.bottom + 1}px`; m.style.maxHeight = `${innerHeight - r.bottom - 12}px`;
   document.addEventListener('pointerdown', ribOutside, true); document.addEventListener('keydown', ribEsc, true);
 }
 function runRibbon(it) { if (it.tool) setTool(it.tool, it.arg); else it.act(); cv.focus(); }
+// ---------- 欄の並べ替え ----------
+const ribNames = () => RIBBON.map((g) => g.group);
+// 覚えた順に、覚えていない欄（あとから増えた欄）を元の位置の近くへ足す
+function ribOrder() {
+  const all = ribNames(), out = [...new Set(ribPins.order)].filter((n) => all.includes(n));
+  all.forEach((n, i) => { if (!out.includes(n)) { const prev = all.slice(0, i).reverse().find((x) => out.includes(x)); out.splice(prev ? out.indexOf(prev) + 1 : 0, 0, n); } });
+  return out;
+}
+function applyRibOrder() { const root = $('#ribbon-groups'); for (const n of ribOrder()) { const g = root.querySelector(`[data-group="${n}"]`); if (g) root.appendChild(g); } }
+function resetRibOrder() { ribPins.order = []; saveRibPins(); applyRibOrder(); fitRibbon(); toast('欄の並びを、最初の位置に戻しました'); }
+// name を、target の前か後ろへ
+function moveRibGroup(name, target, after) {
+  const l = ribOrder().filter((n) => n !== name); l.splice(l.indexOf(target) + (after ? 1 : 0), 0, name);
+  ribPins.order = l.join() === ribNames().join() ? [] : l; saveRibPins(); applyRibOrder(); fitRibbon();
+}
+function bindRibDrag() {
+  const root = $('#ribbon-groups'), bar = $('#ribbon'); let d = null;   // d = { g, x, y, on, mark, to }
+  const end = () => { if (!d) return; d.g.classList.remove('dragging'); d.mark?.remove(); document.body.classList.remove('rib-drag'); d = null; };
+  root.addEventListener('pointerdown', (ev) => {
+    const g = ev.target.closest('.rgroup'); if (!g || ev.button !== 0) return;
+    if (ev.pointerType === 'touch' && !ev.target.closest('.rlabel')) return;   // 指では、欄の名前をつかんだときだけ（アイコンの上は横送り）
+    d = { g, id: ev.pointerId, x: ev.clientX, y: ev.clientY, on: false };
+  });
+  addEventListener('pointermove', (ev) => {
+    if (!d || ev.pointerId !== d.id) return;
+    if (!d.on) {
+      if (Math.abs(ev.clientX - d.x) < 8) return;
+      d.on = true; closeRibMenu(); closeMenu(); $('#rtip')?.remove(); d.g.classList.add('dragging'); document.body.classList.add('rib-drag');
+      d.mark = document.createElement('div'); d.mark.id = 'rib-mark'; document.body.appendChild(d.mark);
+    }
+    ev.preventDefault();
+    const r0 = bar.getBoundingClientRect(); if (ev.clientX > r0.right - 24) bar.scrollLeft += 12; else if (ev.clientX < r0.left + 24) bar.scrollLeft -= 12;
+    const gs = [...root.querySelectorAll('.rgroup')]; let t = gs[gs.length - 1], after = true;
+    for (const g of gs) { const r = g.getBoundingClientRect(); if (ev.clientX < r.left + r.width / 2) { t = g; after = false; break; } }
+    const i = gs.indexOf(d.g), j = gs.indexOf(t) + (after ? 1 : 0); d.to = j === i || j === i + 1 ? null : { n: t.dataset.group, after };   // 今と同じ位置なら動かさない
+    const r = t.getBoundingClientRect(); Object.assign(d.mark.style, { left: `${(after ? r.right : r.left) - 2}px`, top: `${r.top}px`, height: `${r.height}px` }); d.mark.classList.toggle('same', !d.to);
+  });
+  addEventListener('pointerup', (ev) => {
+    if (!d || ev.pointerId !== d.id) return; const { on, to, g } = d; end(); if (!on) return;
+    // 離した所のボタンが押されないようにする
+    const stop = (e) => { e.stopPropagation(); e.preventDefault(); }; addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => removeEventListener('click', stop, true), 50);
+    if (to) moveRibGroup(g.dataset.group, to.n, to.after);
+  });
+  addEventListener('pointercancel', end);
+  addEventListener('keydown', (ev) => { if (d?.on && ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); end(); } }, true);
+  root.addEventListener('dragstart', (ev) => ev.preventDefault());
+  bar.addEventListener('contextmenu', (ev) => {
+    ev.preventDefault(); end(); closeRibMenu(); $('#rtip')?.remove(); const x = ev.clientX, y = ev.clientY;
+    popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [
+      { label: '欄の並びを最初に戻す', disabled: !ribPins.order.length, act: resetRibOrder },
+      { label: '固定を全部外す', disabled: !ribPins.items.length && !ribPins.groups.length, act: () => { ribPins.items = []; ribPins.groups = []; saveRibPins(); fitRibbon(); toast('アイコンと欄の固定を外しました'); } },
+      { note: '欄はドラッグで左右に入れ替えられます。' },
+    ]);
+  });
+}
 function watchRibbon() {
   try { loadRibPins(); } catch { /* */ }
+  applyRibOrder(); bindRibDrag();
   fitRibbon(); let w = 0;
   new ResizeObserver(() => { const n = $('#ribbon').clientWidth; if (n === w) return; w = n; closeRibMenu(); fitRibbon(); }).observe($('#ribbon'));
   document.fonts?.ready.then(fitRibbon);

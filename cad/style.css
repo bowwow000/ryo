@@ -39,6 +39,9 @@ button { font: inherit; color: inherit; }
 .rgroup.pinned .rlabel::after { content: "●"; margin-left: 3px; font-size: 7px; vertical-align: 1px; color: var(--accent); }
 .rlabel.has-active { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
 .rbtn.off { display: none; }
+.rlabel { touch-action: none; } .rgroup.dragging { opacity: .45; background: var(--accent-bg); } body.rib-drag, body.rib-drag * { cursor: grabbing !important; }
+#rib-mark { position: fixed; z-index: 21; width: 4px; border-radius: 2px; background: var(--accent); pointer-events: none; } #rib-mark.same { opacity: .25; }
+#rib-menu .rm-reset { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: none; color: var(--accent); text-align: left; cursor: pointer; } #rib-menu .rm-reset:hover { background: #eef2f6; }
 #rib-menu { position: fixed; z-index: 20; min-width: 210px; padding: 4px; overflow-y: auto; background: #fff; border: 1px solid #cfd6de; border-radius: 0 0 6px 6px; box-shadow: 0 4px 16px rgba(0,0,0,.15); font-size: 12px; }
 #rib-menu .rm-row { display: flex; align-items: center; gap: 2px; }
 #rib-menu .rm-item { flex: 1; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; border-radius: 4px; background: none; text-align: left; cursor: pointer; white-space: nowrap; }
