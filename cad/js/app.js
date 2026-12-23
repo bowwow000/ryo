@@ -41,7 +41,7 @@ let geoVer = 0;         // 形が変わるたびに増える（ハッチング�
 let analysis = { dof: 0, redundant: 0, freePts: new Set(), freeR: new Set() };
 const undoStack = [], redoStack = [];
 let tool = null;
-const mouse = { sx: 0, sy: 0, inside: false };
+const mouse = { sx: 0, sy: 0, inside: false, shift: false };
 let glyphBoxes = [], dimBoxes = [];
 let snapNow = null;
 let clipboard = null;
@@ -1299,6 +1299,31 @@ function boxSelect(st) {
   if (best) followLayer('e:' + [...sel].find((k) => k[0] === 'e' && keyLayer(k) === best).slice(2));
 }
 
+// Shift を押している間、A から引く線の角度を 15° 刻みにそろえる。
+// 図形の線の近くでは、角度を保ったままその線の上で止める。戻り値 { sn, B, infer }
+const ANG_STEP = Math.PI / 12;
+function angleSnap(A, sn, sx, sy, ex) {
+  const d = G.sub(sn, A); if (G.len(d) * view.s < 3) return null;
+  const k = ((Math.round(Math.atan2(d.y, d.x) / ANG_STEP) % 24) + 24) % 24, u = k % 6 ? G.polar(1, k * ANG_STEP) : [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }][k / 6];
+  const at = (t) => G.add(A, G.mul(u, t)), near = (p) => { const s = toS(p); return Math.hypot(s.x - sx, s.y - sy) < 60; };
+  const hit = (s) => {   // 吸い付いた先が、この向きの線の上にあるか
+    if (s.kind === 'pt' || s.kind === 'mid') { const v = G.sub(s, A); if (G.dot(v, u) > 0 && Math.abs(G.cross(u, v)) < 1e-6) return { ...s, guides: [] }; if (s.kind === 'pt') return null; }
+    if (s.kind !== 'on' && s.kind !== 'mid') return null;
+    const e = ENT(s.eid), ts = [];
+    if (e.type === 'line') {
+      const p = PT(e.a), v = G.sub(PT(e.b), p), c = G.cross(u, v); if (Math.abs(c) < 1e-9 * G.len(v)) return null;
+      const w = G.sub(p, A), q = G.cross(w, u) / c; if (q >= 0 && q <= 1) ts.push(G.cross(w, v) / c);
+    } else {
+      const { c, r } = arcInfo(e), w = G.sub(A, c), b = G.dot(w, u), q = b * b - G.dot(w, w) + r * r; if (q < 0) return null;
+      ts.push(...[-1, 1].map((m) => -b + m * Math.sqrt(q)).filter((t) => nearestOnEnt(e, at(t)).d < 1e-6));
+    }
+    const p = ts.filter((t) => t * view.s > 3).map(at).filter(near).sort((a, b) => G.dist(a, sn) - G.dist(b, sn))[0];
+    return p ? { kind: 'on', eid: s.eid, x: p.x, y: p.y, guides: [] } : null;
+  };
+  const B = at(G.dot(d, u)), s = toS(B), r = hit(sn) || hit(snapPoint(s.x, s.y, { exclude: ex })) || { kind: 'none', ...B, guides: [] };
+  return { sn: r, B: { x: r.x, y: r.y }, infer: k % 12 === 0 ? 'hor' : k % 12 === 6 ? 'ver' : null };
+}
+
 // ---------- 線分（連続線・接線円弧） ----------
 TOOLS.line = () => {
   let chain = null;   // { startSnap, cur, first, prev }
@@ -1306,7 +1331,7 @@ TOOLS.line = () => {
   let arc = null;     // 接線円弧 { sx, sy, active, pv }
   const exclude = () => new Set(chain && chain.cur ? [chain.cur] : []);
   const T = {
-    hint: 'クリックで始点 → クリックで連続線。数字キーで長さ入力（Tabで角度）。終点からドラッグで接線円弧。Esc／右クリックで終了',
+    hint: 'クリックで始点 → クリックで連続線。数字キーで長さ入力（Tabで角度）。Shift を押しながらで角度が 15° 刻み。終点からドラッグで接線円弧。Esc／右クリックで終了',
     reset() { chain = null; pv = null; arc = null; hud.close(); },
     curPos() { return chain.cur ? PT(chain.cur) : chain.startSnap; },
     down(ev, sx, sy) {
@@ -1342,7 +1367,9 @@ TOOLS.line = () => {
         if (Math.abs(Math.sin(a)) < 1e-9) infer = 'hor'; else if (Math.abs(Math.cos(a)) < 1e-9) infer = 'ver';
       } else {
         if (L !== null && sn.kind !== 'none') sn = { kind: 'none', x: B.x, y: B.y, guides: [] };
-        if (settings.infer && sn.kind !== 'pt' && sn.kind !== 'on' && sn.kind !== 'mid') {
+        const fix = mouse.shift && angleSnap(A, sn, sx, sy, exclude());
+        if (fix) { ({ sn, B, infer } = fix); if (L !== null && sn.kind !== 'none') sn = { kind: 'none', x: B.x, y: B.y, guides: [] }; }
+        else if (settings.infer && sn.kind !== 'pt' && sn.kind !== 'on' && sn.kind !== 'mid') {
           const d = G.sub(B, A); const sdx = Math.abs(d.x) * view.s, sdy = Math.abs(d.y) * view.s;
           if (sdy < 7 && sdx > 12) { B.y = A.y; infer = 'hor'; sn.guides = sn.guides.filter((g) => g.axis !== 'y'); }
           else if (sdx < 7 && sdy > 12) { B.x = A.x; infer = 'ver'; sn.guides = sn.guides.filter((g) => g.axis !== 'x'); }
@@ -2984,7 +3011,7 @@ function pointerDown(ev) {
     return;
   }
   cv.focus();
-  mouse.sx = sx; mouse.sy = sy;
+  mouse.sx = sx; mouse.sy = sy; mouse.shift = ev.shiftKey;
   if (ev.button === 1 || (ev.button === 0 && spaceDown)) {
     ev.preventDefault();
     pan = { sx, sy, cx: view.cx, cy: view.cy };
@@ -3081,7 +3108,7 @@ cv.addEventListener('pointermove', (ev) => {
   if (ev.pointerType === 'touch' && touchMove(ev)) return;
   hintAway();
   const { sx, sy } = evPos(ev);
-  mouse.sx = sx; mouse.sy = sy; mouse.inside = true;
+  mouse.sx = sx; mouse.sy = sy; mouse.inside = true; mouse.shift = ev.shiftKey;
   const w = toW(sx, sy);
   $('#st-xy').textContent = `X ${fmtNum(w.x, 2)}  Y ${fmtNum(w.y, 2)}`;
   if (pan) {
@@ -3147,6 +3174,11 @@ cv.addEventListener('pointerup', (ev) => {
   if (pan) { pan = null; cv.style.cursor = ''; return; }
   if (tool && tool.up) tool.up(ev, sx, sy);
 });
+// Shift を押した・離した瞬間に、引いている線へ反映する
+const setShift = (on) => { if (mouse.shift === on) return; mouse.shift = on; if (tool?.name === 'line' && mouse.inside) tool.move(mouse.sx, mouse.sy); };
+addEventListener('keydown', (ev) => { if (ev.key === 'Shift') setShift(true); }, true);
+addEventListener('keyup', (ev) => { if (ev.key === 'Shift') setShift(false); }, true);
+addEventListener('blur', () => setShift(false));
 cv.addEventListener('pointerleave', () => { mouse.inside = false; });
 cv.addEventListener('dblclick', (ev) => { if (dimEdit) return; const { sx, sy } = evPos(ev); if (tool && tool.dbl) tool.dbl(sx, sy); });
 cv.addEventListener('contextmenu', (ev) => {
