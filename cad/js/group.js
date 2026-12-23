@@ -22,6 +22,17 @@ function growSel() {
   for (const b of gs) for (const k of groupKeys(b)) sel.add(k);
 }
 
+// 図形 ents（その点 all）を原点から離す。中だけの拘束は図形の方へ移す。離したら true
+function leaveOrigin(ents, all) {
+  if (!all.has('O')) return false;
+  all.delete('O'); const np = addPt(PT('O').x, PT('O').y), geo = new Set(ents.flatMap((i) => (ENT(i).type === 'hatch' ? hatchEnts(ENT(i)) : [i])));
+  for (const i of geo) { const e = ENT(i); if (e) for (const f of ['a', 'b', 'c', 'p']) if (e[f] === 'O') e[f] = np; }
+  all.add(np);
+  for (const id in doc.cons) { const c = doc.cons[id]; if (conPts(c).includes('O') && [...conPts(c).filter((p) => p !== 'O'), ...conEnts(c).flatMap((x) => entPts(ENT(x)))].every((p) => all.has(p))) for (const f of PT_FIELDS) if (c[f] === 'O') c[f] = np; }
+  for (const p of all) if (PT(p).follow === 'O') PT(p).follow = np;
+  return true;
+}
+
 function groupSel() {
   growSel();
   const ents = [...sel].filter((k) => k[0] === 'e' && doc.ents[k.slice(2)]).map((k) => k.slice(2)), pts = [...sel].filter((k) => k[0] === 'p' && k !== 'p:O' && doc.pts[k.slice(2)]?.user).map((k) => k.slice(2));
@@ -32,14 +43,7 @@ function groupSel() {
   const ok = commit(() => {
     // 原点にくっついた図形は、原点から離す（離さないと動かせない）。中だけの拘束は図形の方へ移す
     const all = new Set([...ents.flatMap((i) => entAllPts(ENT(i))), ...pts]);
-    if (all.has('O')) {
-      off = true; all.delete('O');
-      const np = addPt(PT('O').x, PT('O').y), geo = new Set(ents.flatMap((i) => (ENT(i).type === 'hatch' ? hatchEnts(ENT(i)) : [i])));
-      for (const i of geo) { const e = ENT(i); if (e) for (const f of ['a', 'b', 'c', 'p']) if (e[f] === 'O') e[f] = np; }
-      all.add(np);
-      for (const id in doc.cons) { const c = doc.cons[id]; if (conPts(c).includes('O') && [...conPts(c).filter((p) => p !== 'O'), ...conEnts(c).flatMap((x) => entPts(ENT(x)))].every((p) => all.has(p))) for (const f of PT_FIELDS) if (c[f] === 'O') c[f] = np; }
-      for (const p of all) if (PT(p).follow === 'O') PT(p).follow = np;
-    }
+    off = leaveOrigin(ents, all);
     // キレイのまとまりは、一部だけ選んでも図ごと入れる
     const bks = new Set([...all].map((p) => PT(p).bk).filter(Boolean));
     for (const id in doc.pts) if (bks.has(doc.pts[id].bk)) all.add(id);

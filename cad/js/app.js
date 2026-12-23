@@ -2643,17 +2643,18 @@ function renderLayers() {
   for (const l of doc.layers) {
     const cur = l.id === doc.curLayer;
     const row = document.createElement('div');
-    row.className = 'lay-row' + (cur ? ' cur' : '') + (l.visible === false ? ' hidden' : '') + (l.locked ? ' locked' : '');
-    row.title = cur ? '作図中のレイヤー' : 'クリックで作図するレイヤーに切替';
+    row.className = 'lay-row' + (cur ? ' cur' : '') + (l.visible === false ? ' hidden' : '') + (l.locked ? ' locked' : '') + (laySel.has(l.id) ? ' picked' : '');
+    row.title = l.name + '\n' + (cur ? '作図中のレイヤー' : 'クリックで作図するレイヤーに切替（Ctrl・Shift を押しながらで複数選択）');
     row.innerHTML = `
-      <span class="lay-dot"></span>
+      <input type="checkbox" class="lay-pick" ${laySel.has(l.id) ? 'checked' : ''} title="選ぶ（複数選んで、まとめて移動・削除）" aria-label="${escHtml(l.name)}を選ぶ">
       <button class="lay-color" style="background:${aciHex(l.aci)}" title="色を変更"></button>
       <span class="lay-name">${escHtml(l.name)}</span>
       <span class="lay-count">${counts[l.id] || 0}</span>
       <button class="lay-eye" title="${cur ? '作図中のレイヤーは常に表示' : l.visible === false ? '表示する' : '隠す'}" ${cur ? 'disabled' : ''}>${l.visible === false ? ICON_EYE_OFF : ICON_EYE}</button>
       <button class="lay-lock" title="${cur ? '作図中のレイヤーはロックできません' : l.locked ? 'ロック解除' : 'ロック（選択・編集できなくする）'}" ${cur ? 'disabled' : ''}>${l.locked ? ICON_LOCK : ICON_UNLOCK}</button>
       <button class="lay-menu" title="その他の操作">⋯</button>`;
-    row.addEventListener('click', (ev) => { if (!ev.target.closest('button') && !cur) setCurLayer(l.id); });
+    row.addEventListener('click', (ev) => { if (ev.target.closest('button, input')) return; if (ev.ctrlKey || ev.metaKey || ev.shiftKey) { if (!laySel.size && !cur && ev.shiftKey) { laySelLast = doc.curLayer; } laySelToggle(l.id, ev.shiftKey); return; } if (!cur) setCurLayer(l.id); });
+    row.querySelector('.lay-pick').addEventListener('click', (ev) => laySelToggle(l.id, ev.shiftKey));
     row.querySelector('.lay-name').addEventListener('dblclick', () => renameLayer(l.id));
     row.querySelector('.lay-color').addEventListener('click', (ev) => {
       popMenu(ev.currentTarget, LAYER_COLORS.map((c) => ({ swatch: c.hex, label: c.name, act: () => commit(() => { layerById(l.id).aci = c.aci; }) })));
@@ -2664,6 +2665,7 @@ function renderLayers() {
     row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); layerMenu(l.id, row.querySelector('.lay-menu')); });
     list.appendChild(row);
   }
+  renderLaySel();
   const st = $('#st-layer'); if (st) st.textContent = 'レイヤー: ' + layerById(doc.curLayer).name;
 }
 // 選んだもの（図形・点・寸法）のレイヤー。寸法などは使っている図形か点から
@@ -2720,11 +2722,7 @@ function deleteLayer(id) {
   const l = layerById(id); const n = layerCounts()[id] || 0;
   if (n && !confirm(`レイヤー「${l.name}」と、その中の図形 ${n} 個を削除しますか？`)) return;
   commit(() => {
-    const pl = userPtLayers();   // 図形を消す前に調べておく
-    for (const eid in doc.ents) if (entLayer(doc.ents[eid]).id === id) delete doc.ents[eid];
-    for (const pid in doc.pts) if (pid !== 'O' && doc.pts[pid].user && layerById(pl.get(pid)).id === id) delete doc.pts[pid];
-    doc.layers = doc.layers.filter((x) => x.id !== id);
-    ensureLayers();
+    dropLayers(new Set([id]));
   });
 }
 function moveSelToLayer(id) {
@@ -3266,6 +3264,7 @@ function stashTab() {
   t.undo = undoStack.splice(0); t.redo = redoStack.splice(0);
 }
 function loadTab(i) {
+  laySelReset();
   tabIdx = i; const t = tabs[i];
   doc = t.doc; fileName = t.name;
   undoStack.push(...t.undo); redoStack.push(...t.redo); t.undo = []; t.redo = [];

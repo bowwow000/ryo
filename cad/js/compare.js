@@ -164,8 +164,9 @@ function selMovePts() {
 let shiftHeld = false;
 window.addEventListener('keydown', (ev) => { if (ev.key === 'Shift' && !shiftHeld) { shiftHeld = true; if (tool && tool.name === 'move' && tool.move && mouse.inside) tool.move(mouse.sx, mouse.sy); } });
 window.addEventListener('keyup', (ev) => { if (ev.key === 'Shift') { shiftHeld = false; if (tool && tool.name === 'move' && tool.move && mouse.inside) tool.move(mouse.sx, mouse.sy); } });
+let moveOffOrigin = false;   // 原点にくっついた図形も、原点から離して動かす（レイヤーごと動かすとき）
 TOOLS.move = () => {
-  let base = null, cur = null;
+  let base = null, cur = null; const off = moveOffOrigin; moveOffOrigin = false;
   // 移動先: Shift なら大きい方の向きだけ
   const dest = (sn) => {
     if (!base || !shiftHeld) return sn;
@@ -190,8 +191,9 @@ TOOLS.move = () => {
       const sn = dest(snapGeo(sx, sy, base ? { exclude: new Set(selMovePts().ids) } : {}));
       if (!base) { base = sn; setHint(T.hint); redraw(); return; }
       const dx = sn.x - base.x, dy = sn.y - base.y;
-      const { pts } = selMovePts();
+      const { ids, pts } = selMovePts();
       const ok = commit(() => {
+        if (off) { const all = new Set([...ids.flatMap((i) => entAllPts(ENT(i))), ...pts]); if (leaveOrigin(ids, all)) for (const p of all) pts.add(p); }
         for (const [p, m] of blockMove(pts)) { if (m.x) doc.pts[p].x += dx; if (m.y) doc.pts[p].y += dy; }
         for (const p of pts) { const q = doc.pts[p], a = q.follow && doc.pts[q.follow]; if (a) { q.fx = q.x - a.x; q.fy = q.y - a.y; } }   // 文字だけ動かしたときは、付いていく位置を覚え直す
       });
