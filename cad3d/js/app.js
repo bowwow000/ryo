@@ -157,6 +157,8 @@ function startCmd(type, edit) {
     show(); if (view.regions.length === 1) addPick(PROFILE, { k: 'region', sk: view.regions[0].sk, r: view.regions[0].r }, true);
   }
   nextField(); autoOp(); show(); cmdPanel(); timeline(); $('hint').textContent = c.hint;
+  if (!edit) { const l = c.fields.filter((q) => q.sel).flatMap((q) => picksOf(q.sel)); cmd.auto = l.length === 1 ? pickKey(l[0]) : null; }   // 最初から選ばれている物
+  if (type === 'lockset' && !edit && !cmd.base.bodies.size) { const k = view.pickList; view.pickList = lastBodies; view.home(); view.pickList = k; }   // 扉は大きいので、全体が見える所まで引く
 }
 function endCmd(ok, quiet) {
   if (!cmd) return; const m = cmd;
@@ -169,6 +171,7 @@ function endCmd(ok, quiet) {
   if (ok && m.feat) { commit(); const bad = hist.findIndex((h, i) => h.error && i > m.at); if (bad >= 0) toast(`「${D.feats[bad].name}」が作り直せなくなりました。履歴の赤い印をダブルクリックして直してください`); if (m.isNew && m.at === 0) view.home(); } else if (!quiet) { show(); panels(); }
 }
 function okCmd() {
+  if (cmd?.feat && !numsOk()) return;
   if (cmd?.type !== 'sketch') { endCmd(true); return; }
   const f = cmd.feat, m = cmd; if (!f.plane) { toast('平面を選んでください'); return; }
   if (!m.isNew) { endCmd(true); return; }   // 平面の付け替え
@@ -202,7 +205,8 @@ function picksOf(key) {
 }
 const pickKey = (p) => p && (p.k === 'region' ? `r${p.sk}:${p.r.pt.x},${p.r.pt.y}` : p.k === 'plane' ? JSON.stringify(p.ref) : p.k === 'curve' ? `c${p.sk}:${p.ent}` : p.k === 'point' ? 'p' + p.p.map((x) => x.toFixed(3)) : `${p.k}${p.b}:${p.i ?? ''}`);
 function addPick(q, p, keep) {
-  const f = cmd.feat, ref = toRef(q.sel, p), list = Array.isArray(f[q.sel]);
+  const f = cmd.feat, ref = toRef(q.sel, p), list = Array.isArray(f[q.sel]), auto = cmd.auto; cmd.auto = null;
+  if (auto && !keep && q.multi && auto === pickKey(p) && f[q.sel].length === 1) return;   // 最初から選ばれている物を、選ぶつもりで押したときは外さない
   if (!q.multi) { f[q.sel] = list ? [ref] : ref; if (!keep) nextField(); return; }
   const i = q.sel === 'pos' && p.k !== 'point' ? -1 : picksOf(q.sel).findIndex((x) => pickKey(x) === pickKey(p)); if (i >= 0) f[q.sel].splice(i, 1); else f[q.sel].push(ref);
 }
@@ -233,7 +237,27 @@ function setNum(path, v, now) {   // 数を変えて表示し直す（引っぱ�
   autoOp(); const go = () => { numT = 0; if (cmd?.feat) { show(); cmdPanel(); } }; if (now) go(); else if (!numT) numT = requestAnimationFrame(go);
 }
 const parse = (t) => { t = String(t).trim().replace(/^[ー－−]/, '-'); return evalExpr(t.startsWith('-') ? '0' + t : t); };
-function readNum(inp, path) { const v = parse(inp.value); if (!isFinite(v)) { toast('数字か式（例: 1200/2）を入れてください'); inp.value = fmtNum(K2(cmd.feat, path)); return false; } if (Math.abs(v - K2(cmd.feat, path)) > 1e-9) setNum(path, v, true); return true; }
+function readNum(inp, path) { const v = parse(inp.value); if (!isFinite(v)) { toast(BAD_NUM); return false; } if (Math.abs(v - K2(cmd.feat, path)) > 1e-9) setNum(path, v, true); return true; }
+// 打っている途中の数を形に入れる。パネルは作り直さない（作り直すと、打っている欄や、押しかけの OK ボタンが消える）
+let live = null, liveT = 0;
+function liveNum(inp, path) { live = { inp, path, cmd }; clearTimeout(liveT); liveT = setTimeout(flushNum, 150); }
+function flushNum() {
+  clearTimeout(liveT); const q = live; live = null; if (!q || !cmd?.feat || q.cmd !== cmd) return;
+  const f = cmd.feat, v = parse(q.inp.value); if (!isFinite(v) || Math.abs(v - K2(f, q.path)) < 1e-9) return;
+  put(f, q.path, v); if (q.path.startsWith('dims.')) { f.prov = f.prov.filter((x) => x !== q.path.slice(5)); q.inp.closest('label')?.querySelector('.prov')?.remove(); }
+  autoOp(); show();
+  const el = $('cmd'); for (const i of el.querySelectorAll('[data-num]')) if (i !== q.inp) i.value = fmtNum(K2(f, i.dataset.num));
+  for (const b of el.querySelectorAll('[data-seg]')) b.classList.toggle('on', same(K2(f, b.dataset.seg), JSON.parse(b.dataset.v)));
+  for (const i of el.querySelectorAll('[data-pop]')) i.value = f[i.dataset.pop];
+  el.querySelector('.err')?.remove(); if (cmd.error) { const p = document.createElement('p'); p.className = 'err'; p.textContent = cmd.error; el.querySelector('.body').appendChild(p); }
+  el.querySelector('[data-c=ok]').disabled = !!cmd.error;
+}
+const BAD_NUM = '数字か式（例: 1200/2）を入れてください';
+function leaveNum(inp, path) { if (!isFinite(parse(inp.value))) { toast(BAD_NUM); return; } live = { inp, path, cmd }; flushNum(); }
+function numsOk() {   // OK の前に、打ちかけの数を入れる。読めない数があれば止める
+  flushNum(); const bad = [...$('cmd').querySelectorAll('[data-num]'), ...($('dimbox').hidden ? [] : $('dimbox').querySelectorAll('input'))].find((i) => !isFinite(parse(i.value)));
+  if (bad) { toast(BAD_NUM); bad.focus(); bad.select(); } return !bad;
+}
 
 function cmdPanel() {
   ribbonState();
@@ -259,7 +283,7 @@ function cmdPanel() {
 }
 $('cmd').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || !cmd) return; const d = b.dataset, f = cmd.feat;
-  if (d.c === 'ok') okCmd(); else if (d.c === 'cancel') endCmd(false); else if (d.c === 'keep') { cmd = null; $('cmd').hidden = true; show(); }
+  if (d.c === 'ok') okCmd(); else if (d.c === 'cancel') endCmd(false); else if (d.c === 'keep') { cmd = null; $('cmd').hidden = true; show(); ribbonState(); }
   else if (d.field) { cmd.field = d.field; show(); cmdPanel(); }
   else if (d.clear) { f[d.clear] = Array.isArray(f[d.clear]) ? [] : null; cmd.field = d.clear; autoOp(); show(); cmdPanel(); }
   else if (d.axis) { f.axis = { o: d.axis }; nextField(); autoOp(); show(); cmdPanel(); }
@@ -269,13 +293,14 @@ $('cmd').addEventListener('click', (e) => {
 });
 $('cmd').addEventListener('change', (e) => {
   const t = e.target, d = t.dataset; if (!cmd) return; if (cmd.change) { cmd.change(t); return; }
-  if (d.num) setTimeout(() => cmd?.feat && readNum(t, d.num), 0); else if (d.pop) { cmd.feat[d.pop] = t.value; cmd.autoOp = false; show(); cmdPanel(); } else if (d.chk) { cmd.feat[d.chk] = t.checked; show(); cmdPanel(); }
+  if (d.num) leaveNum(t, d.num); else if (d.pop) { cmd.feat[d.pop] = t.value; cmd.autoOp = false; show(); cmdPanel(); } else if (d.chk) { cmd.feat[d.chk] = t.checked; show(); cmdPanel(); }
 });
-$('cmd').addEventListener('input', (e) => cmd?.input?.(e.target));
+$('cmd').addEventListener('input', (e) => { const t = e.target; if (cmd?.feat && t.dataset.num) liveNum(t, t.dataset.num); else cmd?.input?.(t); });
 function enterKey(inp, path) { if (readNum(inp, path) && !cmd.error) okCmd(); }
 $('cmd').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.num && cmd?.feat) { e.preventDefault(); enterKey(e.target, e.target.dataset.num); } });
 $('dimbox').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); enterKey(e.target, CMD[cmd.type].main); } });
-$('dimbox').addEventListener('change', (e) => { if (cmd?.feat) readNum(e.target, CMD[cmd.type].main); });
+$('dimbox').addEventListener('change', (e) => { if (cmd?.feat) leaveNum(e.target, CMD[cmd.type].main); });
+$('dimbox').addEventListener('input', (e) => { if (cmd?.feat) liveNum(e.target, CMD[cmd.type].main); });
 
 // ============================================================
 // 検査・挿入など（履歴に残らないコマンド）
@@ -297,7 +322,7 @@ $('cmd').addEventListener('pointerdown', (e) => {
 });
 $('cmd').addEventListener('dragstart', (e) => e.preventDefault());
 const SPECIAL = {
-  measure() { mpts = []; cmd = { type: 'measure', title: '測る', html: () => { if (mpts.length < 2) return `<p class="note">${mpts.length ? `1 点目: ${mpts[0].label}。2 点目をクリック` : '1 点目をクリック。端点・中点・円の中心にくっつきます'}</p>`; const d = V.sub(mpts[1].p, mpts[0].p).map(Math.abs); return `<div class="res">距離 <b>${fmtNum(V.len(d))}</b> mm<br>X ${fmtNum(d[0])}　Y ${fmtNum(d[1])}　Z ${fmtNum(d[2])}</div><p class="note">${mpts[0].label} → ${mpts[1].label}</p>`; } }; cmdPanel(); $('hint').textContent = '2 点をクリックして距離を測る'; ribbon(); },
+  measure() { mpts = []; cmd = { type: 'measure', title: '測る', html: () => { if (mpts.length < 2) return `<p class="note">${mpts.length ? `1 点目: ${mpts[0].label}。2 点目をクリック` : '1 点目をクリック。端点・中点・円の中心にくっつきます'}</p>`; const d = V.sub(mpts[1].p, mpts[0].p).map(Math.abs); return `<div class="res">距離 <b>${fmtNum(V.len(d))}</b> mm<br>X ${fmtNum(d[0])}　Y ${fmtNum(d[1])}　Z ${fmtNum(d[2])}</div><p class="note">${mpts[0].label} → ${mpts[1].label}</p>`; } }; cmdPanel(); $('hint').textContent = '2 点をクリックして距離を測る'; },
   section() {
     const all = [...stateAt(end()).bodies.values()]; if (!all.length) { toast('ボディがありません'); return; }
     const range = () => { const i = 'XYZ'.indexOf(sect.axis); return [Math.min(...all.map((s) => K.shapeInfo(s).bb[0][i])), Math.max(...all.map((s) => K.shapeInfo(s).bb[1][i]))]; }, mid = () => { const r = range(); sect.pos = Math.round((r[0] + r[1]) * 5) / 10; sect.flip = view.cam.position.clone().sub(view.ctl.target).toArray()['XYZ'.indexOf(sect.axis)] > 0; };   // 切り口がこちらを向く側を残す
@@ -429,7 +454,7 @@ addEventListener('keydown', (e) => {
   if (mod) { if (k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (k === 'y') { e.preventDefault(); redo(); } else if (k === 'o') { e.preventDefault(); openFile(); } return; }
   if (e.key === 'Enter' && cmd?.feat && !e.target.closest?.('button')) { okCmd(); return; }
   if (e.key === 'F6' || e.key === 'Home') { e.preventDefault(); view.home(); return; }
-  if (cmd?.feat && /^[0-9.\-]$/.test(e.key) && CMD[cmd.type].main) { const i = $('dimbox').hidden ? $('cmd').querySelector(`[data-num="${CMD[cmd.type].main}"]`) : $('dimbox').firstElementChild; if (i) { e.preventDefault(); i.focus(); i.value = e.key; } return; }
+  if (cmd?.feat && /^[0-9.\-]$/.test(e.key) && CMD[cmd.type].main) { const i = $('dimbox').hidden ? $('cmd').querySelector(`[data-num="${CMD[cmd.type].main}"]`) : $('dimbox').firstElementChild; if (i) { e.preventDefault(); i.focus(); i.value = e.key; liveNum(i, CMD[cmd.type].main); } return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { delSel(); return; }
   if (!e.altKey && KEYS[k]) { e.preventDefault(); startCmd(KEYS[k]); }
 });
@@ -580,7 +605,7 @@ function exportFile(kind, ids) {
 }
 function exportDialog(pre) {
   const ids = [...stateAt(end()).bodies.keys()]; if (!ids.length) { toast('書き出すボディがありません'); return; } const on = Array.isArray(pre) ? pre : ids.filter((b) => visible(b) && !/_door$/.test(b));
-  dlg.innerHTML = `<h3>書き出し</h3>${ids.map((b) => `<label class="row"><input type="checkbox" value="${b}" ${on.includes(b) ? 'checked' : ''}><span>${esc(bodyName(b))}</span></label>`).join('')}<p class="note">STL・3MF は 3D プリント用（mm、曲面の誤差 0.01mm）。STEP は Fusion などで続きを編集する用です。向きは画面のままなので、印刷の向きはスライサーで変えてください。</p><div class="btns"><button class="cancel">閉じる</button><button data-x="stl">STL</button><button data-x="3mf">3MF</button><button class="primary" data-x="step">STEP</button></div>`;
+  dlg.innerHTML = `<h3>書き出し</h3>${ids.map((b) => `<label class="row"><input type="checkbox" value="${b}" ${on.includes(b) ? 'checked' : ''}><span>${esc(bodyName(b))}</span></label>`).join('')}<p class="note">STL・3MF は 3D プリント用（mm、曲面の誤差 0.01mm）。STEP は Fusion などで続きを編集する用です。向きは画面のままなので、印刷の向きはスライサーで変えてください。</p><div class="btns"><button class="cancel">閉じる</button><button data-x="step">STEP</button><button data-x="stl">STL</button><button class="primary" data-x="3mf">3MF</button></div>`;
   for (const b of dlg.querySelectorAll('[data-x]')) b.addEventListener('click', () => { const r = exportFile(b.dataset.x, [...dlg.querySelectorAll('input:checked')].map((i) => i.value)); if (!r) { toast('ボディを選んでください'); return; } save(r.data, r.name, 'application/octet-stream'); toast(`${r.name} を書き出しました`); dlg.close(); }); dlg.showModal();
 }
 function helpDialog() {

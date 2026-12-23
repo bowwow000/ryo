@@ -892,7 +892,9 @@ const hud = {
     }
     if (sp && lastPointerType === 'touch') { this.el.style.transform = 'translate(8px, 8px)'; return; }   // 指: 次のタップの邪魔にならないよう左上に
     if (sp) {
-      const x = Math.min(sp.x + 18, W - this.el.offsetWidth - 6), y = Math.min(sp.y + 18, H - this.el.offsetHeight - 6);
+      const w = this.el.offsetWidth, h = this.el.offsetHeight, y = Math.max(4, Math.min(sp.y + 18, H - h - 6)); let x = Math.min(sp.x + 18, W - w - 6);
+      const pal = $('#palette').getBoundingClientRect(), o = cv.getBoundingClientRect();   // パレットの下に隠れるときは、その左へ
+      if (pal.width && x + w > pal.left - o.left && x < pal.right - o.left && y < pal.bottom - o.top && y + h > pal.top - o.top) x = pal.left - o.left - w - 8;
       this.el.style.transform = `translate(${Math.max(4, x)}px, ${Math.max(4, y)}px)`;
     }
   },

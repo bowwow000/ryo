@@ -3,7 +3,7 @@
 // 2D ベクトル・幾何ユーティリティ
 // ============================================================
 // アプリのバージョン（2D・3D の画面で共通に使う）。左 = 使い方が大きく変わる・前のファイルが開けない / 中 = 機能やテンプレートが増えた / 右 = 直しだけ
-const APP_VER = { cad: '0.22.0', cad3d: '0.18.0' };
+const APP_VER = { cad: '0.22.1', cad3d: '0.18.1' };
 // 画面に出す形: Ver. 0.9.0（12/23 9:00）。stamp = 公開した日時 [年, 月, 日, 時, 分]（UTC）
 const verText = (app, stamp) => `Ver. ${APP_VER[app]}（${new Date(Date.UTC(+stamp[0], stamp[1] - 1, +stamp[2], +stamp[3], +stamp[4])).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`;
 const APP_OWNER = 'Takami Kogyo Co., Ltd.';
@@ -161,7 +161,7 @@ function cylSvg(c, size = '') {
 const TPL_MAKERS = [['NLS', 'NLS（日本ロックサービス）'], ['JL', 'JL（日本ロックセキュリティ）'], ['MIWA', 'MIWA（美和ロック）'], ['GOAL', 'GOAL（ゴール）']];
 let tplMaker = '';
 const tplMakerOf = (t) => t.name.split(' ')[0], tplMakerHit = (t) => !tplMaker || tplMakerOf(t) === tplMaker;
-const tplMakerSelect = (all) => `<div style="display:flex;gap:6px;margin:0 0 6px"><select name="maker" class="tpl-maker" style="font:inherit;font-size:13px;flex:1;min-width:0;box-sizing:border-box;padding:7px 8px;margin:0;border:1px solid #cfd6de;border-radius:4px;background:#fff" aria-label="メーカー">${[['', 'すべてのメーカー'], ...TPL_MAKERS].map(([v, l]) => `<option value="${v}" ${v === tplMaker ? 'selected' : ''}>${l} ${all.filter((t) => !v || tplMakerOf(t) === v).length} 点</option>`).join('')}</select><button type="button" class="tpl-fold" style="font:inherit;white-space:nowrap;font-size:12px;margin:0;padding:0 10px;border:1px solid #cfd6de;border-radius:4px;background:#fff;color:#1b63c6;cursor:pointer">すべて折りたたむ</button></div>`;
+const tplMakerSelect = (all) => `<div style="display:flex;gap:6px;margin:0 0 6px"><select name="maker" class="tpl-maker" style="font:inherit;font-size:13px;flex:1;min-width:0;box-sizing:border-box;padding:7px 8px;margin:0;border:1px solid #cfd6de;border-radius:4px;background:#fff" aria-label="メーカー">${[['', 'すべてのメーカー'], ...TPL_MAKERS].filter(([v]) => !v || v === tplMaker || all.some((t) => tplMakerOf(t) === v)).map(([v, l]) => `<option value="${v}" ${v === tplMaker ? 'selected' : ''}>${l} ${all.filter((t) => !v || tplMakerOf(t) === v).length} 点</option>`).join('')}</select><button type="button" class="tpl-fold" style="font:inherit;white-space:nowrap;font-size:12px;margin:0;padding:0 10px;border:1px solid #cfd6de;border-radius:4px;background:#fff;color:#1b63c6;cursor:pointer">すべて折りたたむ</button></div>`;
 // 一覧を「メーカー 種類」ごとの折りたたみにする。閉じたものはブラウザにおぼえる。文字で絞り込んでいる間は全部開く
 const TPL_FOLD_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.tplfold' : 'sketchcad.tplfold';
 const tplFold = new Set((() => { try { const v = JSON.parse(localStorage.getItem(TPL_FOLD_KEY)); return Array.isArray(v) ? v : []; } catch { return []; } })());

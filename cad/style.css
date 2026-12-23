@@ -285,7 +285,7 @@ button { font: inherit; color: inherit; }
 
 /* ---------- 3D 版の中のスケッチ画面（?embed=1）---------- */
 html.embed, html.embed body, html.embed #cv { background: transparent; }
-html.embed .app-title, html.embed #tabs, html.embed #sheet-edit { display: none; }
+html.embed .app-title, html.embed #tabs, html.embed #sheet-edit, html.embed #st-ver { display: none; }
 @media (max-width: 760px) { html.embed #status { display: none; } }
 #tidy-opts.rec { width: 360px; max-width: calc(100vw - 24px); max-height: calc(100% - 24px); overflow-y: auto; box-sizing: border-box; }
 #tidy-opts.rec select { width: 100%; margin-bottom: 4px; }
