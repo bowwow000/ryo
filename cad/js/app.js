@@ -2623,17 +2623,13 @@ function sheetDialog(edit) {
 }
 function closeNewDialog() { const d = $('#new-dlg'); if (d) d.remove(); if (typeof cv !== 'undefined') cv.focus(); }
 const FILE_EXT = '.lsc2';   // 3D 版は .lsc3（どちらも中身は JSON）。前の版の .json もそのまま開ける
-function saveFile() {
-  download(fileName + FILE_EXT, JSON.stringify(doc, null, 1), 'application/octet-stream');   // application/json だと .json を付け足すブラウザがある
-  toast('保存しました（' + fileName + FILE_EXT + '）');
-}
 function exportDxfFile() {
   const bytes = exportDXF({ dims: settings.dxfDims, construction: settings.dxfCons, textH: settings.textH * settings.scale });
   download(fileName + '.dxf', new Blob([bytes], { type: 'application/dxf' }));
   toast('DXF を書き出しました（' + fileName + '.dxf）');
 }
-function openFile() { $('#file-open').value = ''; $('#file-open').click(); }
-async function onFileChosen(file) {
+// h = Chrome・Edge で開いたときの、上書き用のファイル（.lsc2 だけ）
+async function onFileChosen(file, h) {
   if (!file) return;
   const name = file.name.replace(/\.[^.]+$/, '');
   const buf = await file.arrayBuffer();
@@ -2654,7 +2650,7 @@ async function onFileChosen(file) {
     const before = snapshot();
     doc = d; if (!doc.pts.O) doc.pts.O = { id: 'O', x: 0, y: 0, fixed: true };
     ensureLayers();
-    fileName = name;
+    fileName = name; if (h && file.name.toLowerCase().endsWith(FILE_EXT)) bindFile(h);
     if (fresh) autosave(); else pushUndo(before);
     sel.clear(); reanalyze(); renderLayers(); fitView();
     toast('開きました: ' + file.name);
@@ -2845,6 +2841,7 @@ const SVG = {
   new: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
   open: '<path d="M3 6h6l2 2h10v11H3z"/>',
   save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+  saveas: '<path d="M12 20H5V4h11l3 3v4"/><path d="M8 4v5h7V4M8 20v-6h4"/><path d="M14 21l.7-2.8 4.8-4.8 2.1 2.1-4.8 4.8z"/>',
   dxf: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>',
   tidy: '<path d="M4 20l9-9M14 4l1 2.5L17.5 7.5 15 8.5 14 11l-1-2.5L10.5 7.5 13 6.5zM19 13l.6 1.4L21 15l-1.4.6L19 17l-.6-1.4L17 15l1.4-.6z"/>',
   print: '<path d="M7 9V4h10v5M7 17H4v-7a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v7h-3"/><path d="M7 14h10v6H7z"/>',
@@ -2881,7 +2878,8 @@ const RIBBON = [
     { id: 'new', label: '新規', icon: 'new', act: newFile },
     { id: 'open', label: '開く', icon: 'open', act: openFile, key: 'Ctrl+O', tip: '図面（.lsc2・前の .json）または DXF を開く' },
     { id: 'tpl', label: 'テンプレ', icon: 'tpl', act: () => templateDialog(), tip: 'テンプレート（エスカッションなど）を新しい図面で開く／今の図面に別レイヤーで追加' },
-    { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S' },
+    { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S', tip: '前に保存したファイルに上書きする。まだ保存していない図面は、名前と場所を選ぶ' },
+    { id: 'saveas', label: '別名で保存', lines: '別名で<br>保存', icon: 'saveas', act: saveFileAs, key: 'Ctrl+Shift+S', tip: '名前と場所を選んで、新しいファイルに保存する' },
     { id: 'dxf', label: 'DXF', icon: 'dxf', act: exportDxfFile, tip: 'DXF 出力: JWCAD などで開ける DXF に書き出し' },
     { id: 'print', label: '印刷', icon: 'print', act: () => printDrawing(), tip: '図枠の用紙サイズ・縮尺どおりに印刷（PDF 保存も）  Ctrl+P' },
   ] },
@@ -3236,7 +3234,7 @@ window.addEventListener('keydown', (ev) => {
     if (kl === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
     else if (kl === 'y') { ev.preventDefault(); redo(); }
     else if (EMBED && 'spo'.includes(kl)) ev.preventDefault();   // 保存・印刷・開くは 3D 版の側で
-    else if (kl === 's') { ev.preventDefault(); saveFile(); }
+    else if (kl === 's') { ev.preventDefault(); if (ev.shiftKey) saveFileAs(); else saveFile(); }
     else if (kl === 'p') { ev.preventDefault(); printDrawing(); }
     else if (kl === 'o') { ev.preventDefault(); openFile(); }
     else if (kl === 'a') { ev.preventDefault(); selectAll(); }
@@ -3266,7 +3264,7 @@ window.addEventListener('resize', resize);
 $('#file-open').addEventListener('change', (ev) => onFileChosen(ev.target.files[0]));
 // ドラッグ＆ドロップで開く
 stage.addEventListener('dragover', (ev) => { ev.preventDefault(); });
-stage.addEventListener('drop', (ev) => { ev.preventDefault(); onFileChosen(ev.dataTransfer.files[0]); });
+stage.addEventListener('drop', (ev) => { ev.preventDefault(); const f = ev.dataTransfer.files[0], h = ev.dataTransfer.items?.[0]?.getAsFileSystemHandle?.(); Promise.resolve(h).catch(() => null).then((x) => onFileChosen(f, x)); });
 
 // ============================================================
 // タブ（複数の図面を同時に開く）
@@ -3336,13 +3334,14 @@ function newTab(name, d) {
 const isBlankDoc = () => !Object.keys(doc.ents).length;
 // ファイルを開く・新規作成の行き先: 今のタブが空ならそこ、何かあれば新しいタブ。新しいタブなら true
 function useTabFor(name) {
-  if (isBlankDoc()) { fileName = name; undoStack.length = 0; redoStack.length = 0; return true; }
+  if (isBlankDoc()) { unbindFile(); fileName = name; undoStack.length = 0; redoStack.length = 0; return true; }
   newTab(name); return true;
 }
 function closeTab(i) {
   const t = tabs[i]; if (!t) return;
   const d = i === tabIdx ? doc : t.doc;
   if (Object.keys(d.ents).length && !confirm(`「${i === tabIdx ? fileName : t.name}」を閉じますか？\n（保存していない内容は消えます）`)) return;
+  unbindFile(t);
   try { localStorage.removeItem(tabDocKey(t)); } catch { /* */ }
   if (tabs.length === 1) {   // 最後の1枚は空の図面にする
     tabs[0] = newTabRec('図面1'); undoStack.length = 0; redoStack.length = 0; loadTab(0); saveTabDoc(); return;
@@ -3434,7 +3433,7 @@ if (!EMBED && 'serviceWorker' in navigator && location.protocol !== 'file:') {
 if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) $('#file-open').removeAttribute('accept');
 // インストールしたアプリ: .lsc2 のファイルをダブルクリックで開いたとき
 if (!EMBED && 'launchQueue' in window) {
-  window.launchQueue.setConsumer(async (q) => { for (const h of q.files || []) try { await onFileChosen(await h.getFile()); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); } });
+  window.launchQueue.setConsumer(async (q) => { for (const h of q.files || []) try { await onFileChosen(await h.getFile(), h); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); } });
 }
 // ---------- このアプリについて（ロゴをクリック）----------
 const APP_OWNER = 'Takami Kogyo Co., Ltd.';
