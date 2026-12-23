@@ -1,6 +1,6 @@
 'use strict';
 // ============================================================
-// レイヤーの複数選択: レイヤー欄のチェックで選び、中の図形をまとめて動かす・コピーする・隠す・削除する
+// レイヤーの複数選択: レイヤー欄のチェックで選び、中の図形をまとめて動かす・コピーする・削除する
 //   チェックは画面だけのもの（図面には保存しない）
 // ============================================================
 let laySel = new Set(), laySelLast = null;
@@ -85,15 +85,13 @@ function renderLaySel() {
   if (cl) for (const [k, f] of [['put', () => pasteClip(clipAfter().id)], ['same', () => pasteAt({ x: 0, y: 0 }, clipAfter().id)], ['x', () => { clipboard = null; if (tool.name === 'paste') setTool('select'); renderLaySel(); }]]) cb.querySelector(`[data-c="${k}"]`).addEventListener('click', f);
   for (const id of [...laySel]) if (!doc.layers.some((l) => l.id === id)) laySel.delete(id);
   bar.hidden = !laySel.size; if (!laySel.size) { bar.innerHTML = ''; return; }
-  const ls = doc.layers.filter((l) => laySel.has(l.id)), hid = ls.some((l) => l.visible === false);
+  const ls = doc.layers.filter((l) => laySel.has(l.id));
   bar.innerHTML = `<div><b>${ls.length}</b> レイヤーを選択中<button data-l="all">全部</button><button data-l="none">選択をやめる</button></div>
-    <div class="ls-act three"><button data-l="pick" title="中の図形を、図面の上でまとめて選ぶ">選択</button><button data-l="copy" title="レイヤーごとコピーする（Ctrl+C）。別のタブにも貼り付けられる">コピー</button><button data-l="move" title="図面の上で、基準点 → 移動先をクリックして、まとめて動かす">移動</button><button data-l="hide">${hid ? '表示' : '隠す'}</button><button data-l="del" class="danger">削除</button></div>`;
+    <div class="ls-act four"><button data-l="pick" title="中の図形を、図面の上でまとめて選ぶ">選択</button><button data-l="copy" title="レイヤーごとコピーする（Ctrl+C）。別のタブにも貼り付けられる">コピー</button><button data-l="move" title="図面の上で、基準点 → 移動先をクリックして、まとめて動かす">移動</button><button data-l="del" class="danger">削除</button></div>`;
   const act = {
     all: () => { laySel = new Set(doc.layers.map((l) => l.id)); laySelShapes(); renderLayers(); redraw(); },
     none: () => { laySelReset(); sel.clear(); renderLayers(); redraw(); },
     pick: laySelPick, move: laySelMove, copy: laySelCopy, del: laySelDelete,
-    hide: () => { const ids = new Set(laySel); if (!hid && ids.has(doc.curLayer)) { const o = doc.layers.find((l) => !ids.has(l.id) && !l.locked); if (!o) { toast('作図するレイヤーが 1 つは要るので、全部は隠せません'); return; } }
-      commit(() => { if (!hid && ids.has(doc.curLayer)) { doc.curLayer = doc.layers.find((l) => !ids.has(l.id) && !l.locked).id; } for (const l of doc.layers) if (ids.has(l.id)) l.visible = hid; ensureLayers(); }); if (hid) laySelShapes(); else sel.clear(); renderLayers(); redraw(); },
   };
   bar.querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => act[b.dataset.l](b)));
 }

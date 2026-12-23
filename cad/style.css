@@ -217,7 +217,7 @@ button { font: inherit; color: inherit; }
 :is(#lay-sel, #lay-clip) button { padding: 3px 6px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 11.5px; cursor: pointer; white-space: nowrap; } :is(#lay-sel, #lay-clip) button:hover { background: var(--accent-bg); }
 :is(#lay-sel, #lay-clip) div:first-child button { border: 0; background: none; padding: 1px 3px; color: var(--accent); } :is(#lay-sel, #lay-clip) [data-l=all] { margin-left: auto; }
 :is(#lay-sel, #lay-clip) > div:first-child { white-space: nowrap; } :is(#lay-sel, #lay-clip) .ls-act { margin-top: 4px; } :is(#lay-sel, #lay-clip) .ls-act button { flex: 1 1 auto; } :is(#lay-sel, #lay-clip) .danger { color: #c92a2a; }
-#lay-sel .three { display: grid; grid-template-columns: repeat(3, 1fr); } #lay-sel .three button { padding: 4px 2px; }
+#lay-sel .four { display: grid; grid-template-columns: repeat(4, 1fr); } #lay-sel .four button { padding: 4px 2px; }
 #lay-clip > .note { display: block; margin: 3px 0 0; line-height: 1.5; color: var(--sub); overflow-wrap: anywhere; }
 #lay-clip [data-c=x] { margin-left: auto; }
 .lay-row.cur { background: var(--accent-bg); }
