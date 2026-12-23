@@ -3383,7 +3383,7 @@ function renderTabs() {
   bar.appendChild(add);
 }
 function initTabs() {
-  if (EMBED) { $('#pal-toggle').textContent = 'スケッチパレット'; tabs.push(newTabRec('スケッチ')); return 0; }   // 3D 版の中では「スケッチ」のまま
+  if (EMBED) { tabs.push(newTabRec('スケッチ')); return 0; }   // 3D 版の中では「スケッチ」のまま
   const idx = safeJSON(localStorage.getItem(TABS_KEY));
   if (idx && Array.isArray(idx.tabs) && idx.tabs.length) {
     for (const r of idx.tabs) {
