@@ -92,26 +92,13 @@ function placeScrews(l, gap, r) {
 // 新しい錠を候補 o の位置へ動かす。フロントとストライクの正面図は、前の錠の同じ部品に重ねる（o.keep なら上下だけ動かす）
 function placeLock(old, neu, o) {
   if (layerById(neu.id).locked) { toast(`レイヤー「${neu.layer}」がロックされています。外してから押してください`); return false; }
-  const pts = new Set(), mine = (id) => doc.ents[id] && doc.ents[id].layer === neu.id;
-  for (const id in doc.ents) if (mine(id)) for (const p of entPts(doc.ents[id])) pts.add(p);
-  for (const [p, l] of userPtLayers()) if (l === neu.id) pts.add(p);
+  const { pts, part, at, cut } = lockSplit(neu);
   if (pts.has('O') || Object.values(doc.ents).some((e) => e.layer !== neu.id && entPts(e).some((p) => pts.has(p)))) { toast(`${neu.short} の点が、原点かほかのレイヤーの図形とくっついています。点を右クリックして切り離してから押してください`, 6000); return false; }
-  // 左右がつながった点の組（ケース・フロント・ストライク）に分ける。高さだけの拘束ではつながない
-  const up = new Map([...pts].map((p) => [p, p])), root = (p) => { while (up.get(p) !== p) p = up.get(p); return p; }, join = (l) => l.forEach((p) => up.set(root(p), root(l[0])));
-  for (const id in doc.ents) if (mine(id)) join(entPts(doc.ents[id]));
-  const cut = [];
-  for (const c of Object.values(doc.cons)) {
-    const ps = conPts(c), es = conEnts(c), inn = [...ps.map((p) => pts.has(p)), ...es.map(mine)]; if (!inn.some(Boolean)) continue;
-    if (!inn.every(Boolean)) { cut.push(c.id); continue; }   // ほかの図形とのつながりは、動かすと矛盾するので外す
-    if (!['hor', 'vdist', 'equal', 'rad', 'dia'].includes(c.type)) join([...ps, ...es.flatMap((e) => entPts(doc.ents[e]))]);
-  }
-  const dx = o.x - neu.x, dy = o.y - neu.y, shift = new Map(), side = Object.values(doc.ents).filter((e) => mine(e.id) && isCirc(e) && Math.abs(PT(e.c).x - neu.x) < 0.05).map((e) => root(e.c));
-  if (!o.keep) for (const f of [(l) => placeScrews(l, l.q.front.H - 2 * l.q.screw[0], l.q.screw[1] / 2), (l) => l.q.strike && placeScrews(l, l.q.strike.H - 2 * l.q.strike.screw[0], l.q.strike.screw[1] / 2)]) {
-    const a = f(old), b = f(neu); if (a && b && !side.includes(root(b.c)) && !shift.has(root(b.c))) shift.set(root(b.c), a.x - b.x);
-  }
+  const dx = o.x - neu.x, dy = o.y - neu.y, shift = {}, to = o.keep ? {} : lockSplit(old).at;
+  for (const n of ['front', 'strike']) if (at[n] !== undefined && to[n] !== undefined) shift[n] = to[n] - at[n];
   return commit(() => {
     for (const id of cut) delete doc.cons[id];
-    for (const p of pts) { const s = shift.get(root(p)); PT(p).x += s === undefined ? dx : s; PT(p).y += dy; }
+    for (const p of pts) { PT(p).x += shift[part(p)] ?? dx; PT(p).y += dy; }
     placeHatch(old, neu, o.y, hatchOn() && Math.abs(o.x - neu.x - old.tip + neu.tip) < 0.5);
   }) && (renderLayers(), { cut: cut.length });
 }
@@ -122,15 +109,15 @@ const placeShort = (old, neu) => {
 };
 // 候補のボタンと、上下にずらす欄。done = 動かしたあと
 function placePanel(box, old, neu, opts, done) {
-  const at = (o) => Math.abs(o.x - neu.x) < 0.05 && Math.abs(o.y - neu.y) < 0.05;
+  const at = (o) => (sideOn || Math.abs(o.x - neu.x) < 0.05) && Math.abs(o.y - neu.y) < 0.05;
   box.innerHTML = opts.length ? `<div class="rec-list">${opts.map((o, i) => {
     const t = [o.names.length ? `${placeNames(o.names)}で合わせる` : '', o.hide ? `${o.hide}（${o.from}から ${fmtNum(Math.abs(o.off), 1)} mm ${o.off > 0 ? '上' : '下'}）` : ''].filter(Boolean).join(' = ');
     return `<button data-at="${i}" class="${at(o) ? 'on' : ''}"><b>${escHtml(t)}${i ? '' : ` <em>${opts.lever ? '基本' : 'おすすめ'}</em>`}${at(o) ? '（いまの位置）' : ''}</b>${placeSeenHtml(o.seen)}<span>エスカッション: ${escHtml(o.rank < 2 ? `${o.esc.t.name}（${o.rank ? '穴の加工が要る' : 'そのまま合いそう'}）` : '合う品なし → 自作')}</span></button>`;
   }).join('')}</div>${placeShort(old, neu)}`
     : '<div class="note">2 つの錠の左右の向きが逆です。「ミラー」で向きをそろえると、置き方を選べます。</div>';
   box.querySelectorAll('[data-at]').forEach((x) => x.addEventListener('click', () => {
-    const o = opts[+x.dataset.at], r = placeLock(old, neu, o); if (!r) return;
-    toast(`${neu.short} を重ねました。このあと「上下にずらす」で高さを変えられます${r.cut ? `（ほかの図形との拘束 ${r.cut} 個は外しました）` : ''}`); done();
+    const o = opts[+x.dataset.at], r = sideOn ? placeSide(old, neu, o.y, sideParts()) : placeLock(old, neu, o); if (!r) return;
+    toast(`${neu.short} を${sideOn ? '並べ' : '重ね'}ました。このあと「上下にずらす」で高さを変えられます${r.cut ? `（ほかの図形との拘束 ${r.cut} 個は外しました）` : ''}`); done();
   }));
 }
 // 上下にずらす: 基準（ハンドルかシリンダー）の高さの差を、数字か ▲▼ で変える
@@ -148,25 +135,36 @@ TOOLS.place = () => {
   const panel = () => {
     if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; box.className = 'cmp rec'; stage.appendChild(box); }
     const [a, b] = pair.map((i) => locks[i]), opts = placeOptions(a, b);
+    box.classList.toggle('side', sideOn);
     box.innerHTML = `<div class="ttl">おすすめ配置 <span class="scope">前の錠 → 新しい錠</span></div>${pairHtml(locks, pair)}
-      <div class="note">${escHtml(b.short)} を動かして、${escHtml(a.short)} の扉の先端に重ねます。高さを選んでください。</div>
+      <div class="lv view"><button data-side="" class="${sideOn ? '' : 'on'}">重ねる</button><button data-side="1" class="${sideOn ? 'on' : ''}">並べて比較</button></div>
+      ${sideOn ? `<div class="side-parts"><span>並べる部品</span>${SIDE_PARTS.map(([k, t]) => `<label><input type="checkbox" data-part="${k}" ${sideParts()[k] ? 'checked' : ''}> ${t}</label>`).join('')}</div>${sideTable(a, b)}`
+        : `<div class="note">${escHtml(b.short)} を動かして、${escHtml(a.short)} の扉の先端に重ねます。高さを選んでください。</div>`}
       <div class="at"></div><div class="updown"></div>
-      <label class="hat"><input type="checkbox" ${hatchOn() ? 'checked' : ''}> 元穴の見える所をハッチで図面に入れる</label>
+      ${sideOn ? '' : `<label class="hat"><input type="checkbox" ${hatchOn() ? 'checked' : ''}> 元穴の見える所をハッチで図面に入れる</label>`}
       <div class="btns"><button class="go">おすすめエスカへ</button><button class="cancel">閉じる</button></div>
       <div class="note">ストライクは標準の品の寸法で比べています。枠の形と扉の下がりは、実物で確かめてください。</div>`;
     pairBind(box, locks, (p) => { pair = p; panel(); });
     placePanel(box.querySelector('.at'), a, b, opts, () => { again(); show(); });
     placeNudge(box.querySelector('.updown'), a, b, (what) => { again(); box?.querySelector(`.updown ${what}`)?.focus(); });
-    box.querySelector('.hat input').addEventListener('change', (ev) => {
+    box.querySelectorAll('[data-side]').forEach((x) => x.addEventListener('click', () => setSide(!!x.dataset.side)));
+    box.querySelectorAll('[data-part]').forEach((x) => x.addEventListener('change', () => { settings.sideParts = { ...sideParts(), [x.dataset.part]: x.checked }; saveSettings(); setSide(true); }));
+    box.querySelector('.hat input')?.addEventListener('change', (ev) => {
       settings.seenHatch = ev.target.checked; saveSettings(); const over = Math.abs(a.tip - b.tip) < 0.5;
       if (hatchOn() ? over : doc.layers.some((l) => l.name === SEEN_LAYER)) commit(() => placeHatch(a, b, b.y, hatchOn())); renderLayers(); redraw();
     });
-    box.querySelector('.go').addEventListener('click', () => { lockPair = [a.id, b.id]; setTool('recommend'); }); box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
+    box.querySelector('.go').addEventListener('click', () => { lockPair = [a.id, b.id]; if (sideOn && opts.length && !setSide(false)) return; setTool('recommend'); }); box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
+  };
+  // 重ねる・並べるの切り替え。高さは今のまま（まだ合わせていないときは、いちばんのおすすめの高さ）
+  const setSide = (on) => {
+    const [a, b] = pair.map((i) => locks[i]), opts = placeOptions(a, b), y = sideOn || Math.abs(a.tip - b.tip) < 0.5 || !opts.length ? b.y : opts[0].y, was = sideOn;
+    const ok = on ? placeSide(a, b, y, sideParts()) : !opts.length || placeLock(a, b, { x: opts[0].x, y });
+    sideOn = ok ? on : was; again(); if (ok) show(); return !!ok;
   };
   // 重ねた錠を、この画面と右のパレットの間に見せる
   const show = () => {
     const x0 = box.offsetLeft + box.offsetWidth + 40, pal = $('#palette'), x1 = (pal && !pal.classList.contains('collapsed') && pal.offsetWidth ? pal.offsetLeft : W) - 60; if (x1 - x0 < 200) return;
-    const ids = pair.map((i) => locks[i].id), ps = Object.values(doc.ents).filter((e) => ids.includes(e.layer) && isGeo(e)).flatMap(entPts).map(PT), xs = ps.map((p) => p.x), ys = ps.map((p) => p.y);
+    const ids = pair.map((i) => locks[i].id), ps = Object.values(doc.ents).filter((e) => ids.includes(e.layer) && isGeo(e)).flatMap(entPts).map(PT), xs = [...ps.map((p) => p.x), ...(sideOn ? pair.flatMap((i) => Object.values(lockSplit(locks[i]).box).flat()) : [])], ys = ps.map((p) => p.y);
     const a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys), ok = [toS({ x: a, y: d }), toS({ x: b, y: c })]; if (ok[0].x >= x0 && ok[1].x <= x1 + 20 && ok[0].y > 20 && ok[1].y < H - 60) return;
     view.s = Math.min((x1 - x0) / (b - a), (H - 170) / (d - c)); view.cx = (a + b) / 2 + (W / 2 - (x0 + x1) / 2) / view.s; view.cy = (c + d) / 2 - 20 / view.s; redraw();
   };
@@ -174,9 +172,9 @@ TOOLS.place = () => {
   const again = () => { lockPair = pair.map((i) => locks[i].id); locks = findLocks(); if (locks.length < 2) { setTool('select'); return; } pair = pairOf(locks); panel(); redraw(); };
   return {
     hint: 'おすすめ配置: 前の錠 → 新しい錠の向きを選び、高さの候補を押すと、新しい錠が重なります。「上下にずらす」で高さを変えられます（Esc で閉じる）',
-    start() { locks = findLocks(); if (locks.length < 2) { toast(LOCK_NEED, 6000); setTool('select'); return; } sel.clear(); pair = pairOf(locks); panel(); redraw(); },
+    start() { locks = findLocks(); if (locks.length < 2) { toast(LOCK_NEED, 6000); setTool('select'); return; } sel.clear(); pair = pairOf(locks); if (isOver(...pair.map((i) => locks[i]))) sideOn = false; panel(); redraw(); },
     stop() { if (box) box.remove(); box = null; },
-    reset: () => { if (box) again(); },
-    move() {}, down() {}, draw() {},
+    reset: () => { if (!box) return; locks = findLocks(); if (locks.length > 1 && isOver(...pairOf(locks).map((i) => locks[i]))) sideOn = false; again(); },
+    move() {}, down() {}, draw() { if (sideOn && box) drawSide(...pair.map((i) => locks[i])); },
   };
 };

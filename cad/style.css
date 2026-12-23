@@ -296,6 +296,8 @@ html.embed .app-title, html.embed #tabs, html.embed #sheet-edit { display: none;
 #tidy-opts .nudge span { white-space: nowrap; }
 #tidy-opts .nudge { display: flex; align-items: center; gap: 3px; margin: 6px 0 2px; font-size: 11.5px; } #tidy-opts .nudge input { width: 42px; font-size: 12px; padding: 4px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; }
 #tidy-opts .nudge button { padding: 4px 9px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; cursor: pointer; font-size: 11px; }
+#tidy-opts .side-parts { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; font-size: 11.5px; } #tidy-opts .side-parts label { gap: 2px; } #tidy-opts .side-parts input { margin: 0 1px 0 0; } #tidy-opts.side .rec-list { max-height: min(24vh, 230px); } #tidy-opts .side-parts span { color: var(--sub); font-size: 11px; }
+#tidy-opts .side-tbl { width: 100%; margin-top: 5px; border-collapse: collapse; font-size: 11px; line-height: 1.35; } #tidy-opts .side-tbl th { text-align: left; font-weight: 600; } #tidy-opts .side-tbl td, #tidy-opts .side-tbl th { padding: 2px 4px; border-bottom: 1px solid #edf0f3; }
 #tidy-opts .hat { margin: 6px 0; font-size: 12px; }
 #tidy-opts .seen { font-size: 11.5px; line-height: 1.5; } #tidy-opts .rec .ok, #tidy-opts.rec span.ok { color: #2b8a3e; } #tidy-opts.rec span.warn { color: #c26a00; } #tidy-opts.rec span.bad { color: #c92a2a; }
 #tidy-opts .own-tab { margin: 6px 0; }
