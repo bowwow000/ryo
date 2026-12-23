@@ -9,7 +9,7 @@ const SHELL = [
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './js/app.js', './js/kernel.js', './js/regions.js', './js/text.js', './js/view.js', './js/export.js', './js/case-data.js',
   './js/fit.js', './js/profile.js', './js/solid.js', './js/step.js',
-  '../cad/logo.svg', '../cad/js/geom.js', '../cad/js/model.js', '../cad/js/dxf.js', '../cad/js/esc-data.js', '../cad/js/strike-data.js',
+  '../cad/logo.svg', '../cad/js/geom.js', '../cad/js/model.js', '../cad/js/dxf.js', '../cad/js/esc-data.js', '../cad/js/strike-data.js', '../cad/js/ribbon.js', '../cad/ribbon.css',
 ];
 // 番号は index.html・app.js・text.js・fit.html と同じにする（ちがっても、次に開いたときに正しいものが入る）
 const VENDOR = ['three.js?v=2', 'replicad.js?v=1.2.2', 'opencascade.js?v=1.2.1', 'opencascade.wasm?v=1.2.1', 'mplus1p-bold.ttf?v=1', 'manifold.js?v=4.0.0', 'manifold.wasm?v=4.0.0'].map((x) => './vendor/' + x);

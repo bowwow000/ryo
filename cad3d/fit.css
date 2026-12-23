@@ -13,6 +13,9 @@ button.on { background: var(--accent-bg); border-color: #9cc1ef; color: #124f9f;
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 #bar { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--bar); border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; user-select: none; }
+#b-back { position: sticky; left: 0; z-index: 1; flex: none; padding: 7px 12px; border-radius: 5px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; white-space: nowrap; } #b-back:hover { background: #1558b5; } #b-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#b-undo { font-size: 16px; line-height: 1; padding: 6px 10px; }
+@media (max-width: 760px) { #b-back span { display: none; } }
 .app-title { display: flex; align-items: center; gap: 5px; text-decoration: none; margin-right: 6px; white-space: nowrap; }
 .app-title img { width: 32px; height: 32px; }
 .wm { display: flex; flex-direction: column; line-height: 1; font-weight: 800; letter-spacing: -.2px; }

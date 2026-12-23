@@ -191,16 +191,29 @@ export class View {
     return best || (hit ? { p: hit.p, label: '面の上の点' } : null);
   }
   // ---------- 矢印（距離をつかんで変える）----------
-  setArrow(a) {   // { p, dir, d, on(d), k, g }
-    this.clear('arrow'); this.arrow = a; if (!a) { this.draw(); return; }
-    const m = (g) => { const x = new TH.Mesh(g, new TH.MeshBasicMaterial({ color: '#1d7bf0', depthTest: false, transparent: true })); x.renderOrder = 10; return x; };
-    this.shaft = m(new TH.CylinderGeometry(1.6, 1.6, 34, 12).translate(0, 17, 0)); this.head = m(new TH.ConeGeometry(6, 16, 20).translate(0, 42, 0)); this.g.arrow.add(this.shaft, this.head); this.draw();
+  setArrow(a) {   // { p, dir, d, on(d), k, g, color, free, tip }。並べて渡すと何本でも（移動の X・Y・Z）
+    this.clear('arrow'); this.arrows = a ? [a].flat() : []; this.arrow = Array.isArray(a) ? null : a;
+    for (const q of this.arrows) {
+      const g = new TH.Group(), L = q.free ? 58 : 34, m = (geo, color, o) => { const x = new TH.Mesh(geo, new TH.MeshBasicMaterial({ color, depthTest: false, transparent: true })); x.renderOrder = o; g.add(x); };
+      m(new TH.CylinderGeometry(3, 3, L + 1.4, 12).translate(0, L / 2, 0), '#ffffff', 9); m(new TH.ConeGeometry(8.4, 21, 20).translate(0, L + 7.6, 0), '#ffffff', 9);   // 同じような色の上でも見える白い縁取り
+      m(new TH.CylinderGeometry(1.6, 1.6, L, 12).translate(0, L / 2, 0), q.color || '#1d7bf0', 10); m(new TH.ConeGeometry(6, 16, 20).translate(0, L + 8, 0), q.color || '#1d7bf0', 10); this.g.arrow.add(g);
+    }
+    this.draw();
   }
   toEye() { return new TH.Vector3(0, 0, 1).applyQuaternion(this.cam.quaternion).toArray(); }
-  sizeArrow() { const a = this.arrow; if (!a) return; const g = this.g.arrow, s = a.d < 0 ? -1 : 1; g.position.copy(v3(V.add(a.p, V.mul(a.dir, a.d)))); g.quaternion.setFromUnitVectors(new TH.Vector3(0, 1, 0), v3(V.mul(a.dir, s))); g.scale.setScalar(this.mmPerPx); g.scale.y *= this.stretch(); }
-  stretch() { const a = this.arrow; return a?.g ? Math.min(2.5, 1 / Math.sqrt(Math.max(0.01, 1 - V.dot(a.dir, this.toEye()) ** 2))) : 1; }   // 奥へ向かう矢印（フィレット）が短くつぶれて見えないように伸ばす
-  arrowHit(x, y, touch) { const a = this.arrow; if (!a) return false; const p = V.add(a.p, V.mul(a.dir, a.d)), q = V.add(p, V.mul(a.dir, (a.d < 0 ? -50 : 50) * this.mmPerPx * this.stretch())), A = this.screen(p), B = this.screen(q), l = (B[0] - A[0]) ** 2 + (B[1] - A[1]) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * (B[0] - A[0]) + (y - A[1]) * (B[1] - A[1])) / l)); return Math.hypot(A[0] + (B[0] - A[0]) * t - x, A[1] + (B[1] - A[1]) * t - y) < (touch ? 22 : 11); }
-  alongArrow(x, y) {   // 画面の点に一番近い、矢印の線の上の位置
-    const a = this.arrow, r = this.ray(x, y).ray, d = r.direction.toArray(), w = V.sub(a.p, r.origin.toArray()), b = V.dot(a.dir, d), den = 1 - b * b; if (den < 1e-3) return null; return (b * V.dot(d, w) - V.dot(a.dir, w)) / den;
+  sign(a) { return a.d < 0 && !a.free ? -1 : 1; }   // free = 0 をまたいで動く矢印（いつも同じ向き）
+  sizeArrow() { const e = this.toEye(); (this.arrows || []).forEach((a, i) => { const g = this.g.arrow.children[i]; g.visible = !this.endOn(a, e); g.position.copy(v3(V.add(a.p, V.mul(a.dir, a.d)))); g.quaternion.setFromUnitVectors(new TH.Vector3(0, 1, 0), v3(V.mul(a.dir, this.sign(a)))); g.scale.setScalar(this.mmPerPx); g.scale.y *= this.stretch(a); }); }
+  endOn(a, e = this.toEye()) { return !!a.free && Math.abs(V.dot(a.dir, e)) > 0.985; }   // 真正面から見て点になる矢印は出さない（引けないため）
+  stretch(a = this.arrow) { return a?.g ? Math.min(2.5, 1 / Math.sqrt(Math.max(0.01, 1 - V.dot(a.dir, this.toEye()) ** 2))) : 1; }   // 奥へ向かう矢印（フィレット）が短くつぶれて見えないように伸ばす
+  arrowHit(x, y, touch) {   // 一番近い矢印の番号（なければ −1）
+    let best = -1, bd = touch ? 22 : 11;
+    (this.arrows || []).forEach((a, i) => {
+      if (this.endOn(a)) return; const u = this.sign(a) * this.mmPerPx * this.stretch(a), o = V.add(a.p, V.mul(a.dir, a.d)), A = this.screen(V.add(o, V.mul(a.dir, a.free ? 12 * u : 0))), B = this.screen(V.add(o, V.mul(a.dir, (a.free ? 74 : 50) * u))), l = (B[0] - A[0]) ** 2 + (B[1] - A[1]) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * (B[0] - A[0]) + (y - A[1]) * (B[1] - A[1])) / l));
+      const r = Math.hypot(A[0] + (B[0] - A[0]) * t - x, A[1] + (B[1] - A[1]) * t - y); if (r < bd) { bd = r; best = i; }
+    });
+    return best;
+  }
+  alongArrow(x, y, a = this.arrow) {   // 画面の点に一番近い、矢印の線の上の位置
+    const r = this.ray(x, y).ray, d = r.direction.toArray(), w = V.sub(a.p, r.origin.toArray()), b = V.dot(a.dir, d), den = 1 - b * b; if (den < 1e-3) return null; return (b * V.dot(d, w) - V.dot(a.dir, w)) / den;
   }
 }

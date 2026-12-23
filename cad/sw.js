@@ -3,7 +3,7 @@
 // 正式版（/cad/）と試し版（/preview/cad/）で保存場所を分ける
 const CACHE = 'locksmithcad-' + new URL(self.registration.scope).pathname;
 const SHELL = [
-  './', './index.html', './style.css', './logo.svg', './manifest.webmanifest',
+  './', './index.html', './style.css', './ribbon.css', './logo.svg', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './js/geom.js', './js/model.js', './js/hatch.js', './js/sheet.js', './js/solver.js', './js/dxf.js', './js/print.js',
   './js/app.js', './js/tidy.js', './js/esc-data.js', './js/strike-data.js', './js/case-tpl.js', './js/templates.js', './js/compare.js', './js/recommend.js', './js/place.js', './js/place-side.js', './js/group.js', './js/ribbon.js', './js/layer-sel.js', './js/file-save.js', './js/esc-own.js', './js/embed.js',

@@ -23,9 +23,8 @@ button.on { background: var(--accent-bg); border-color: #8db7ec; color: #124f9f;
 #ver { margin-left: auto; font-size: 11px; color: var(--sub); white-space: nowrap; } .finish:not([hidden]) + #ver { margin-left: 8px; }
 
 #ribbon { grid-row: 2; display: flex; padding: 3px 6px 0; background: #fbfcfd; border-bottom: 1px solid var(--line); overflow-x: auto; user-select: none; }
-.rg { display: flex; flex-direction: column; border-right: 1px solid var(--line); padding: 0 4px; } .rg:last-child { border: 0; }
-.rg > div { display: flex; } .rg > small { text-align: center; color: var(--sub); font-size: 11px; padding: 1px 0 3px; }
-.rb { display: flex; flex-direction: column; align-items: center; gap: 1px; border-color: transparent; background: none; font-size: 11px; padding: 3px 5px; min-width: 46px; } .rb svg { width: 25px; height: 25px; color: #2f3b47; } .rb.on svg { color: var(--accent); }
+.rgroup { padding: 0 4px; }
+.rbtn { display: flex; flex-direction: column; align-items: center; gap: 1px; border-color: transparent; background: none; font-size: 11px; padding: 3px 5px; min-width: 46px; } .rbtn svg { width: 25px; height: 25px; color: #2f3b47; } .rbtn.active { background: var(--accent-bg); border-color: #9cc1ef; } .rbtn.active svg { color: var(--accent); }
 
 #work { grid-row: 3; position: relative; min-height: 0; }
 #stage { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(#f7f9fb, #dde4eb); }
@@ -70,6 +69,7 @@ body.sketching #browser, body.sketching #viewcube, body.sketching #cmd, body.ske
 #toast { position: fixed; left: 50%; bottom: 62px; transform: translateX(-50%); background: #1f2937; color: #fff; border-radius: 6px; padding: 9px 15px; z-index: 30; max-width: 92vw; }
 dialog { border: 1px solid var(--line); border-radius: 9px; padding: 14px; width: min(680px, 94vw); max-height: 88vh; box-shadow: 0 10px 40px #0003; } dialog::backdrop { background: #1f293766; } dialog h3 { margin: 0 0 9px; font-size: 15px; } dialog input[type=text].wide { width: 100%; padding: 7px 9px; border: 1px solid #aeb8c2; border-radius: 5px; } dialog .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 10px 0; max-height: 50vh; overflow-y: auto; } .grid button { display: flex; flex-direction: column; align-items: center; gap: 5px; white-space: normal; padding: 8px 6px; font-size: 12px; line-height: 1.35; } .grid svg { height: 92px; width: 100%; }
+.about h4 { margin: 12px 0 3px; font-size: 12px; color: #1B2A4A; } .about p { margin: 0 0 6px; font-size: 12px; line-height: 1.6; } .about-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; } .about-head img { width: 44px; height: 44px; } .about-head b { display: block; font-size: 17px; color: #1B2A4A; } .about-head span, .about .copy { font-size: 11px; color: var(--sub); } .about .copy { text-align: center; margin-top: 12px; }
 dialog table { border-collapse: collapse; width: 100%; } dialog td { padding: 4px 8px; border-bottom: 1px solid #edf0f3; }
 
 @media (max-width: 760px) {
