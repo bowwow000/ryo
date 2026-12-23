@@ -709,8 +709,9 @@ function conVisible(c, vis) {
   return conEnts(c).every((e) => entVisible(ENT(e))) && conPts(c).every((p) => vis.has(p));
 }
 // 寸法線をレイヤーの色で描くとき: 寸法の付いた図形のレイヤーを探す（2 つのレイヤーにまたがる寸法はいつもの色）
-function dimLayerColor() {
-  if (!settings.layerColor || !(settings.dimLayer || tool?.name === 'place')) return () => null;
+// force: 画面の設定によらず調べる（印刷用）
+function dimLayerColor(force) {
+  if (!force && (!settings.layerColor || !(settings.dimLayer || tool?.name === 'place'))) return () => null;
   const at = userPtLayers(); for (const id in doc.ents) for (const p of entPts(doc.ents[id])) if (p !== 'O' && !at.has(p)) at.set(p, doc.ents[id].layer);
   return (c) => { const s = new Set([...conEnts(c).map((e) => doc.ents[e]?.layer), ...conPts(c).map((p) => at.get(p))].filter(Boolean)), l = s.size === 1 && layerById([...s][0]); return l ? aciHex(l.aci) : null; };
 }
@@ -2881,7 +2882,7 @@ const RIBBON = [
     { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S', tip: '前に保存したファイルに上書きする。まだ保存していない図面は、名前と場所を選ぶ' },
     { id: 'saveas', label: '別名で保存', lines: '別名で<br>保存', icon: 'saveas', act: saveFileAs, key: 'Ctrl+Shift+S', tip: '名前と場所を選んで、新しいファイルに保存する' },
     { id: 'dxf', label: 'DXF', icon: 'dxf', act: exportDxfFile, tip: 'DXF 出力: JWCAD などで開ける DXF に書き出し' },
-    { id: 'print', label: '印刷', icon: 'print', act: () => printDrawing(), tip: '図枠の用紙サイズ・縮尺どおりに印刷（PDF 保存も）  Ctrl+P' },
+    { id: 'print', label: '印刷', icon: 'print', act: () => printDialog(), tip: '図枠の用紙サイズ・縮尺どおりに印刷（PDF 保存も）。黒か、レイヤーの色のままかを選べる  Ctrl+P' },
   ] },
   { group: '選択', items: [
     { id: 'select', label: '選択', icon: 'select', tool: 'select', key: 'Esc', tip: '図形を選ぶ・動かす。描いている途中でも、押すと選択に戻る。空いた所からドラッグすると囲んで選べる' },
@@ -3201,7 +3202,7 @@ window.addEventListener('keydown', (ev) => {
     else if (kl === 'y') { ev.preventDefault(); redo(); }
     else if (EMBED && 'spo'.includes(kl)) ev.preventDefault();   // 保存・印刷・開くは 3D 版の側で
     else if (kl === 's') { ev.preventDefault(); if (ev.shiftKey) saveFileAs(); else saveFile(); }
-    else if (kl === 'p') { ev.preventDefault(); printDrawing(); }
+    else if (kl === 'p') { ev.preventDefault(); printDialog(); }
     else if (kl === 'o') { ev.preventDefault(); openFile(); }
     else if (kl === 'a') { ev.preventDefault(); selectAll(); }
     else if (kl === 'g') { ev.preventDefault(); if (ev.shiftKey) ungroupSel(); else groupSel(); }

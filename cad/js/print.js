@@ -26,12 +26,15 @@ function printLayout() {
   return { w: S.w, h: S.h, N, ox: cx - S.w * N / 2, oy: cy - S.h * N / 2, label: S.label + '・' + scaleLabel(N), auto: true };
 }
 
-function buildPrintSVG(L) {
-  const N = L.N;
+// color = { on: レイヤーの色で, dims: 寸法線も }。省くとすべて黒
+function buildPrintSVG(L, color = {}) {
+  const N = L.N, BLACK = '#000'; let ink = BLACK;   // ink = いま描いている物の色
+  // 図枠の色が初期値（灰）のままなら、表題欄が読みやすいように黒で出す
+  const inkOf = (lay) => (!color.on || (lay.frame && lay.aci === 8) ? BLACK : aciHex(lay.aci));
   const X = (p) => +((p.x - L.ox) / N).toFixed(3), Y = (p) => +(L.h - (p.y - L.oy) / N).toFixed(3);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const out = [];
-  const stroke = (lw) => `stroke="#000" stroke-width="${lw}" fill="none"`;
+  const stroke = (lw) => `stroke="${ink}" stroke-width="${lw}" fill="none"`;
   const lineEl = (a, b, lw) => out.push(`<line x1="${X(a)}" y1="${Y(a)}" x2="${X(b)}" y2="${Y(b)}" ${stroke(lw)}/>`);
   const arcEl = (c, r, a0, sweep, lw) => {
     if (sweep < 0) { a0 += sweep; sweep = -sweep; }
@@ -41,8 +44,8 @@ function buildPrintSVG(L) {
   };
   const marks = (m, lw) => {
     for (const [a, b] of m.lines) lineEl(a, b, lw);
-    for (const t of m.tris) out.push(`<polygon points="${t.map((p) => X(p) + ',' + Y(p)).join(' ')}" fill="#000"/>`);
-    for (const d of m.dots) out.push(`<circle cx="${X(d.c)}" cy="${Y(d.c)}" r="${+(d.r / N).toFixed(3)}" fill="#000"/>`);
+    for (const t of m.tris) out.push(`<polygon points="${t.map((p) => X(p) + ',' + Y(p)).join(' ')}" fill="${ink}"/>`);
+    for (const d of m.dots) out.push(`<circle cx="${X(d.c)}" cy="${Y(d.c)}" r="${+(d.r / N).toFixed(3)}" fill="${ink}"/>`);
   };
   const th = settings.textH * N;   // 寸法・矢印の基準の大きさ（図面の単位）
 
@@ -50,13 +53,14 @@ function buildPrintSVG(L) {
   const ents = Object.values(doc.ents).filter((e) => !e.cons && entVisible(e));
   for (const e of ents) {
     if (e.type !== 'hatch') continue;
+    ink = inkOf(entLayer(e));
     if (e.pat === 'solid') {
       const d = hatchPolys(e).map((poly) => 'M' + poly.map((p) => X(p) + ' ' + Y(p)).join('L') + 'Z').join('');
-      out.push(`<path d="${d}" fill="#000" fill-opacity=".35" fill-rule="evenodd"/>`);
+      out.push(`<path d="${d}" fill="${ink}" fill-opacity=".35" fill-rule="evenodd"/>`);
     } else for (const [a, b] of hatchLines(e, 20000)) lineEl(a, b, PRINT_LW.thin);
   }
   for (const e of ents) {
-    const lw = entLayer(e).frame ? PRINT_LW.frame : PRINT_LW.shape;
+    ink = inkOf(entLayer(e)); const lw = entLayer(e).frame ? PRINT_LW.frame : PRINT_LW.shape;
     if (e.type === 'line') {
       lineEl(PT(e.a), PT(e.b), lw);
       for (const a of lineArrows(e)) marks(endMarks(a.at, a.dir, e.arwSt || 'arrow', th * 0.9 * (e.arwSz || 1)), lw);
@@ -66,32 +70,59 @@ function buildPrintSVG(L) {
   }
   for (const e of ents) {
     if (e.type !== 'text') continue;
+    ink = inkOf(entLayer(e));
     const p = PT(e.p), fs = +(e.h / N).toFixed(3);
     const tsp = textLines(e).map((s, i) => `<tspan x="${X(p)}" dy="${i ? +(fs * TEXT_LINE).toFixed(3) : 0}">${esc(s) || ' '}</tspan>`).join('');
-    out.push(`<text x="${X(p)}" y="${Y(p)}" font-size="${fs}" transform="rotate(${-(e.ang || 0)} ${X(p)} ${Y(p)})">${tsp}</text>`);
+    out.push(`<text x="${X(p)}" y="${Y(p)}" font-size="${fs}" fill="${ink}" transform="rotate(${-(e.ang || 0)} ${X(p)} ${Y(p)})">${tsp}</text>`);
   }
   // 寸法（「図面に出さない」は除く）
-  const vis = ptStates().vis;
+  const vis = ptStates().vis, dimInk = color.on && color.dims ? dimLayerColor(true) : () => null;
   for (const id in doc.cons) {
     const c = doc.cons[id];
     if (!isDim(c) || c.noPrint || !conVisible(c, vis)) continue;
     const dg = dimGeom(c, th / 3); if (!dg) continue;
+    ink = dimInk(c) || BLACK;
     for (const [a, b] of dg.segs) lineEl(a, b, PRINT_LW.thin);
     for (const ar of dg.arcs) arcEl(ar.c, ar.r, ar.a0, ar.sweep, PRINT_LW.thin);
     for (const a of dg.arrows) marks(endMarks(a.at, a.dir, dg.end, th * 0.9 * dg.endSz), PRINT_LW.thin);
     const tp = G.add(dg.text, G.mul(G.perp(G.polar(1, dg.textAng)), th * 0.3));
     const deg = -dg.textAng * 180 / Math.PI;
-    out.push(`<text x="${X(tp)}" y="${Y(tp)}" font-size="${settings.textH}" text-anchor="middle" transform="rotate(${+deg.toFixed(3)} ${X(tp)} ${Y(tp)})">${esc(dg.str)}</text>`);
+    out.push(`<text x="${X(tp)}" y="${Y(tp)}" font-size="${settings.textH}" fill="${ink}" text-anchor="middle" transform="rotate(${+deg.toFixed(3)} ${X(tp)} ${Y(tp)})">${esc(dg.str)}</text>`);
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${L.w}mm" height="${L.h}mm" viewBox="0 0 ${L.w} ${L.h}" font-family='${TEXT_FONT}' stroke-linecap="round" stroke-linejoin="round">${out.join('')}</svg>`;
+}
+
+const printColor = () => ({ on: settings.printColor === true, dims: settings.printDims ?? settings.dimLayer === true });
+// 印刷の前に、線の色を選ぶ画面（出来上がりの見本つき）。選んだ色は次も同じ
+function printDialog() {
+  closeNewDialog();
+  const L = printLayout(); if (!L) { toast('印刷する図形がありません'); return; }
+  const now = printColor(), dlg = document.createElement('div'); dlg.id = 'new-dlg';
+  dlg.innerHTML = `<form class="print">
+    <h3>印刷 <span class="scope">${escHtml(L.label)}</span></h3>
+    <div class="pv"></div>
+    <div class="ink"><label><input type="radio" name="ink" value="" ${now.on ? '' : 'checked'}> 黒</label><label><input type="radio" name="ink" value="1" ${now.on ? 'checked' : ''}> レイヤーの色のまま</label></div>
+    <label class="dims"><input type="checkbox" name="dims" ${now.dims ? 'checked' : ''}> 寸法線もレイヤーの色にする</label>
+    <p class="note">次の画面で「倍率: 100%」「余白: なし」にします。PDF にするときは、送り先を「PDF に保存」にします。<span class="col">色で出すには、プリンターの設定もカラーにします。</span></p>
+    <div class="btns"><button type="button" class="cancel">キャンセル</button><button type="submit" class="ok">印刷・PDF</button></div>
+  </form>`;
+  document.body.appendChild(dlg);
+  const form = dlg.querySelector('form'), read = () => ({ on: form.ink.value === '1', dims: form.dims.checked });
+  const sync = () => { const c = read(); form.dims.disabled = !c.on; form.querySelector('.dims').classList.toggle('off', !c.on); form.querySelector('.col').hidden = !c.on; form.querySelector('.pv').innerHTML = buildPrintSVG(L, c); };
+  form.addEventListener('change', sync); sync();
+  dlg.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') closeNewDialog(); else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'p') { ev.preventDefault(); form.requestSubmit(); } });
+  dlg.querySelector('.cancel').addEventListener('click', closeNewDialog);
+  dlg.addEventListener('pointerdown', (ev) => { if (ev.target === dlg) closeNewDialog(); });
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); const c = read(); settings.printColor = c.on; settings.printDims = c.dims; saveSettings(); closeNewDialog(); printDrawing(); });
+  form.querySelector('.ok').focus();
 }
 
 function printDrawing() {
   const L = printLayout();
   if (!L) { toast('印刷する図形がありません'); return; }
-  const svg = buildPrintSVG(L);
+  const svg = buildPrintSVG(L, printColor());
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escHtml(fileName)}</title>
-<style>@page { size: ${L.w}mm ${L.h}mm; margin: 0 } html, body { margin: 0; padding: 0 } svg { display: block }</style>
+<style>@page { size: ${L.w}mm ${L.h}mm; margin: 0 } html, body { margin: 0; padding: 0 } svg { display: block; -webkit-print-color-adjust: exact; print-color-adjust: exact }</style>
 </head><body>${svg}</body></html>`;
   const old = document.getElementById('print-frame'); if (old) old.remove();
   const f = document.createElement('iframe');
