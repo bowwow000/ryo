@@ -2311,7 +2311,9 @@ function pasteAt(o, after) {
   let ids = [];
   if (!commit(() => { ids = insertClip(clipboard, o.x, o.y, after); })) return;
   setTool('select'); sel = new Set(ids.map((i) => 'e:' + i)); renderLayers(); redraw();
-  if (clipboard.layers) toast(`レイヤーを ${clipboard.layers.length} 個貼り付けました（元に戻す: Ctrl+Z）`);
+  const tip = settings.layerColor || EMBED ? '' : '。線の色をレイヤーの色にするには、「レイヤーの色で表示」にチェックを入れてください';
+  if (!clipboard.layers && tip) toast(`レイヤー「${layerById(doc.curLayer).name}」に貼り付けました${tip}`);
+  if (clipboard.layers) toast(`レイヤーを ${clipboard.layers.length} 個貼り付けました（元に戻す: Ctrl+Z）${tip}`);
 }
 TOOLS.paste = (after) => {
   const bb = (() => { let x0 = Infinity, y0 = Infinity; for (const id in clipboard.pts) { x0 = Math.min(x0, clipboard.pts[id].x); y0 = Math.min(y0, clipboard.pts[id].y); } return { x: x0, y: y0 }; })();
@@ -3214,7 +3216,7 @@ const KEYS = {
 window.addEventListener('keydown', (ev) => {
   if ($('#new-dlg')) { if (ev.key === 'Escape') closeNewDialog(); return; }   // ダイアログ中はショートカット無効
   const tg = ev.target;
-  if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'SELECT' || tg.tagName === 'TEXTAREA')) return;
+  if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'SELECT' || tg.tagName === 'TEXTAREA') && (!/^(checkbox|radio)$/.test(tg.type) || ' TabEnter'.includes(ev.key))) return;   // チェックを押した直後も、Ctrl+V などは効かせる
   const mod = ev.ctrlKey || ev.metaKey;
   const k = ev.key;
   // 文字の入力中はショートカットにせず入力欄へ
