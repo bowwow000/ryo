@@ -908,6 +908,7 @@ const hud = {
 function openDim(cid) {
   const c = doc.cons[cid];
   if (c.ref) { toast('参照寸法は値を変えられません（右クリック →「形を決める」をオンにすると変更できます）'); return; }
+  if (dimBlock(c)) { dimBlockNote(cid); return; }   // グループ・まとまりの中
   editDim(cid);
 }
 // 駆動寸法 ⇔ 参照寸法
@@ -969,7 +970,7 @@ function dimMenu(cid, x, y) {
 // 線・円・円弧の右クリック: 実線 ⇔ 作図線、矢印（線だけ）
 function lineMenu(eid, x, y) {
   const k = 'e:' + eid;
-  if (!sel.has(k)) { sel.clear(); sel.add(k); }
+  if (!sel.has(k)) { sel.clear(); sel.add(k); growSel(); }
   const ids = [...sel].filter((s) => s[0] === 'e' && ENT(s.slice(2)) && ENT(s.slice(2)).type === 'line').map((s) => s.slice(2));
   const e = ENT(eid);
   const geo = [...sel].filter((s) => s[0] === 'e' && isGeo(ENT(s.slice(2)))).map((s) => s.slice(2));   // 線の種類は、選んだ線・円・円弧の全部が対象
@@ -995,9 +996,11 @@ function lineMenu(eid, x, y) {
 }
 // まとまり（キレイで作った、形ごと動く組）の右クリック
 function blockRow(e) {
-  const p0 = PT(entPts(e)[0]); if (!p0.bk) return [];
+  const one = entGrpId(e.id), many = [...sel].filter((k) => k[0] === 'e').length > 1 && !(one && [...sel].every((k) => keyGroup(k) === one));
+  const grow = [...(many ? [{ label: 'まとめる', title: '選んだ図形を 1 つのグループにします（Ctrl+G）', act: groupSel }] : []), ...(one ? [{ label: '解除', title: '1 つずつ直せるようにします（Ctrl+Shift+G）', act: ungroupSel }] : [])];
+  const gr = grow.length ? [{ row: 'グループ', opts: grow }] : [], p0 = PT(entPts(e)[0]); if (!p0.bk || p0.grp) return gr;
   const { bk, row } = p0, all = Object.values(doc.pts), linked = all.some((p) => p.row === row && p.bk !== bk);
-  return [{ row: 'まとまり', opts: [
+  return [...gr, { row: 'まとまり', opts: [
     ...(linked ? [{ label: '上下のつながりを外す', title: 'この図だけ、上下にも別に動かせるようにします', act: () => { if (commit(() => { const r = nid('b'); for (const p of all) if (p.bk === bk) p.row = r; })) toast('この図だけ、上下にも別に動かせます'); } }] : []),
     { label: '解く', title: '形ごと動く組をやめて、線を 1 本ずつ直せるようにします', act: () => { if (commit(() => { for (const p of all) if (p.bk === bk) { delete p.bk; delete p.row; } })) toast('まとまりを解きました。線を 1 本ずつ動かせます'); } },
   ] }];
@@ -1051,6 +1054,7 @@ function pointMenu(pid, x, y) {
   sel.clear(); sel.add('p:' + pid); redraw();
   popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [
     { label: P0.fixed ? '原点から切り離す' : 'くっついた点を切り離す', disabled: !can, act: () => detachPoint(pid) },
+    ...(P0.grp ? [{ label: 'グループを解除', act: () => { sel.clear(); sel.add('p:' + pid); growSel(); ungroupSel(); } }] : []),
   ]);
 }
 
@@ -1100,7 +1104,8 @@ function setDimValue(cid, v) {
     const c = doc.cons[cid]; const v0 = c.v;
     for (let i = 1; i <= 12; i++) { c.v = v0 + (v - v0) * i / 12; if (!solveAll()) return false; }
   }, { quiet: true });
-  if (!ok) toast('この値では形を作れません（ほかの寸法や拘束と合いません）。元の値に戻しました');
+  const c = doc.cons[cid], ps = [...conPts(c), ...conEnts(c).flatMap((x) => entPts(ENT(x)))].map(PT);
+  if (!ok) toast('この値では形を作れません（ほかの寸法や拘束と合いません）。元の値に戻しました' + (ps.some((p) => p.bk) ? '。グループやまとまりの中の形は変わらないので、解除すると変えられることがあります' : ''));
   return ok;
 }
 
@@ -1128,11 +1133,13 @@ TOOLS.select = () => {
     hint: 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法: ダブルクリックで値を変更・右クリックで表示（端末・文字の向き・内側外側・角度）／線: 右クリックで矢印',
     down(ev, sx, sy) {
       if (ev.button !== 0) return;
-      const k = pick(sx, sy);
+      let k = pick(sx, sy);
+      const g = k && keyGroup(k), ks = g ? groupKeys(g) : [k];   // グループは全体を選ぶ
+      if (g && !ks.includes(k)) k = ks.find((x) => x[0] === 'e') || k;
       const add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
       if (k) {
-        if (add) { if (sel.has(k)) sel.delete(k); else sel.add(k); }
-        else if (!sel.has(k)) { sel.clear(); sel.add(k); }
+        if (add) { const on = !sel.has(k); for (const x of ks) if (on) sel.add(x); else sel.delete(x); }
+        else if (!sel.has(k)) { sel.clear(); for (const x of ks) sel.add(x); }
         st = { mode: 'press', k, sx, sy, w: toW(sx, sy), add };
         followLayer(k);   // 触った図形のレイヤーを作図するレイヤーに
       } else {
@@ -1160,7 +1167,7 @@ TOOLS.select = () => {
       if (t === 'k' && isDim(doc.cons[id])) openDim(id);
       else if (t === 'e' && ENT(id).type === 'text') openTextEditor(PT(ENT(id).p), id);
       else if (t === 'e' && ENT(id).type === 'hatch') setTool('hatch', id);
-      else if (t === 'e') { for (const e of connectedEnts(id)) sel.add('e:' + e); redraw(); }
+      else if (t === 'e' && !entGrpId(id)) { for (const e of connectedEnts(id)) sel.add('e:' + e); redraw(); }
     },
     reset() { st = null; },
     abort() {   // 指 2 本の操作になったとき: 1 本目で動かしかけた分を戻す
@@ -1168,6 +1175,7 @@ TOOLS.select = () => {
       st = null; redraw();
     },
     draw() {
+      drawGroups();
       if (!st || st.mode !== 'box') return;
       const x0 = Math.min(st.sx, st.ex), y0 = Math.min(st.sy, st.ey);
       const w = Math.abs(st.ex - st.sx), h = Math.abs(st.ey - st.sy);
@@ -1276,6 +1284,7 @@ function boxSelect(st) {
     const ok = crossing ? !(bx.x1 < sr.x0 || bx.x0 > sr.x1 || bx.y1 < sr.y0 || bx.y0 > sr.y1) : (bx.x0 >= sr.x0 && bx.x1 <= sr.x1 && bx.y0 >= sr.y0 && bx.y1 <= sr.y1);
     if (ok) sel.add('k:' + bx.id);
   }
+  growSel();
   // 囲んだ図形でいちばん多いレイヤーを作図するレイヤーに
   const cnt = new Map();
   for (const k of sel) if (k[0] === 'e') { const l = keyLayer(k); if (l) cnt.set(l, (cnt.get(l) || 0) + 1); }
@@ -1859,7 +1868,8 @@ TOOLS.dim = () => {
         if (ok) toast('形が決まっているので参照寸法（括弧付き）として追加しました');
       }
       picks = []; sel.clear();
-      if (ok && id && !doc.cons[id].ref) editDim(id);
+      if (ok && id && dimBlock(doc.cons[id])) toast('1 つにまとめた図の中なので、今の大きさで寸法を入れました（値を変えるには、解除が必要です）');
+      else if (ok && id && !doc.cons[id].ref) editDim(id);
       redraw();
     },
     esc() { if (picks.length) { T.reset(); redraw(); return true; } return false; },
@@ -2410,7 +2420,7 @@ TOOLS.con = (type) => {
   const T = {
     hint: `${CON_INFO[type].label}: ${CON_INFO[type].hint}`,
     start() {
-      const keys = [...sel].filter((k) => k[0] === 'p' || (k[0] === 'e' && isGeo(ENT(k.slice(2)))));
+      const keys = [...sel].filter((k) => k[0] === 'p' || (k[0] === 'e' && isGeo(ENT(k.slice(2))))).filter((k) => !keyGroup(k));   // グループごと選んでいるときは、相手を押して選び直す
       if (keys.length) {
         const r = applyCon(type, keys);
         if (r.done) { sel.clear(); setTimeout(() => setTool('select')); return; }
@@ -2426,7 +2436,8 @@ TOOLS.con = (type) => {
       if (!k) return;
       if (picks.includes(k)) { picks = picks.filter((x) => x !== k); sel.delete(k); redraw(); return; }
       picks.push(k); sel.add(k);
-      const r = applyCon(type, picks);
+      const u0 = undoStack[undoStack.length - 1], r = applyCon(type, picks);
+      if (r.done && undoStack[undoStack.length - 1] === u0 && sameBlockKeys(picks)) toast('1 つにまとめた図の中どうしなので、形を変える拘束は付けられません。グループ（まとまり）を解除すると付けられます');
       if (r.done || r.bad) {
         if (r.bad) toast('この組み合わせには「' + CON_INFO[type].label + '」を付けられません');
         T.reset();
@@ -2754,8 +2765,9 @@ function popMenu(anchor, items) {
       }
       m.appendChild(r); continue;
     }
+    if (it.note) { const n = document.createElement('p'); n.className = 'note'; n.textContent = it.note; m.appendChild(n); continue; }
     const b = document.createElement('button');
-    b.className = it.danger ? 'danger' : '';
+    b.className = it.danger ? 'danger' : it.main ? 'main' : '';
     b.disabled = !!it.disabled;
     b.innerHTML = (it.swatch ? `<i style="background:${it.swatch}"></i>` : '') + escHtml(it.label);
     b.addEventListener('click', () => { closeMenu(); it.act(); });
@@ -2786,10 +2798,13 @@ function updateStatus() {
   if (!n) { el.textContent = '図形なし'; el.className = ''; return; }
   if (analysis.dof === 0) { el.textContent = '完全拘束'; el.className = 'full'; }
   else { el.textContent = `未拘束（自由度 ${analysis.dof}）`; el.className = 'free'; }
-  if (analysis.redundant > 0) el.textContent += `／冗長 ${analysis.redundant}`;
+  const extra = analysis.redundant - (analysis.inner || 0); if (extra > 0) el.textContent += `／冗長 ${extra}`;
 }
 
 const SVG = {
+  select: '<path d="M5 3l14 8.5-6.2 1.4L9.6 19z"/>',
+  group: '<rect x="2.5" y="2.5" width="19" height="19" rx="1" stroke-dasharray="3 2.5"/><rect x="6" y="6" width="7" height="6"/><circle cx="14.5" cy="14.5" r="3.5"/>',
+  ungroup: '<rect x="2.5" y="3" width="8" height="7"/><circle cx="17" cy="17" r="4"/><path d="M13.5 10.5l7-7M14.5 3.5l6 6" stroke-width="1.8"/>',
   new: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
   open: '<path d="M3 6h6l2 2h10v11H3z"/>',
   save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
@@ -2825,6 +2840,11 @@ const SVG = {
 const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${SVG[k] || `<path d="${GLYPH[k]}"/>`}</svg>`;
 
 const RIBBON = [
+  { group: '選択', items: [
+    { id: 'select', label: '選択', icon: 'select', tool: 'select', key: 'Esc', tip: '図形を選ぶ・動かす。描いている途中でも、押すと選択に戻る。空いた所からドラッグすると囲んで選べる' },
+    { id: 'group', label: 'グループ', icon: 'group', act: groupSel, key: 'Ctrl+G', tip: '選んだ図形を 1 つにまとめる。どこをつかんでも、形を変えずに全体が動く' },
+    { id: 'ungroup', label: '解除', icon: 'ungroup', act: ungroupSel, key: 'Ctrl+Shift+G', tip: '選んだグループを解いて、1 つずつ直せるようにする' },
+  ] },
   { group: 'ファイル', items: [
     { id: 'new', label: '新規', icon: 'new', act: newFile },
     { id: 'open', label: '開く', icon: 'open', act: openFile, key: 'Ctrl+O', tip: '図面（.lsc2・前の .json）または DXF を開く' },
@@ -3179,6 +3199,7 @@ window.addEventListener('keydown', (ev) => {
     else if (kl === 'p') { ev.preventDefault(); printDrawing(); }
     else if (kl === 'o') { ev.preventDefault(); openFile(); }
     else if (kl === 'a') { ev.preventDefault(); selectAll(); }
+    else if (kl === 'g') { ev.preventDefault(); if (ev.shiftKey) ungroupSel(); else groupSel(); }
     else if (kl === 'c') { if (copySel()) ev.preventDefault(); }
     else if (kl === 'x') { if (copySel()) { ev.preventDefault(); deleteSelection(); } }
     else if (kl === 'v') { ev.preventDefault(); pasteClip(); }

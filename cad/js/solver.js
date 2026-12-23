@@ -23,7 +23,7 @@ function buildSystem(lock) {
   }
   for (const id in doc.ents) {
     const e = doc.ents[id];
-    if (e.type !== 'circle' || lock.has(id + '.r')) continue;
+    if (e.type !== 'circle' || lock.has(id + '.r') || doc.pts[e.c].grp) continue;   // グループの中の円は大きさも変えない
     idx[id + '.r'] = X.length; X.push(e.r);
   }
   const off = (i) => (i < 0 ? 0 : X[i]);
@@ -61,7 +61,15 @@ function buildSystem(lock) {
 
   const eqs = [];      // 変数を含む式
   const consts = [];   // 変数を含まない式（満たされているか確認だけする）
-  const push = (cid, deps, f) => { (deps.length ? eqs : consts).push({ cid, vars: deps, f }); };
+  // 1 つの組（グループ・まとまり）の中だけの拘束は、形ごと動く間は変わらないので確かめるだけにする（inner = その数）
+  let inner = 0; const inn = new Map();
+  const isInner = (cid) => {
+    if (inn.has(cid)) return inn.get(cid);
+    const c = doc.cons[cid]; let v = false;
+    if (c) { const es = conEnts(c).map((x) => doc.ents[x]), ps = [...conPts(c), ...es.flatMap(entPts)]; v = !!sameBlock(ps) && (!!doc.pts[ps[0]].grp || !es.some((e) => e.type === 'circle')); }
+    inn.set(cid, v); return v;
+  };
+  const push = (cid, deps, f) => { const i = isInner(cid); if (i) inner++; (deps.length && !i ? eqs : consts).push({ cid, vars: deps, f }); };
 
   for (const cid in doc.cons) {
     const c = doc.cons[cid];
@@ -172,7 +180,7 @@ function buildSystem(lock) {
     }
     for (const k in bi) { doc.pts[k].x += off(bi[k][0]); doc.pts[k].y += off(bi[k][1]); }
   };
-  return { X, idx, bi, eqs, consts, writeBack };
+  return { X, idx, bi, eqs, consts, inner, writeBack };
 }
 
 // 式を「変数を共有するグループ」に分ける
@@ -335,5 +343,7 @@ function analyzeDoc() {
     else if (freeVars.has(i) || freeVars.has(i + 1)) freePts.add(k);
   }
   for (const k in sys.bi) if (sys.bi[k].some((i) => freeVars.has(i))) freePts.add(k);
-  return { dof: sys.X.length - rankTotal, redundant, freePts, freeR };
+  // inner は、解除すると効く拘束。余分としては数えるが（新しい寸法は参照寸法になる）、画面の「冗長」には出さない
+  redundant += sys.inner;
+  return { dof: sys.X.length - rankTotal, redundant, inner: sys.inner, freePts, freeR };
 }

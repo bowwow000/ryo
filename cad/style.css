@@ -217,6 +217,8 @@ button { font: inherit; color: inherit; }
 #pop-menu button:hover:not(:disabled) { background: var(--accent-bg); }
 #pop-menu button:disabled { color: #aab3bd; cursor: default; }
 #pop-menu button.danger { color: #c92a2a; }
+#pop-menu button.main { background: var(--accent); color: #fff; font-weight: 600; } #pop-menu button.main:hover { filter: brightness(1.08); background: var(--accent); }
+#pop-menu .note { margin: 4px 8px 8px; max-width: 290px; line-height: 1.6; white-space: pre-line; color: var(--text); }
 #pop-menu i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); }
 #pop-menu .row { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; padding: 3px 6px; max-width: 330px; }
 #pop-menu .row > span { width: 58px; flex: none; color: var(--sub); font-size: 11px; }
