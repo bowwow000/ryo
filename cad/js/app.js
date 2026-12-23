@@ -2840,11 +2840,6 @@ const SVG = {
 const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${SVG[k] || `<path d="${GLYPH[k]}"/>`}</svg>`;
 
 const RIBBON = [
-  { group: '選択', items: [
-    { id: 'select', label: '選択', icon: 'select', tool: 'select', key: 'Esc', tip: '図形を選ぶ・動かす。描いている途中でも、押すと選択に戻る。空いた所からドラッグすると囲んで選べる' },
-    { id: 'group', label: 'グループ', icon: 'group', act: groupSel, key: 'Ctrl+G', tip: '選んだ図形を 1 つにまとめる。どこをつかんでも、形を変えずに全体が動く' },
-    { id: 'ungroup', label: '解除', icon: 'ungroup', act: ungroupSel, key: 'Ctrl+Shift+G', tip: '選んだグループを解いて、1 つずつ直せるようにする' },
-  ] },
   { group: 'ファイル', items: [
     { id: 'new', label: '新規', icon: 'new', act: newFile },
     { id: 'open', label: '開く', icon: 'open', act: openFile, key: 'Ctrl+O', tip: '図面（.lsc2・前の .json）または DXF を開く' },
@@ -2852,6 +2847,11 @@ const RIBBON = [
     { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S' },
     { id: 'dxf', label: 'DXF', icon: 'dxf', act: exportDxfFile, tip: 'DXF 出力: JWCAD などで開ける DXF に書き出し' },
     { id: 'print', label: '印刷', icon: 'print', act: () => printDrawing(), tip: '図枠の用紙サイズ・縮尺どおりに印刷（PDF 保存も）  Ctrl+P' },
+  ] },
+  { group: '選択', items: [
+    { id: 'select', label: '選択', icon: 'select', tool: 'select', key: 'Esc', tip: '図形を選ぶ・動かす。描いている途中でも、押すと選択に戻る。空いた所からドラッグすると囲んで選べる' },
+    { id: 'group', label: 'グループ', icon: 'group', act: groupSel, key: 'Ctrl+G', tip: '選んだ図形を 1 つにまとめる。どこをつかんでも、形を変えずに全体が動く' },
+    { id: 'ungroup', label: '解除', icon: 'ungroup', act: ungroupSel, key: 'Ctrl+Shift+G', tip: '選んだグループを解いて、1 つずつ直せるようにする' },
   ] },
   { group: '作成', items: [
     { id: 'line', label: '線分', icon: 'line', tool: 'line', key: 'L' },
@@ -2914,13 +2914,11 @@ function buildRibbon() {
       b.className = 'rbtn'; b.dataset.id = it.id;
       b.innerHTML = icon(it.icon) + (g.compact ? '' : `<span>${it.lines || it.label}</span>`); if (it.lines) b.classList.add('two');
       b.setAttribute('aria-label', it.label); ribbonTip(b, it);
-      b.addEventListener('click', () => {
-        if (it.tool) setTool(it.tool, it.arg); else it.act();
-        cv.focus();
-      });
+      b.addEventListener('click', () => runRibbon(it));
       items.appendChild(b);
     }
-    const lab = document.createElement('div'); lab.className = 'rlabel'; lab.textContent = g.group;
+    const lab = document.createElement('button'); lab.className = 'rlabel'; lab.textContent = g.group; lab.title = `「${g.group}」のアイコンを全部見る・固定する`; lab.setAttribute('aria-expanded', 'false');
+    gEl.dataset.group = g.group; lab.addEventListener('click', () => openRibMenu(gEl));
     gEl.append(items, lab); root.appendChild(gEl);
   }
 }
@@ -2930,6 +2928,7 @@ function updateRibbon() {
     const active = it.tool && tool && tool.name === it.tool && (tool.arg ?? null) === (it.arg ?? null);
     b.classList.toggle('active', !!active || (it.id === 'cons' && settings.construction));
   }
+  ribbonActive();
   const cb = document.querySelector('[data-setting="construction"]');
   if (cb) cb.checked = !!settings.construction;
 }
@@ -3364,7 +3363,7 @@ function initTabs() {
   tabIdx = ti; doc = tabs[ti].doc; fileName = tabs[ti].name; Object.assign(view, tabs[ti].view);
   const hadView = !!(safeJSON(localStorage.getItem(TABS_KEY)));
   ensureLayers();
-  buildRibbon(); buildPalette();
+  buildRibbon(); watchRibbon(); buildPalette();
   resize();
   try { solveAll(); } catch { /* */ }   // 拘束からずれて保存された形を直す
   reanalyze();

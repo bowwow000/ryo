@@ -33,7 +33,23 @@ button { font: inherit; color: inherit; }
 .rgroup:last-child { border-right: 0; }
 .ritems { display: flex; gap: 1px; flex: 1; align-items: flex-start; }
 .rgroup.compact .ritems { display: grid; grid-template-columns: repeat(6, 26px); grid-auto-rows: 26px; gap: 2px; padding-top: 2px; }
-.rlabel { font-size: 11px; color: var(--sub); text-align: center; padding: 2px 0 3px; }
+.rlabel { font-size: 11px; color: var(--sub); text-align: center; padding: 2px 0 3px; border: 0; background: none; border-radius: 4px 4px 0 0; cursor: pointer; white-space: nowrap; }
+.rlabel:hover, .rlabel[aria-expanded=true] { background: #e2e8ee; color: var(--text); }
+.rgroup.more .rlabel { color: var(--text); } .rgroup.more .rlabel::after { content: "▾"; margin-left: 2px; color: var(--accent); }
+.rgroup.pinned .rlabel::after { content: "●"; margin-left: 3px; font-size: 7px; vertical-align: 1px; color: var(--accent); }
+.rlabel.has-active { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.rbtn.off { display: none; }
+#rib-menu { position: fixed; z-index: 20; min-width: 210px; padding: 4px; overflow-y: auto; background: #fff; border: 1px solid #cfd6de; border-radius: 0 0 6px 6px; box-shadow: 0 4px 16px rgba(0,0,0,.15); font-size: 12px; }
+#rib-menu .rm-row { display: flex; align-items: center; gap: 2px; }
+#rib-menu .rm-item { flex: 1; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; border-radius: 4px; background: none; text-align: left; cursor: pointer; white-space: nowrap; }
+#rib-menu .rm-item:hover { background: #eef2f6; } #rib-menu .rm-item.active { background: var(--accent-bg); color: var(--accent); }
+#rib-menu .rm-item svg { width: 22px; height: 22px; flex: none; } #rib-menu .rm-item span { flex: 1; } #rib-menu kbd { font: 10.5px ui-monospace, Consolas, monospace; color: var(--sub); }
+#rib-menu .rm-pin { width: 28px; height: 28px; padding: 5px; border: 0; border-radius: 4px; background: none; color: #a3adb8; cursor: pointer; }
+#rib-menu .rm-pin:hover { background: #eef2f6; color: var(--text); } #rib-menu .rm-pin.on { color: var(--accent); } #rib-menu .rm-pin.on path { fill: currentColor; }
+#rib-menu .rm-pin svg { display: block; width: 18px; height: 18px; }
+#rib-menu .rm-all { display: flex; align-items: center; gap: 5px; margin-top: 4px; padding: 7px 8px 5px; border-top: 1px solid #edf0f3; cursor: pointer; white-space: nowrap; }
+@media (pointer: coarse) { #rib-menu .rm-item { padding: 9px 8px; font-size: 14px; } #rib-menu .rm-pin { width: 40px; height: 40px; padding: 11px; } #rib-menu .rm-all { padding: 11px 8px; } }
+@media (max-width: 640px) { .app-title .wm > span:first-child, .app-title .wm > b { display: none; } .preview-badge { position: absolute; left: 0; bottom: 5px; margin: 0; padding: 1px 2px; font-size: 8px; } #ribbon { gap: 2px; padding: 4px 3px 0; } .app-title { padding-right: 0; gap: 2px; } .app-title img { width: 28px; height: 28px; } .rgroup { padding: 0 1px; } .rlabel { font-size: 10px; padding-left: 1px; padding-right: 1px; } .rgroup.more .rlabel::after { margin-left: 0; } }
 .rbtn {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   min-width: 34px; padding: 4px 1px 3px; border: 1px solid transparent; border-radius: 5px;
@@ -49,7 +65,7 @@ button { font: inherit; color: inherit; }
 .rgroup.compact .rbtn svg { width: 18px; height: 18px; stroke-width: 2.2; }
 
 /* ---------- 作図領域 ---------- */
-#tabs { display: flex; align-items: flex-end; gap: 2px; padding: 4px 8px 0; background: #eef1f4; border-bottom: 1px solid #d5dce3; overflow-x: auto; flex: none; min-height: 30px; box-sizing: border-box; }
+#tabs { display: flex; align-items: flex-end; gap: 2px; padding: 4px 8px 0; background: #eef1f4; border-bottom: 1px solid #d5dce3; overflow-x: auto; overflow-y: hidden; flex: none; min-height: 30px; box-sizing: border-box; }
 #tabs .tab { display: flex; align-items: center; gap: 6px; max-width: 200px; padding: 5px 6px 5px 12px; border: 1px solid #d5dce3; border-bottom: 0; border-radius: 6px 6px 0 0; background: #e2e7ec; color: var(--sub); cursor: pointer; font-size: 12px; white-space: nowrap; user-select: none; margin-bottom: -1px; }
 #tabs .tab span { overflow: hidden; text-overflow: ellipsis; }
 #tabs .tab.on { background: #fff; color: var(--text); font-weight: 600; border-bottom: 1px solid #fff; }
@@ -306,6 +322,7 @@ html.embed .app-title, html.embed #tabs, html.embed #sheet-edit { display: none;
 #tidy-opts .own-n input { width: 66px; font-size: 12px; padding: 3px 4px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; }
 #tidy-opts .own-s { margin: 6px 0; font-size: 11.5px; line-height: 1.5; }
 #tidy-opts .own-s .ok { color: #2b8a3e; } #tidy-opts .own-s .warn { color: #c26a00; } #tidy-opts .own-s .bad { color: #c92a2a; font-weight: 600; }
+#tidy-opts .own-k { display: flex; align-items: center; gap: 5px; margin: 4px 0; font-size: 12px; } #tidy-opts .own-k select { width: auto; margin: 0; padding: 3px 4px; } #tidy-opts .own-k b { margin-left: auto; font-weight: 400; color: var(--sub); }
 #tidy-opts .own-auto { padding: 4px 8px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 11.5px; cursor: pointer; }
 #tidy-opts .rec-list button span { display: block; margin-top: 2px; font-size: 11px; color: var(--sub); line-height: 1.4; }
 
