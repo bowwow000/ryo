@@ -1,6 +1,6 @@
 'use strict';
 // ============================================================
-// 上のメニューを画面の幅に合わせる
+// 上のメニューを作り、画面の幅に合わせる（2D 版と 3D 版で共通。中身の RIBBON はそれぞれの app.js）
 //   入りきらないときは、欄ごとに 4 個 → 3 個（スマホではさらに 2 個・1 個）まで減らす
 //   欄の名前を押すと、その欄の全部のアイコンが出る。そこで固定すると、狭くても上に残る
 // ============================================================
@@ -14,8 +14,41 @@ const RIB_FIRST = {
   拘束: ['con-hv', 'con-coin', 'con-coll', 'con-fix'], 重ね合わせ: ['place', 'recommend', 'overlay', 'move'], 編集: ['undo', 'redo', 'del', 'fit'],
 };
 // 減らす順。使う回数が少ない欄から
-const RIB_SHRINK = ['拘束', '重ね合わせ', 'ファイル', '修正', '作成', '選択', '編集'];
+const RIB_SHRINK = ['拘束', '重ね合わせ', 'ファイル', '検査', '鍵屋', '修正', '作成', '選択', '編集'];   // 検査・鍵屋は 3D 版の欄
 
+// カーソルを乗せると、ボタンの下にすぐ出る注釈（タッチでは出さない）
+function ribbonTip(b, it) {
+  let tmr = 0; const hide = () => { clearTimeout(tmr); $('#rtip')?.remove(); };
+  b.addEventListener('pointerenter', (ev) => {
+    hide(); if (ev.pointerType === 'touch') return;
+    tmr = setTimeout(() => {
+      const t = document.createElement('div'), r = b.getBoundingClientRect(); t.id = 'rtip'; t.setAttribute('role', 'tooltip');
+      t.innerHTML = `<b>${escHtml(it.label)}${it.key ? ` <kbd>${escHtml(it.key)}</kbd>` : ''}</b>${it.tip ? `<div>${escHtml(it.tip)}</div>` : ''}`;
+      document.body.appendChild(t); t.style.left = `${Math.max(6, Math.min(r.left + r.width / 2 - t.offsetWidth / 2, innerWidth - t.offsetWidth - 6))}px`; t.style.top = `${r.bottom + 6}px`;
+    }, 250);
+  });
+  for (const k of ['pointerleave', 'pointerdown', 'click']) b.addEventListener(k, hide);
+}
+function buildRibbon() {
+  const root = $('#ribbon-groups');
+  for (const g of RIBBON) {
+    if (EMBED && ['ファイル', '重ね合わせ'].includes(g.group)) continue;
+    const gEl = document.createElement('div'); gEl.className = 'rgroup';
+    const items = document.createElement('div'); items.className = 'ritems';
+    for (const it of g.items) {
+      if (EMBED && it.id === 'hatch') continue;   // 3D のスケッチでは使わない
+      const b = document.createElement('button');
+      b.className = 'rbtn'; b.dataset.id = it.id;
+      b.innerHTML = icon(it.icon) + `<span>${it.lines || it.label}</span>`; if (it.lines) b.classList.add('two');
+      b.setAttribute('aria-label', it.label); ribbonTip(b, it);
+      b.addEventListener('click', () => runRibbon(it));
+      items.appendChild(b);
+    }
+    const lab = document.createElement('button'); lab.className = 'rlabel'; lab.textContent = g.group; lab.title = `「${g.group}」のアイコンを全部見る・固定する`; lab.setAttribute('aria-expanded', 'false');
+    gEl.dataset.group = g.group; lab.addEventListener('click', () => openRibMenu(gEl));
+    gEl.append(items, lab); root.appendChild(gEl);
+  }
+}
 function ribbonShow(gEl, max) {
   const g = RIBBON.find((x) => x.group === gEl.dataset.group), btns = [...gEl.querySelectorAll('.rbtn')], ids = btns.map((b) => b.dataset.id);
   const rank = (id) => { const f = RIB_FIRST[g.group] || [], i = f.indexOf(id); return (ribPins.items.includes(id) ? 0 : 100) + (i < 0 ? 50 + ids.indexOf(id) : i); };
@@ -71,7 +104,7 @@ function openRibMenu(gEl) {
   const r = gEl.getBoundingClientRect(); m.style.left = `${Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 6))}px`; m.style.top = `${r.bottom + 1}px`; m.style.maxHeight = `${innerHeight - r.bottom - 12}px`;
   document.addEventListener('pointerdown', ribOutside, true); document.addEventListener('keydown', ribEsc, true);
 }
-function runRibbon(it) { if (it.tool) setTool(it.tool, it.arg); else it.act(); cv.focus(); }
+function runRibbon(it) { if (it.tool) setTool(it.tool, it.arg); else it.act(); if (!it.keepFocus) cv.focus(); }
 // ---------- 欄の並べ替え ----------
 const ribNames = () => RIBBON.map((g) => g.group);
 // 覚えた順に、覚えていない欄（あとから増えた欄）を元の位置の近くへ足す

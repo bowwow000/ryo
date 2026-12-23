@@ -2923,39 +2923,6 @@ const RIBBON = [
     { id: 'fit', label: '全体表示', lines: '全体<br>表示', icon: 'fit', act: fitView, key: 'F6' },
   ] },
 ];
-// カーソルを乗せると、ボタンの下にすぐ出る注釈（タッチでは出さない）
-function ribbonTip(b, it) {
-  let tmr = 0; const hide = () => { clearTimeout(tmr); $('#rtip')?.remove(); };
-  b.addEventListener('pointerenter', (ev) => {
-    hide(); if (ev.pointerType === 'touch') return;
-    tmr = setTimeout(() => {
-      const t = document.createElement('div'), r = b.getBoundingClientRect(); t.id = 'rtip'; t.setAttribute('role', 'tooltip');
-      t.innerHTML = `<b>${escHtml(it.label)}${it.key ? ` <kbd>${escHtml(it.key)}</kbd>` : ''}</b>${it.tip ? `<div>${escHtml(it.tip)}</div>` : ''}`;
-      document.body.appendChild(t); t.style.left = `${Math.max(6, Math.min(r.left + r.width / 2 - t.offsetWidth / 2, innerWidth - t.offsetWidth - 6))}px`; t.style.top = `${r.bottom + 6}px`;
-    }, 250);
-  });
-  for (const k of ['pointerleave', 'pointerdown', 'click']) b.addEventListener(k, hide);
-}
-function buildRibbon() {
-  const root = $('#ribbon-groups');
-  for (const g of RIBBON) {
-    if (EMBED && ['ファイル', '重ね合わせ'].includes(g.group)) continue;
-    const gEl = document.createElement('div'); gEl.className = 'rgroup';
-    const items = document.createElement('div'); items.className = 'ritems';
-    for (const it of g.items) {
-      if (EMBED && it.id === 'hatch') continue;   // 3D のスケッチでは使わない
-      const b = document.createElement('button');
-      b.className = 'rbtn'; b.dataset.id = it.id;
-      b.innerHTML = icon(it.icon) + `<span>${it.lines || it.label}</span>`; if (it.lines) b.classList.add('two');
-      b.setAttribute('aria-label', it.label); ribbonTip(b, it);
-      b.addEventListener('click', () => runRibbon(it));
-      items.appendChild(b);
-    }
-    const lab = document.createElement('button'); lab.className = 'rlabel'; lab.textContent = g.group; lab.title = `「${g.group}」のアイコンを全部見る・固定する`; lab.setAttribute('aria-expanded', 'false');
-    gEl.dataset.group = g.group; lab.addEventListener('click', () => openRibMenu(gEl));
-    gEl.append(items, lab); root.appendChild(gEl);
-  }
-}
 function updateRibbon() {
   for (const b of document.querySelectorAll('.rbtn')) {
     const it = RIBBON.flatMap((g) => g.items).find((x) => x.id === b.dataset.id);
@@ -3435,7 +3402,6 @@ if (!EMBED && 'launchQueue' in window) {
   window.launchQueue.setConsumer(async (q) => { for (const h of q.files || []) try { await onFileChosen(await h.getFile(), h); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); } });
 }
 // ---------- このアプリについて（ロゴをクリック）----------
-const APP_OWNER = 'Takami Kogyo Co., Ltd.';
 function aboutDialog() {
   closeNewDialog();
   const ver = ($('#st-ver') && $('#st-ver').textContent) || '';

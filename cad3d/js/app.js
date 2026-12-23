@@ -165,7 +165,7 @@ function endCmd(ok, quiet) {
     if (m.isNew) { D.seq++; D.feats.splice(m.at, 0, m.feat); if (D.roll !== null) D.roll++; for (const p of m.feat.profiles || []) if (p.sk) D.vis[p.sk] = false; } else D.feats[m.at] = m.feat;
   }
   if (m.type === 'section' && !ok) sect = null;
-  cmd = null; hover = null; mpts = []; view.marks([]); $('cmd').hidden = true; $('hint').textContent = ''; $('tip').hidden = true;
+  cmd = null; hover = null; mpts = []; view.marks([]); $('cmd').hidden = true; $('hint').textContent = ''; $('tip').hidden = true; ribbonState();
   if (ok && m.feat) { commit(); const bad = hist.findIndex((h, i) => h.error && i > m.at); if (bad >= 0) toast(`「${D.feats[bad].name}」が作り直せなくなりました。履歴の赤い印をダブルクリックして直してください`); if (m.isNew && m.at === 0) view.home(); } else if (!quiet) { show(); panels(); }
 }
 function okCmd() {
@@ -236,6 +236,7 @@ const parse = (t) => { t = String(t).trim().replace(/^[ー－−]/, '-'); return
 function readNum(inp, path) { const v = parse(inp.value); if (!isFinite(v)) { toast('数字か式（例: 1200/2）を入れてください'); inp.value = fmtNum(K2(cmd.feat, path)); return false; } if (Math.abs(v - K2(cmd.feat, path)) > 1e-9) setNum(path, v, true); return true; }
 
 function cmdPanel() {
+  ribbonState();
   const el = $('cmd'), m = cmd; if (!m) { el.hidden = true; return; }
   const foc = el.contains(document.activeElement) ? document.activeElement.dataset.num : null, top = el.querySelector('.body')?.scrollTop || 0;
   if (m.html) { el.innerHTML = `<header>${icon(m.type)}${m.title}</header><div class="body">${m.html()}</div><footer>${m.type === 'section' ? '<button data-c="cancel">断面をやめる</button><button class="primary" data-c="keep">このまま閉じる</button>' : '<button data-c="cancel">閉じる</button>'}</footer>`; el.hidden = false; return; }
@@ -437,7 +438,7 @@ addEventListener('keydown', (e) => {
 // メニュー
 // ============================================================
 function menu(x, y, items) {
-  const m = $('menu'); m.innerHTML = ''; for (const it of items) { if (!it) { m.appendChild(document.createElement('hr')); continue; } const b = document.createElement('button'); b.innerHTML = `<span>${esc(it[0])}</span>${it[2] ? `<kbd>${it[2]}</kbd>` : ''}`; b.addEventListener('click', () => { closeMenu(); it[1](); }); m.appendChild(b); }
+  const m = $('menu'); m.innerHTML = ''; for (const it of items) { if (!it) { m.appendChild(document.createElement('hr')); continue; } const b = document.createElement('button'); b.disabled = !!it[3]; b.innerHTML = `<span>${esc(it[0])}</span>${it[2] ? `<kbd>${it[2]}</kbd>` : ''}`; b.addEventListener('click', () => { closeMenu(); it[1](); }); m.appendChild(b); }
   m.hidden = false; const r = m.getBoundingClientRect(); m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 6)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 6)) + 'px';
 }
 const closeMenu = () => { $('menu').hidden = true; };
@@ -591,13 +592,32 @@ function helpDialog() {
 // 起動
 // ============================================================
 let toastT = 0; function toast(s) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 4200); }
-function ribbon() { $('ribbon').innerHTML = RIB.map(([g, l]) => `<div class="rg"><div>${l.map(([t, n, k]) => `<button class="rb" data-t="${t}" title="${n}${k ? `（${k}）` : ''}">${icon(t)}${n}</button>`).join('')}</div><small>${g}</small></div>`).join(''); }
-$('ribbon').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) startCmd(b.dataset.t); });
+// 上のメニューは 2D 版と同じ部品（cad/js/ribbon.js）。その部品が使う名前をここで渡す
+const RIB_TIP = { measure: '2 点をクリックして距離を測る', section: '切った断面を見る（形は変わりません）', inter: 'ボディどうしの重なりを探す', dxf: 'DXF をスケッチとして読み込む', color: 'ボディに色を付ける', tpl: 'エスカッションなどの板を寸法つきで作る', lockset: '扉と錠前ケースを置く', fit: '扉・ケース・板を重ねて取付を確かめる', export: 'STL・3MF・STEP で書き出す' };
+Object.assign(globalThis, {
+  $: (q, el = document) => el.querySelector(q), EMBED: false, SETTINGS_KEY: KEY.replace(/design$/, 'settings'), icon, toast, closeMenu, escHtml: esc,
+  safeJSON: (t) => { try { return JSON.parse(t); } catch { return null; } },
+  popMenu: (at, l) => { const r = at.getBoundingClientRect(); menu(r.left, r.bottom, l.map((q) => [q.label || q.note, q.act || null, '', q.disabled || !q.act])); },
+  RIBBON: RIB.map(([group, l]) => ({ group, items: l.map(([id, label, key]) => ({ id, label, icon: id, key, tip: RIB_TIP[id] || CMD[id]?.hint, act: () => startCmd(id), keepFocus: true })) })),
+});
+function ribbonState() { for (const b of document.querySelectorAll('.rbtn')) b.classList.toggle('active', !!cmd && cmd.type === b.dataset.id); ribbonActive(); }
+// このアプリについて（左上のロゴをクリック。2D 版と同じ）
+function aboutDialog() {
+  dlg.innerHTML = `<div class="about"><div class="about-head"><img src="../cad/logo.svg" alt=""><div><b>LOCKSMITHCAD 3D</b><span>${esc($('ver').textContent)}${IS_PREVIEW ? '（試し版）' : ''}</span></div></div>
+    <p>錠前・エスカッションなどの部品を立体で作り、扉への取付を確かめて、3D プリント用に書き出す CAD です。</p>
+    <h4>作成</h4><p>${esc(APP_OWNER)}</p>
+    <h4>データの扱い</h4><p>作ったデザインは、お使いのブラウザの中だけに保存されます。作成者やほかの場所には送られません。ブラウザのデータを消すとデザインも消えるので、残したいものは「ファイル」→「保存」（.lsc3）でファイルにしてください。</p>
+    <h4>ご注意</h4><p>テンプレートや錠前ケースの寸法には、図面から読み取った値や推定の値（「仮」や ※ の印）が含まれます。加工や印刷の前に、必ず実物・メーカーの資料で確かめてください。このアプリや、作ったデータを使ったことによる損害について、作成者は責任を負いません。</p>
+    <p class="note">MIWA・NLS・JL などの名前は、各社の商品名・商標です。このアプリは各社の公式のものではありません。</p>
+    <p class="copy">© ${new Date().getFullYear()} ${esc(APP_OWNER)}</p></div><div class="btns"><button class="cancel primary">閉じる</button></div>`;
+  dlg.showModal();
+}
+{ const t = document.querySelector('.app-title'); t.style.cursor = 'pointer'; t.title = 'このアプリについて'; t.addEventListener('click', () => { if (!sketching) aboutDialog(); }); }
 $('b-undo').addEventListener('click', undo); $('b-redo').addEventListener('click', redo); $('b-finish').addEventListener('click', finishSketch);
 $('dname').addEventListener('change', (e) => { D.name = e.target.value.trim() || '名称未設定'; commit(); });
 const ver = /v=(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(document.querySelector('script[type=module]').src);
 if (ver) $('ver').textContent = verText('cad3d', ver.slice(1));
-ribbon();
+buildRibbon(); for (const b of document.querySelectorAll('.rbtn')) b.dataset.t = b.dataset.id; watchRibbon();
 if (innerWidth <= 760) folded = { b: true, s: true };
 try {
   await K.initKernel(new URL('../vendor/opencascade.wasm?v=1.2.1', import.meta.url).href);
