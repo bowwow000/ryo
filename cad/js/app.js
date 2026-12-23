@@ -2307,20 +2307,20 @@ TOOLS.mirror = () => {
 };
 
 // ---------- 貼り付け ----------
-function pasteAt(o) {
+function pasteAt(o, after) {
   let ids = [];
-  if (!commit(() => { ids = insertClip(clipboard, o.x, o.y); })) return;
+  if (!commit(() => { ids = insertClip(clipboard, o.x, o.y, after); })) return;
   setTool('select'); sel = new Set(ids.map((i) => 'e:' + i)); renderLayers(); redraw();
   if (clipboard.layers) toast(`レイヤーを ${clipboard.layers.length} 個貼り付けました（元に戻す: Ctrl+Z）`);
 }
-TOOLS.paste = () => {
+TOOLS.paste = (after) => {
   const bb = (() => { let x0 = Infinity, y0 = Infinity; for (const id in clipboard.pts) { x0 = Math.min(x0, clipboard.pts[id].x); y0 = Math.min(y0, clipboard.pts[id].y); } return { x: x0, y: y0 }; })();
   let off = null;
   return {
     hint: 'クリックで貼り付け位置を指定（左下の基準点がマウス位置になります）。Enter で、コピー元と同じ位置',
     move(sx, sy) { const sn = snapPoint(sx, sy); snapNow = sn; off = { x: sn.x - bb.x, y: sn.y - bb.y }; redraw(); },
-    down(ev) { if (ev.button === 0 && off) pasteAt(off); },
-    enter() { pasteAt({ x: 0, y: 0 }); },
+    down(ev) { if (ev.button === 0 && off) pasteAt(off, after); },
+    enter() { pasteAt({ x: 0, y: 0 }, after); },
     draw() {
       if (!off) return;
       for (const id in clipboard.ents) {
@@ -2339,7 +2339,7 @@ TOOLS.paste = () => {
 const CON_INFO = {
   hv: { label: '水平／垂直', hint: '線分、または2点（円は中心）をクリック。2点は横に離れていれば高さ、縦に離れていれば左右をそろえる' },
   coin: { label: '一致', hint: '点と点、または点と線・円をクリック' },
-  tan: { label: '正接', hint: '線と円（円弧）、または円どうしをクリック' },
+  tan: { label: '接線', hint: '線と円（円弧）、または円どうしをクリック。なめらかに接する形にする' },
   par: { label: '平行', hint: '2本の線分をクリック' },
   perp: { label: '直交', hint: '2本の線分をクリック' },
   equal: { label: '等しい', hint: '2本の線分、または2つの円・円弧をクリック' },
@@ -2522,7 +2522,7 @@ function copySel() {
   clipboard = extract(ents); renderLaySel(); toast(`${ents.length} 個の図形をコピーしました${tabs.length > 1 ? '（別のタブでも Ctrl+V で貼り付けられます）' : ''}`);
   return true;
 }
-function pasteClip() { if (!clipboard) return; if (Object.keys(clipboard.pts).length) setTool('paste'); else pasteAt({ x: 0, y: 0 }); }
+function pasteClip(after) { if (!clipboard) return; if (Object.keys(clipboard.pts).length) setTool('paste', after); else pasteAt({ x: 0, y: 0 }, after); }
 
 function fitView() {
   const bb = docBBox(true);
@@ -2690,7 +2690,7 @@ function renderLayers() {
       <button class="lay-eye" title="${cur ? '作図中のレイヤーは常に表示' : l.visible === false ? '表示する' : '隠す'}" ${cur ? 'disabled' : ''}>${l.visible === false ? ICON_EYE_OFF : ICON_EYE}</button>
       <button class="lay-lock" title="${cur ? '作図中のレイヤーはロックできません' : l.locked ? 'ロック解除' : 'ロック（選択・編集できなくする）'}" ${cur ? 'disabled' : ''}>${l.locked ? ICON_LOCK : ICON_UNLOCK}</button>
       <button class="lay-menu" title="その他の操作">⋯</button>`;
-    row.addEventListener('click', (ev) => { if (ev.target.closest('button, input')) return; if (ev.ctrlKey || ev.metaKey || ev.shiftKey) { if (!laySel.size && !cur && ev.shiftKey) { laySelLast = doc.curLayer; } laySelToggle(l.id, ev.shiftKey); return; } if (!cur) setCurLayer(l.id); });
+    row.addEventListener('click', (ev) => { if (ev.target.closest('button, input')) return; if (ev.ctrlKey || ev.metaKey || ev.shiftKey) { if (!laySel.size && !cur && ev.shiftKey) { laySelLast = doc.curLayer; } laySelToggle(l.id, ev.shiftKey); return; } if (clipboard?.layers && laySel.size) { laySelReset(); sel.clear(); if (cur) { renderLayers(); redraw(); } } if (!cur) setCurLayer(l.id); });
     row.querySelector('.lay-pick').addEventListener('click', (ev) => laySelToggle(l.id, ev.shiftKey));
     row.querySelector('.lay-name').addEventListener('dblclick', () => renameLayer(l.id));
     row.querySelector('.lay-color').addEventListener('click', (ev) => {

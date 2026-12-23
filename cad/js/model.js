@@ -346,8 +346,9 @@ function extract(entIds, loose = []) {
   for (const id in pts) { delete pts[id].fixed; if (id === 'O') pts[id].id = 'O'; }
   return { pts, ents, cons };
 }
-function insertClip(clip, dx, dy) {
-  const lm = clip.layers ? clipLayers(clip.layers) : null, lay = (id) => (lm && lm[id]) || doc.curLayer;   // レイヤーごとのコピーは、レイヤーも作る
+// after = レイヤーごとのコピーのとき、どのレイヤーの下に入れるか（省略でいちばん下）
+function insertClip(clip, dx, dy, after) {
+  const lm = clip.layers ? clipLayers(clip.layers, after) : null, lay = (id) => (lm && lm[id]) || doc.curLayer;   // レイヤーごとのコピーは、レイヤーも作る
   const map = {}, gm = {}, re = (k) => gm[k] || (gm[k] = nid('b')), ra = (p) => ({ ...blockAttr(p), bk: re(p.bk), row: re(p.row), ...(p.up ? { up: ra(p.up) } : {}) });   // まとまりは、貼り付けた側だけの新しい組にする
   for (const id in clip.pts) { const p = clip.pts[id]; map[id] = addPt(p.x + dx, p.y + dy, { ...(p.anno ? { anno: true } : p.user ? { user: true, layer: lay(p.layer), ...(p.corner ? { corner: true } : {}) } : {}), ...(p.bk ? ra(p) : {}) }); }
   for (const id in clip.pts) {   // 図形に付いて動く文字: 貼り付けた先でも一緒に動くようにする
