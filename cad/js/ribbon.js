@@ -11,7 +11,7 @@ const saveRibPins = () => { try { localStorage.setItem(ribKey(), JSON.stringify(
 // 減らしたときに残す順（書いていない品は、並びの順でこのあと）
 const RIB_FIRST = {
   ファイル: ['save', 'open', 'tpl', 'print'], 作成: ['line', 'rect', 'circle', 'text'], 修正: ['trim', 'tidy', 'offset', 'fillet'],
-  拘束: ['con-hv', 'con-coin', 'con-coll', 'con-fix'], 重ね合わせ: ['place', 'recommend', 'overlay', 'move'],
+  拘束: ['con-hv', 'con-coin', 'con-coll', 'con-fix'], 重ね合わせ: ['place', 'recommend', 'overlay', 'move'], 編集: ['undo', 'redo', 'del', 'fit'],
 };
 // 減らす順。使う回数が少ない欄から
 const RIB_SHRINK = ['拘束', '重ね合わせ', 'ファイル', '修正', '作成', '選択', '編集'];
@@ -20,11 +20,9 @@ function ribbonShow(gEl, max) {
   const g = RIBBON.find((x) => x.group === gEl.dataset.group), btns = [...gEl.querySelectorAll('.rbtn')], ids = btns.map((b) => b.dataset.id);
   const rank = (id) => { const f = RIB_FIRST[g.group] || [], i = f.indexOf(id); return (ribPins.items.includes(id) ? 0 : 100) + (i < 0 ? 50 + ids.indexOf(id) : i); };
   // 固定したアイコンは、4 個・3 個に減らすときは数を超えても残す
-  const n0 = g.compact ? (max > 4 ? max : max > 2 ? 4 : 2) : max;   // 小さいアイコンの欄は 2 段なので、偶数にする
-  const n = max > 2 ? Math.max(n0, ids.filter((id) => ribPins.items.includes(id)).length) : n0;
+  const n = max > 2 ? Math.max(max, ids.filter((id) => ribPins.items.includes(id)).length) : max;
   const keep = new Set([...ids].sort((a, b) => rank(a) - rank(b)).slice(0, n)), hid = ids.length - Math.min(n, ids.length);
   for (const b of btns) b.classList.toggle('off', !keep.has(b.dataset.id));
-  if (g.compact) gEl.querySelector('.ritems').style.gridTemplateColumns = `repeat(${hid ? Math.ceil(keep.size / 2) : g.cols || 6}, 26px)`;
   gEl.classList.toggle('more', hid > 0); gEl.classList.toggle('pinned', ribPins.groups.includes(g.group));
 }
 function fitRibbon() {

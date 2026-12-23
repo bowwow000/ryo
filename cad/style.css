@@ -32,7 +32,6 @@ button { font: inherit; color: inherit; }
 .rgroup { display: flex; flex-direction: column; border-right: 1px solid var(--line); padding: 0 2px; }
 .rgroup:last-child { border-right: 0; }
 .ritems { display: flex; gap: 1px; flex: 1; align-items: flex-start; }
-.rgroup.compact .ritems { display: grid; grid-template-columns: repeat(6, 26px); grid-auto-rows: 26px; gap: 2px; padding-top: 2px; }
 .rlabel { font-size: 11px; color: var(--sub); text-align: center; padding: 2px 0 3px; border: 0; background: none; border-radius: 4px 4px 0 0; cursor: pointer; white-space: nowrap; }
 .rlabel:hover, .rlabel[aria-expanded=true] { background: #e2e8ee; color: var(--text); }
 .rgroup.more .rlabel { color: var(--text); } .rgroup.more .rlabel::after { content: "▾"; margin-left: 2px; color: var(--accent); }
@@ -64,8 +63,6 @@ button { font: inherit; color: inherit; }
 .rbtn:hover { background: #e8ecf0; border-color: #d3dae1; }
 .rbtn.active { background: var(--accent-bg); border-color: #9cc1ef; }
 .rbtn.active svg { color: var(--accent); }
-.rgroup.compact .rbtn { min-width: 0; width: 26px; height: 26px; padding: 2px; justify-content: center; }
-.rgroup.compact .rbtn svg { width: 18px; height: 18px; stroke-width: 2.2; }
 
 /* ---------- 作図領域 ---------- */
 #tabs { display: flex; align-items: flex-end; gap: 2px; padding: 4px 8px 0; background: #eef1f4; border-bottom: 1px solid #d5dce3; overflow-x: auto; overflow-y: hidden; flex: none; min-height: 30px; box-sizing: border-box; }

@@ -2916,11 +2916,11 @@ const RIBBON = [
     { id: 'place', label: 'おすすめ配置', lines: 'おすすめ<br>配置', icon: 'place', tool: 'place', tip: '離れている2つの錠ケースを、扉の先端と高さ（レバー・シリンダーなど）を合わせて重ねる。前のストライクの元穴が見えるかも分かり、上下にずらせる' },
     { id: 'recommend', label: 'おすすめエスカ', lines: 'おすすめ<br>エスカ', icon: 'recommend', tool: 'recommend', tip: '重ねた2つの錠ケースから、前の穴が隠れるエスカッションを選ぶ・自作する（LA→AU・AU→LA の向きを選べる）' },
   ] },
-  { group: '編集', compact: true, cols: 2, items: [
-    { id: 'undo', label: '元に戻す', icon: 'undo', act: undo, key: 'Ctrl+Z' },
-    { id: 'redo', label: 'やり直し', icon: 'redo', act: redo, key: 'Ctrl+Y' },
+  { group: '編集', items: [
+    { id: 'undo', label: '元に戻す', lines: '元に<br>戻す', icon: 'undo', act: undo, key: 'Ctrl+Z' },
+    { id: 'redo', label: 'やり直し', lines: 'やり<br>直し', icon: 'redo', act: redo, key: 'Ctrl+Y' },
     { id: 'del', label: '削除', icon: 'del', act: deleteSelection, key: 'Delete' },
-    { id: 'fit', label: '全体表示', icon: 'fit', act: fitView, key: 'F6' },
+    { id: 'fit', label: '全体表示', lines: '全体<br>表示', icon: 'fit', act: fitView, key: 'F6' },
   ] },
 ];
 // カーソルを乗せると、ボタンの下にすぐ出る注釈（タッチでは出さない）
@@ -2940,14 +2940,13 @@ function buildRibbon() {
   const root = $('#ribbon-groups');
   for (const g of RIBBON) {
     if (EMBED && ['ファイル', '重ね合わせ'].includes(g.group)) continue;
-    const gEl = document.createElement('div'); gEl.className = 'rgroup' + (g.compact ? ' compact' : '');
+    const gEl = document.createElement('div'); gEl.className = 'rgroup';
     const items = document.createElement('div'); items.className = 'ritems';
-    if (g.cols) items.style.gridTemplateColumns = `repeat(${g.cols}, 26px)`;
     for (const it of g.items) {
       if (EMBED && it.id === 'hatch') continue;   // 3D のスケッチでは使わない
       const b = document.createElement('button');
       b.className = 'rbtn'; b.dataset.id = it.id;
-      b.innerHTML = icon(it.icon) + (g.compact ? '' : `<span>${it.lines || it.label}</span>`); if (it.lines) b.classList.add('two');
+      b.innerHTML = icon(it.icon) + `<span>${it.lines || it.label}</span>`; if (it.lines) b.classList.add('two');
       b.setAttribute('aria-label', it.label); ribbonTip(b, it);
       b.addEventListener('click', () => runRibbon(it));
       items.appendChild(b);
