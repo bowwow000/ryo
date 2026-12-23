@@ -208,7 +208,7 @@ const DO = {
   },
   move(st, f) {
     if (!f.bodies?.length) throw new Error('ボディを選んでください');
-    const all = f.bodies.map((b) => shapeInfo(bodyOf(st, b)).bb), c = [0, 1, 2].map((i) => (Math.min(...all.map((q) => q[0][i])) + Math.max(...all.map((q) => q[1][i]))) / 2);
+    const c = moveCenter(st, f);
     f.bodies.forEach((b, i) => { let s = bodyOf(st, b).clone(); [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((ax, k) => { if (f.rot[k]) s = s.rotate(f.rot[k], c, ax); }); if (V.len(f.d) > 0) s = s.translate(f.d); st.bodies.set(f.copy ? `b${f.id}${i ? '_' + (i + 1) : ''}` : b, s); });
   },
   mirror(st, f) {
@@ -238,6 +238,7 @@ const DO = {
     st.bodies.set(`b${f.id}_front`, solid(q.front));
   },
 };
+export function moveCenter(st, f) { const all = f.bodies.map((b) => shapeInfo(bodyOf(st, b)).bb); return [0, 1, 2].map((i) => (Math.min(...all.map((q) => q[0][i])) + Math.max(...all.map((q) => q[1][i]))) / 2); }
 function group(st, refs) { const m = new Map(); for (const r of refs) { const q = need(st, r); if (!m.has(q.b)) m.set(q.b, []); if (!m.get(q.b).includes(q.i)) m.get(q.b).push(q.i); } return m; }
 function edgeOp(st, f, op, r, msg) {
   if (!f.edges?.length) throw new Error('角（エッジ）か面を選んでください');
@@ -252,14 +253,15 @@ function edgeOp(st, f, op, r, msg) {
 // k = 半径 1 あたりの、角から丸めた面までの距離（矢印の根元は縁から始まり、丸めた面の上を動く）、g = 半径を 1 変えるのに引く長さ（直角なら 1。k で割ると少し引いただけで大きく変わりすぎる）
 export function edgeAnchor(st, refs, to, op) {
   const x = refs[0], q = need(st, x), s = st.bodies.get(q.b), { edges, faces, size } = shapeInfo(s), F = faces.map((f) => new Set(f.edges.map((e) => e.hashCode)));
-  const list = x.k === 'edge' ? [edges[q.i]] : edges.filter((e) => F[q.i].has(e.hashCode)).slice(0, 12), h = Math.min(0.05, V.len(size) / 1000), long = (d) => Math.sqrt(Math.max(0, 1 - V.dot(d, to) ** 2)); let best = null;
+  const rim = x.k === 'face' && new Set((faceInfo(s, q.i).n ? faces[q.i].clone().outerWire() : faces[q.i]).edges.map((e) => e.hashCode));   // 平らな面なら外まわりの角だけ（中の穴の縁に出すと、面の途中に浮いて見える）
+  const list = rim ? edges.filter((e) => rim.has(e.hashCode)).slice(0, 24) : [edges[q.i]], h = Math.min(0.05, V.len(size) / 1000), long = (d) => Math.sqrt(Math.max(0, 1 - V.dot(d, to) ** 2)); let best = null;
   for (const e of list) {
     const fs = faces.filter((_, i) => F[i].has(e.hashCode)); if (fs.length !== 2) continue;   // 筒の継ぎ目などは丸められない
     const at = (t) => { const p = tup(e.pointAt(t)), tan = V.norm(tup(e.tangentAt(t))), n = fs.map((f) => tup(f.normalAt(p))); return { p, n, d: n.map((m) => V.norm(V.cross(m, tan))) }; };
     const o = at(0.5), sg = fs.map((f, i) => { const off = (g) => R.measureDistanceBetween(R.makeVertex(V.add(o.p, V.mul(o.d[i], g * h))), f); return off(1) <= off(-1) ? 1 : -1; });   // 面の内側はどちらか（1 本の角の中では変わらない）
     for (const t of edgeInfo(s, edges.indexOf(e)).closed ? Array.from({ length: 16 }, (_, i) => i / 16) : [0.5]) {
       const { p, n, d } = at(t), a = V.mul(d[0], sg[0]), b = V.mul(d[1], sg[1]), m = V.add(a, b); if (V.len(m) < 1e-3) continue;
-      const dir = V.norm(m), sc = long(dir) + 0.25 * n.filter((v) => V.dot(v, to) > -0.02).length;
+      const dir = V.norm(m), sc = long(dir) + 0.5 * n.filter((v) => V.dot(v, to) > 0.1).length;   // 両側の面が見えている所（手前の角）を優先
       if (!best || sc > best.sc + 1e-6) best = { sc, p, n, a, b, dir };
     }
   }
