@@ -708,7 +708,14 @@ function drawDimGeom(dg, color, key, faint) {
 function conVisible(c, vis) {
   return conEnts(c).every((e) => entVisible(ENT(e))) && conPts(c).every((p) => vis.has(p));
 }
+// 寸法線をレイヤーの色で描くとき: 寸法の付いた図形のレイヤーを探す（2 つのレイヤーにまたがる寸法はいつもの色）
+function dimLayerColor() {
+  if (!settings.layerColor || !(settings.dimLayer || tool?.name === 'place')) return () => null;
+  const at = userPtLayers(); for (const id in doc.ents) for (const p of entPts(doc.ents[id])) if (p !== 'O' && !at.has(p)) at.set(p, doc.ents[id].layer);
+  return (c) => { const s = new Set([...conEnts(c).map((e) => doc.ents[e]?.layer), ...conPts(c).map((p) => at.get(p))].filter(Boolean)), l = s.size === 1 && layerById([...s][0]); return l ? aciHex(l.aci) : null; };
+}
 function drawDims() {
+  const lcol = dimLayerColor();
   dimBoxes = [];
   const vis = ptStates().vis;
   for (const id in doc.cons) {
@@ -716,7 +723,7 @@ function drawDims() {
     if (!isDim(c) || !conVisible(c, vis)) continue;
     const dg = dimGeom(c, px(1)); if (!dg) continue;
     const k = 'k:' + id;
-    drawDimGeom(dg, sel.has(k) ? COL.sel : hoverKey === k ? COL.hover : c.ref ? COL.refDim : COL.dim, id, !!c.noPrint);
+    drawDimGeom(dg, sel.has(k) ? COL.sel : hoverKey === k ? COL.hover : lcol(c) || (c.ref ? COL.refDim : COL.dim), id, !!c.noPrint);
   }
 }
 

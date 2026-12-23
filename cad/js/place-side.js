@@ -96,6 +96,7 @@ function drawSide(old, neu) {
   ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.fillStyle = COL.sel; ctx.font = '600 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   const top = Math.max(old.y + old.q.front.H, neu.y + neu.q.front.H);
   for (const [n, t] of SIDE_PARTS) for (const [s, w] of [[A, '前'], [B, '新']]) if (s.box[n]) {
+    ctx.fillStyle = settings.layerColor && want[n] ? aciHex(layerById(s.l.id).aci) : COL.sel;
     if (!want[n] && w === '新') continue;
     const p = toS({ x: (s.box[n][0] + s.box[n][1]) / 2, y: top }); ctx.fillText(want[n] ? `${w} ${s.l.short.replace(/ .*/, '')}` : '重ねた' + t, p.x, p.y - 34);
   }

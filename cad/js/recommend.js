@@ -134,7 +134,7 @@ TOOLS.recommend = () => {
   // 仮表示の色 = 追加したときのレイヤーの色。図面でまだ使っていない色から選ぶ
   const color = () => freeLayerColor([3, 6, 200, 94, 4, 30, 2, 1, 5]);
   const two = () => pair.map((i) => locks[i]), now = () => (own ? (own.res && !own.res.err.length ? own : null) : res[cur]);   // now = いま図面に重ねて見せる品
-  const run = () => { res = recommendEsc(...two()); cur = 0; if (own) own = { v: ownAuto(...two()) }; };
+  const run = () => { res = recommendEsc(...two()); cur = 0; if (own) own = { v: ownAuto(...two(), { ord: own.v.ord }) }; };
   const panel = () => {
     if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; box.className = 'cmp rec'; stage.appendChild(box); }
     const [a, b] = pair.map((i) => locks[i]), axis = (l) => l.q.main[l.q.main.length - 1], dy = b.y + axis(b).y - a.y - axis(a).y, dt = Math.abs(b.tip - a.tip), show = res.filter((r) => r.rank < 2), rows = show.length >= 3 ? res.slice(0, Math.max(show.length, 8)) : res.slice(0, 8);
@@ -156,7 +156,7 @@ TOOLS.recommend = () => {
   const add = () => {
     const r = now(); if (!r) return; const lname = r.t.layer || r.t.name, keep = doc.curLayer, aci = color(); let name = lname, made = [];
     for (let k = 2; doc.layers.some((l) => l.name === name); k++) name = `${lname} (${k})`;
-    if (!commit(() => { doc.curLayer = layerByName(name, aci).id; made = buildTemplate(r.t, { at: r.at }); doc.curLayer = keep; })) return;
+    if (!commit(() => { doc.curLayer = layerByName(name, aci).id; made = buildTemplate(r.t, { at: r.at }); noteAway(made); doc.curLayer = keep; })) return;
     renderLayers(); setTool('select'); sel = new Set(made.filter((m) => doc.ents[m]).map((m) => 'e:' + m)); redraw();
     toast(`${r.t.name} を、合わせた位置に追加しました（レイヤー「${name}」）`);
   };
