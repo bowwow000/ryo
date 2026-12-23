@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="LOCKSMITHCAD">
-  <link rel="stylesheet" href="style.css?v=202612231259">
+  <link rel="stylesheet" href="style.css?v=202612231305">
 </head>
 <body>
   <header id="ribbon">
@@ -31,6 +31,7 @@
           <h3 class="lay-head">レイヤー <button id="lay-add" title="レイヤーを追加">＋ 追加</button></h3>
           <div id="layer-list"></div>
           <div id="lay-sel" hidden></div>
+          <div id="lay-clip" hidden></div>
           <label><input type="checkbox" data-setting="layerColor"> レイヤーの色で表示</label>
           <label class="sub"><input type="checkbox" data-setting="dimLayer"> 寸法線も同じ色にする</label>
           <button id="sheet-edit" class="pal-btn">図枠・表題欄を変更…</button>
@@ -82,7 +83,7 @@
             <tr><td>Delete</td><td>選択を削除</td></tr>
             <tr><td>Ctrl+Z / Y</td><td>元に戻す / やり直し</td></tr>
             <tr><td>Ctrl+G / Ctrl+Shift+G</td><td>グループにまとめる / 解除</td></tr>
-            <tr><td>Ctrl+C / V</td><td>コピー / 貼り付け</td></tr>
+            <tr><td>Ctrl+C / V</td><td>コピー / 貼り付け（レイヤーのチェック中は、レイヤーごと）</td></tr>
             <tr><td>ホイール</td><td>拡大・縮小</td></tr>
             <tr><td>中ボタン / Space+ドラッグ</td><td>画面移動</td></tr>
             <tr><td>F6</td><td>全体表示</td></tr>
@@ -109,27 +110,27 @@
   <input type="file" id="file-open" accept=".lsc2,.json,.dxf" hidden>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/geom.js?v=202612231259"></script>
-  <script src="js/model.js?v=202612231259"></script>
-  <script src="js/hatch.js?v=202612231259"></script>
-  <script src="js/sheet.js?v=202612231259"></script>
-  <script src="js/solver.js?v=202612231259"></script>
-  <script src="js/dxf.js?v=202612231259"></script>
-  <script src="js/print.js?v=202612231259"></script>
-  <script src="js/group.js?v=202612231259"></script>
-  <script src="js/ribbon.js?v=202612231259"></script>
-  <script src="js/layer-sel.js?v=202612231259"></script>
-  <script src="js/app.js?v=202612231259"></script>
-  <script src="js/tidy.js?v=202612231259"></script>
-  <script src="js/esc-data.js?v=202612231259"></script>
-  <script src="js/strike-data.js?v=202612231259"></script>
-  <script src="js/case-tpl.js?v=202612231259"></script>
-  <script src="js/templates.js?v=202612231259"></script>
-  <script src="js/compare.js?v=202612231259"></script>
-  <script src="js/recommend.js?v=202612231259"></script>
-  <script src="js/place.js?v=202612231259"></script>
-  <script src="js/place-side.js?v=202612231259"></script>
-  <script src="js/esc-own.js?v=202612231259"></script>
-  <script src="js/embed.js?v=202612231259"></script>
+  <script src="js/geom.js?v=202612231305"></script>
+  <script src="js/model.js?v=202612231305"></script>
+  <script src="js/hatch.js?v=202612231305"></script>
+  <script src="js/sheet.js?v=202612231305"></script>
+  <script src="js/solver.js?v=202612231305"></script>
+  <script src="js/dxf.js?v=202612231305"></script>
+  <script src="js/print.js?v=202612231305"></script>
+  <script src="js/group.js?v=202612231305"></script>
+  <script src="js/ribbon.js?v=202612231305"></script>
+  <script src="js/layer-sel.js?v=202612231305"></script>
+  <script src="js/app.js?v=202612231305"></script>
+  <script src="js/tidy.js?v=202612231305"></script>
+  <script src="js/esc-data.js?v=202612231305"></script>
+  <script src="js/strike-data.js?v=202612231305"></script>
+  <script src="js/case-tpl.js?v=202612231305"></script>
+  <script src="js/templates.js?v=202612231305"></script>
+  <script src="js/compare.js?v=202612231305"></script>
+  <script src="js/recommend.js?v=202612231305"></script>
+  <script src="js/place.js?v=202612231305"></script>
+  <script src="js/place-side.js?v=202612231305"></script>
+  <script src="js/esc-own.js?v=202612231305"></script>
+  <script src="js/embed.js?v=202612231305"></script>
 </body>
 </html>

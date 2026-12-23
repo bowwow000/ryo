@@ -2307,18 +2307,20 @@ TOOLS.mirror = () => {
 };
 
 // ---------- 貼り付け ----------
+function pasteAt(o) {
+  let ids = [];
+  if (!commit(() => { ids = insertClip(clipboard, o.x, o.y); })) return;
+  setTool('select'); sel = new Set(ids.map((i) => 'e:' + i)); renderLayers(); redraw();
+  if (clipboard.layers) toast(`レイヤーを ${clipboard.layers.length} 個貼り付けました（元に戻す: Ctrl+Z）`);
+}
 TOOLS.paste = () => {
   const bb = (() => { let x0 = Infinity, y0 = Infinity; for (const id in clipboard.pts) { x0 = Math.min(x0, clipboard.pts[id].x); y0 = Math.min(y0, clipboard.pts[id].y); } return { x: x0, y: y0 }; })();
   let off = null;
   return {
-    hint: 'クリックで貼り付け位置を指定（左下の基準点がマウス位置になります）',
+    hint: 'クリックで貼り付け位置を指定（左下の基準点がマウス位置になります）。Enter で、コピー元と同じ位置',
     move(sx, sy) { const sn = snapPoint(sx, sy); snapNow = sn; off = { x: sn.x - bb.x, y: sn.y - bb.y }; redraw(); },
-    down(ev) {
-      if (ev.button !== 0 || !off) return;
-      const o = off; let ids = [];
-      const ok = commit(() => { ids = insertClip(clipboard, o.x, o.y); });
-      if (ok) { setTool('select'); sel = new Set(ids.map((i) => 'e:' + i)); redraw(); }
-    },
+    down(ev) { if (ev.button === 0 && off) pasteAt(off); },
+    enter() { pasteAt({ x: 0, y: 0 }); },
     draw() {
       if (!off) return;
       for (const id in clipboard.ents) {
@@ -2514,12 +2516,13 @@ function toggleConstruction() {
 }
 function selectAll() { sel = new Set(Object.keys(doc.ents).filter((id) => entEditable(doc.ents[id])).map((id) => 'e:' + id)); redraw(); }
 function copySel() {
+  if (laySelWhole()) return laySelCopy();
   const ents = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
   if (!ents.length) return false;
-  clipboard = extract(ents); toast(`${ents.length} 個の図形をコピーしました${tabs.length > 1 ? '（別のタブでも Ctrl+V で貼り付けられます）' : ''}`);
+  clipboard = extract(ents); renderLaySel(); toast(`${ents.length} 個の図形をコピーしました${tabs.length > 1 ? '（別のタブでも Ctrl+V で貼り付けられます）' : ''}`);
   return true;
 }
-function pasteClip() { if (clipboard) setTool('paste'); }
+function pasteClip() { if (!clipboard) return; if (Object.keys(clipboard.pts).length) setTool('paste'); else pasteAt({ x: 0, y: 0 }); }
 
 function fitView() {
   const bb = docBBox(true);

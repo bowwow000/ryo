@@ -213,10 +213,12 @@ button { font: inherit; color: inherit; }
 .lay-row:last-child { border-bottom: 0; }
 .lay-row:hover { background: #f3f7fc; } .lay-row.picked { background: #fff4e0; } .lay-row.cur { box-shadow: inset 3px 0 0 var(--accent); }
 .lay-pick { width: 14px; height: 14px; margin: 0; flex: none; cursor: pointer; }
-#lay-sel { margin: 0 0 7px; padding: 5px 6px; border: 1px solid #f0cf94; border-radius: 5px; background: #fffaf0; font-size: 11.5px; } #lay-sel > div { display: flex; align-items: center; gap: 4px; }
-#lay-sel button { padding: 3px 6px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 11.5px; cursor: pointer; white-space: nowrap; } #lay-sel button:hover { background: var(--accent-bg); }
-#lay-sel div:first-child button { border: 0; background: none; padding: 1px 3px; color: var(--accent); } #lay-sel [data-l=all] { margin-left: auto; }
-#lay-sel > div:first-child { white-space: nowrap; } #lay-sel .ls-act { margin-top: 4px; } #lay-sel .ls-act button { flex: 1 1 auto; } #lay-sel .danger { color: #c92a2a; }
+:is(#lay-sel, #lay-clip) { margin: 0 0 7px; padding: 5px 6px; border: 1px solid #f0cf94; border-radius: 5px; background: #fffaf0; font-size: 11.5px; } :is(#lay-sel, #lay-clip) > div { display: flex; align-items: center; gap: 4px; }
+:is(#lay-sel, #lay-clip) button { padding: 3px 6px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 11.5px; cursor: pointer; white-space: nowrap; } :is(#lay-sel, #lay-clip) button:hover { background: var(--accent-bg); }
+:is(#lay-sel, #lay-clip) div:first-child button { border: 0; background: none; padding: 1px 3px; color: var(--accent); } :is(#lay-sel, #lay-clip) [data-l=all] { margin-left: auto; }
+:is(#lay-sel, #lay-clip) > div:first-child { white-space: nowrap; } :is(#lay-sel, #lay-clip) .ls-act { margin-top: 4px; } :is(#lay-sel, #lay-clip) .ls-act button { flex: 1 1 auto; } :is(#lay-sel, #lay-clip) .danger { color: #c92a2a; }
+#lay-sel .three { display: grid; grid-template-columns: repeat(3, 1fr); } #lay-sel .three button { padding: 4px 2px; }
+#lay-clip [data-c=x] { margin-left: auto; }
 .lay-row.cur { background: var(--accent-bg); }
 .lay-row.hidden .lay-name, .lay-row.hidden .lay-count { color: #aab3bd; }
 .lay-color { width: 13px; height: 13px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); flex: none; cursor: pointer; padding: 0; }

@@ -333,9 +333,11 @@ function deleteItems(keys) {
 const splitKey = (k) => [k[0], k.slice(2)];
 
 // ---------- コピー＆貼り付け ----------
-function extract(entIds) {
+// loose = 図形に付かない点（角 R の仮想の角など）も入れるとき、その id
+function extract(entIds, loose = []) {
   const ents = {}, pts = {}, cons = {};
   for (const id of entIds) { const e = doc.ents[id]; if (!e) continue; ents[id] = JSON.parse(JSON.stringify(e)); for (const p of entPts(e)) pts[p] = { ...doc.pts[p] }; }
+  for (const id of loose) if (doc.pts[id]) pts[id] = { ...doc.pts[id] };
   for (const id in ents) if (ents[id].type === 'hatch' && hatchEnts(ents[id]).some((x) => !ents[x])) delete ents[id];   // 境界ごと選ばれたときだけ
   for (const id in doc.cons) {
     const c = doc.cons[id];
@@ -345,8 +347,9 @@ function extract(entIds) {
   return { pts, ents, cons };
 }
 function insertClip(clip, dx, dy) {
+  const lm = clip.layers ? clipLayers(clip.layers) : null, lay = (id) => (lm && lm[id]) || doc.curLayer;   // レイヤーごとのコピーは、レイヤーも作る
   const map = {}, gm = {}, re = (k) => gm[k] || (gm[k] = nid('b')), ra = (p) => ({ ...blockAttr(p), bk: re(p.bk), row: re(p.row), ...(p.up ? { up: ra(p.up) } : {}) });   // まとまりは、貼り付けた側だけの新しい組にする
-  for (const id in clip.pts) { const p = clip.pts[id]; map[id] = addPt(p.x + dx, p.y + dy, { ...(p.anno ? { anno: true } : p.user ? { user: true, layer: doc.curLayer } : {}), ...(p.bk ? ra(p) : {}) }); }
+  for (const id in clip.pts) { const p = clip.pts[id]; map[id] = addPt(p.x + dx, p.y + dy, { ...(p.anno ? { anno: true } : p.user ? { user: true, layer: lay(p.layer), ...(p.corner ? { corner: true } : {}) } : {}), ...(p.bk ? ra(p) : {}) }); }
   for (const id in clip.pts) {   // 図形に付いて動く文字: 貼り付けた先でも一緒に動くようにする
     const p = clip.pts[id]; if (!p.follow) continue;
     let f = p.follow;
@@ -360,7 +363,7 @@ function insertClip(clip, dx, dy) {
   for (const id in clip.ents) {
     const e = { ...clip.ents[id] };
     for (const k of ['a', 'b', 'c', 'p']) if (e[k]) e[k] = map[e[k]];
-    const nidv = nid('e'); e.id = nidv; e.layer = doc.curLayer; doc.ents[nidv] = e; emap[id] = nidv; newIds.push(nidv);
+    const nidv = nid('e'); e.id = nidv; e.layer = lay(e.layer); doc.ents[nidv] = e; emap[id] = nidv; newIds.push(nidv);
   }
   for (const id of newIds) { const e = doc.ents[id]; if (e.type === 'hatch') e.loops = e.loops.map((l) => l.map((x) => ({ e: emap[x.e], r: x.r }))); }
   for (const id in clip.cons) {
