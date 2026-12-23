@@ -6,28 +6,29 @@
   <title>取付確認 - LOCKSMITHCAD 3D</title>
   <link rel="icon" type="image/svg+xml" href="../cad/logo.svg">
   <meta name="theme-color" content="#1d6ad6">
-  <link rel="stylesheet" href="fit.css?v=202612231400">
+  <link rel="stylesheet" href="fit.css?v=202612231402">
   <!-- 版の番号（年月日時分 UTC）はこのファイルの ?v= で管理。直したら全部を同じ番号に上げる（vendor/ は部品を入れ替えたときだけ。sw.js の VENDOR と同じ番号に） -->
   <script type="importmap">
   { "imports": {
     "#three": "./vendor/three.js?v=2",
     "#manifold": "./vendor/manifold.js?v=4.0.0",
-    "#profile": "./js/profile.js?v=202612231400",
-    "#solid": "./js/solid.js?v=202612231400",
-    "#step": "./js/step.js?v=202612231400",
-    "#export": "./js/export.js?v=202612231400",
-    "#cases": "./js/case-data.js?v=202612231400"
+    "#profile": "./js/profile.js?v=202612231402",
+    "#solid": "./js/solid.js?v=202612231402",
+    "#step": "./js/step.js?v=202612231402",
+    "#export": "./js/export.js?v=202612231402",
+    "#cases": "./js/case-data.js?v=202612231402"
   } }
   </script>
 </head>
 <body>
   <header id="bar">
+    <a id="b-back" href="./" title="取付確認を閉じて、3D のモデルに戻る（ここの内容は残ります）">← 3D<span>モデルに戻る</span></a>
     <a class="app-title" href="./" title="3D モデルに戻る"><img src="../cad/logo.svg" alt=""><span class="wm"><span>LOCKSMITH</span><b>取付確認</b></span></a>
     <div class="views">
       <button data-view="iso">斜め</button><button data-view="out">外から</button><button data-view="in">内から</button><button data-view="edge">先端から</button><button data-view="top">上から</button>
     </div>
     <button id="b-measure" title="2 点をクリックして距離を測る">測る</button>
-    <button id="b-undo" title="元に戻す（Ctrl+Z）">戻す</button>
+    <button id="b-undo" title="元に戻す（Ctrl+Z）" aria-label="元に戻す">↶</button>
     <button id="b-panel">設定</button>
   </header>
   <main>
@@ -44,11 +45,11 @@
   <div id="toast" hidden></div>
   <dialog id="dlg"></dialog>
   <input type="file" id="file" accept=".dxf" hidden>
-  <script src="../cad/js/geom.js?v=202612231400"></script>
-  <script src="../cad/js/model.js?v=202612231400"></script>
-  <script src="../cad/js/dxf.js?v=202612231400"></script>
-  <script src="../cad/js/esc-data.js?v=202612231400"></script>
-  <script src="../cad/js/strike-data.js?v=202612231400"></script>
-  <script type="module" src="js/fit.js?v=202612231400"></script>
+  <script src="../cad/js/geom.js?v=202612231402"></script>
+  <script src="../cad/js/model.js?v=202612231402"></script>
+  <script src="../cad/js/dxf.js?v=202612231402"></script>
+  <script src="../cad/js/esc-data.js?v=202612231402"></script>
+  <script src="../cad/js/strike-data.js?v=202612231402"></script>
+  <script type="module" src="js/fit.js?v=202612231402"></script>
 </body>
 </html>
