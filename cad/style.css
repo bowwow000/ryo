@@ -261,6 +261,11 @@ button { font: inherit; color: inherit; }
 #new-dlg .tpl-list label.on { background: #e5f0ff; }
 #new-dlg .tpl-list input { width: auto; margin: 0; }
 #new-dlg .tpl-list span { flex: 1; }
+#new-dlg .tpl-list em { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; font-style: normal; font-size: 11px; color: var(--sub); }
+#new-dlg .tpl-list em button { font: inherit; min-width: 28px; padding: 1px 5px; border: 1px solid #c9d2dc; border-radius: 4px; background: #fff; color: var(--text); cursor: pointer; }
+#new-dlg .tpl-list em button:hover { border-color: var(--accent); }
+#new-dlg .tpl-list em button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+@media (max-width: 640px) { #new-dlg .tpl-list em { gap: 5px; margin: 3px 0 2px; } #new-dlg .tpl-list em button { min-width: 36px; padding: 5px 6px; font-size: 13px; } }
 #new-dlg .tpl-list b { font-weight: 400; color: var(--sub); font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
 #new-dlg .tpl-list i { color: #e8590c; font-style: normal; }
 /* このアプリについて */

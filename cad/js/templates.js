@@ -555,7 +555,7 @@ function templateDialog() {
   dlg.innerHTML = `<form class="tpl">
     <h3>テンプレート</h3>
     ${tplMakerSelect(TEMPLATES)}
-    <input name="q" placeholder="絞り込み（例: AU、LA、90×250、φ55）" autocomplete="off">
+    <input name="q" placeholder="絞り込み（例: AU、LA、BS38、90×250、φ55）" autocomplete="off">
     <div class="tpl-body"><div class="tpl-list"></div><div class="tpl-prev"><canvas></canvas><p class="tpl-prev-name">カーソルを乗せると形を表示</p><label class="tpl-bs" hidden>バックセット <select name="bs"></select></label></div></div>
     <p class="note">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL の品と錠ケースは図面どおり）。寸法はあとから変えられます。</p>
     <div class="btns"><button type="button" class="cancel">閉じる</button><button type="button" class="new">新しい図面で開く</button><button type="submit" class="ok">今の図面に追加</button></div>
@@ -565,28 +565,37 @@ function templateDialog() {
   const pcv = dlg.querySelector('.tpl-prev canvas'), pname = dlg.querySelector('.tpl-prev-name');
   let cur = null, shown = null;
   const bsBox = dlg.querySelector('.tpl-bs'), pick = (id) => tplPick(TEMPLATES.find((t) => t.id === id)).id;
+  // 絞り込みの言葉。「38」「BS38」「LA 38」の数字は、錠ケースではバックセットとして探す（bs = その値）
+  const words = () => form.q.value.trim().toLowerCase().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[xｘ]/g, '×').replace(/(^|\s)(?:bs|バックセット)\s*(?=\d)/g, '$1bs').split(/\s+/).filter(Boolean);
+  const wantBs = (t) => { const w = words().map((x) => /^(?:bs)?(\d+)$/.exec(x)).find(Boolean); return w && t.lock && t.lock.sets && t.lock.sets.some((v) => v[0] === +w[1]) ? +w[1] : null; };
+  const hay = (t) => (t.kind + ' ' + (t.lock ? t.lock.name + ' ' + (t.lock.sets || [[t.lock.bs]]).map((v) => 'bs' + v[0]).join(' ') : t.name + ' ' + size(t)) + ' ' + (t.code || '') + ' ' + (t.memo || '')).toLowerCase();
+  // 錠ケースの名前: 代表の値だけ書くと「それしかない」と読めるので、選べるバックセットを全部並べる
+  const rowName = (t) => (!t.lock ? escHtml(t.name) : `${escHtml(t.lock.name)} <em>BS ${t.lock.sets ? t.lock.sets.map((v) => `<button type="button" data-bs="${v[0]}" class="${t.id === cur && tplPick(t).lock.bs === v[0] ? 'on' : ''}" title="バックセット ${v[0]} を選ぶ">${v[0]}</button>`).join('') : `${t.lock.bs} のみ`}</em>`);
   const show = (id) => {
-    const t = id && tplPick(TEMPLATES.find((x) => x.id === id)), sets = t && id === cur && t.lock && t.lock.sets;
+    const t0 = id && TEMPLATES.find((x) => x.id === id), t = t0 && (id !== cur && wantBs(t0) ? caseVariant(t0, wantBs(t0)) : tplPick(t0)), sets = t && id === cur && t.lock && t.lock.sets;
     bsBox.hidden = !sets; if (sets) form.bs.innerHTML = sets.map((v) => `<option value="${v[0]}" ${v[0] === t.lock.bs ? 'selected' : ''}>${v[0]} mm</option>`).join('');
     if ((t && t.id) === shown) return; shown = t && t.id;
     drawTemplatePreview(pcv, t);
     pname.textContent = t ? t.name + (t.memo ? '（※推定あり）' : '') : 'カーソルを乗せると形を表示';
   };
   const relabel = tplFoldInit(list, form.querySelector('.tpl-fold'), () => !!form.q.value.trim());
+  // 「38」で探して選んだら、バックセットも 38 にする
+  const useBs = () => { const t = cur && TEMPLATES.find((x) => x.id === cur), v = t && wantBs(t); if (v) tplBs.set(cur, v); };
   const render = () => {
-    const q = form.q.value.trim().toLowerCase().replace(/[xｘ]/g, '×');
-    const hit = TEMPLATES.filter((t) => tplMakerHit(t) && (!q || (t.kind + ' ' + t.name + ' ' + (t.code || '') + ' ' + size(t) + ' ' + (t.memo || '')).toLowerCase().includes(q)));
+    const w = words(), q = w.length;
+    const hit = TEMPLATES.filter((t) => tplMakerHit(t) && w.every((x) => hay(t).includes(x)));
     if (cur && !hit.some((t) => t.id === cur)) { cur = null; show(null); }   // 見えていないものを入れないように
-    list.innerHTML = tplGroups(hit, (t0) => { const t = { ...tplPick(t0), id: t0.id }; return `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${escHtml(t.name)}</span><b>${size(t)}</b>${t.memo ? `<i title="${escHtml(t.memo)}">※</i>` : ''}</label>`; }, !!q) || '<p class="note">見つかりません</p>';
+    list.innerHTML = tplGroups(hit, (t) => `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${rowName(t)}</span>${t.lock ? '' : `<b>${size(t)}</b>`}${t.memo ? `<i title="${escHtml(t.memo)}">※</i>` : ''}</label>`, !!q) || '<p class="note">見つかりません</p>';
     relabel();
-    list.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => { cur = r.value; render(); show(cur); }));
+    list.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => { cur = r.value; useBs(); render(); show(cur); }));
+    list.querySelectorAll('button[data-bs]').forEach((b) => b.addEventListener('click', (ev) => { ev.preventDefault(); cur = b.closest('label').querySelector('input').value; if (b.classList.contains('on')) return; tplBs.set(cur, +b.dataset.bs); render(); show(cur); }));   // 選んだ値をもう一度押したときは描き直さない（描き直すと dblclick が届かない）
     list.querySelectorAll('label').forEach((l) => l.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse') show(l.querySelector('input').value); }));
   };
   let before = null, tap = null;   // 1 つ前と今回に押したもの。見出し → 品 と続けて押したときを、品のダブルクリックと間違えない
   list.addEventListener('click', (ev) => { if (ev.target.tagName === 'INPUT' && ev.detail === 0) return; before = tap; tap = ev.target.closest('label')?.querySelector('input').value || null; }, true);
   list.addEventListener('dblclick', (ev) => { const v = ev.target.closest('label')?.querySelector('input').value; if (v && v === before && v === tap) { cur = v; insertTemplate(pick(cur), false); } });
   form.bs.addEventListener('change', () => { tplBs.set(cur, +form.bs.value); render(); show(cur); });
-  form.q.addEventListener('input', render);
+  form.q.addEventListener('input', () => { useBs(); render(); if (cur) show(cur); });
   form.maker.addEventListener('change', () => { tplMaker = form.maker.value; list.scrollTop = 0; render(); });
   list.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') show(cur); });   // 外れたら選んでいるものに戻す
   render();
