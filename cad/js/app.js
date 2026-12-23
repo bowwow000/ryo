@@ -45,7 +45,7 @@ const mouse = { sx: 0, sy: 0, inside: false, shift: false };
 let glyphBoxes = [], dimBoxes = [];
 let snapNow = null;
 let clipboard = null;
-let fileName = 'スケッチ';
+let fileName = '図面1';
 
 // ---------- 座標変換 ----------
 const toS = (p) => ({ x: W / 2 + (p.x - view.cx) * view.s, y: H / 2 - (p.y - view.cy) * view.s });
@@ -1822,7 +1822,7 @@ TOOLS.hatch = (editId) => {
   return T;
 };
 
-// ---------- スケッチ寸法 ----------
+// ---------- 寸法 ----------
 TOOLS.dim = () => {
   let picks = [];   // { k, w }
   let temp = null;
@@ -2610,7 +2610,7 @@ function sheetDialog(edit) {
       }
       return;
     }
-    fileName = fields.title || 'スケッチ';
+    fileName = fields.title || (isBlankDoc() && /^図面\d+$/.test(fileName) ? fileName : tabName());
     const fresh = useTabFor(fileName);   // 何か描いてあるタブは残して、新しいタブで作る
     const before = snapshot();
     doc = newDoc();
@@ -3325,9 +3325,12 @@ function switchTab(i) {
   closeMenu(); closeNewDialog();
   stashTab(); loadTab(i);
 }
+// 名前を決めていないタブは「図面1・図面2…」（使っていない、いちばん小さい番号）
+function tabName(names = tabs.map((t, i) => (i === tabIdx ? fileName : t.name))) { let n = 1; while (names.includes('図面' + n)) n++; return '図面' + n; }
 function newTab(name, d) {
+  if (!name) name = tabName();
   stashTab();
-  tabs.push(newTabRec(name || 'スケッチ', d));
+  tabs.push(newTabRec(name, d));
   loadTab(tabs.length - 1); saveTabDoc();
 }
 const isBlankDoc = () => !Object.keys(doc.ents).length;
@@ -3342,7 +3345,7 @@ function closeTab(i) {
   if (Object.keys(d.ents).length && !confirm(`「${i === tabIdx ? fileName : t.name}」を閉じますか？\n（保存していない内容は消えます）`)) return;
   try { localStorage.removeItem(tabDocKey(t)); } catch { /* */ }
   if (tabs.length === 1) {   // 最後の1枚は空の図面にする
-    tabs[0] = newTabRec('スケッチ'); undoStack.length = 0; redoStack.length = 0; loadTab(0); saveTabDoc(); return;
+    tabs[0] = newTabRec('図面1'); undoStack.length = 0; redoStack.length = 0; loadTab(0); saveTabDoc(); return;
   }
   if (i === tabIdx) {
     undoStack.length = 0; redoStack.length = 0;
@@ -3376,23 +3379,24 @@ function renderTabs() {
   });
   const add = document.createElement('button');
   add.className = 'tab-add'; add.title = '新しいタブ'; add.textContent = '+';
-  add.addEventListener('click', () => { newTab('スケッチ'); newFile(); });
+  add.addEventListener('click', () => { newTab(); newFile(); });
   bar.appendChild(add);
 }
 function initTabs() {
-  if (EMBED) { tabs.push(newTabRec('スケッチ')); return 0; }
+  if (EMBED) { $('#pal-toggle').textContent = 'スケッチパレット'; tabs.push(newTabRec('スケッチ')); return 0; }   // 3D 版の中では「スケッチ」のまま
   const idx = safeJSON(localStorage.getItem(TABS_KEY));
   if (idx && Array.isArray(idx.tabs) && idx.tabs.length) {
     for (const r of idx.tabs) {
       const d = safeJSON(localStorage.getItem(TABS_KEY + '.' + r.id));
       if (!d || !d.pts || !d.ents || !d.cons) continue;
       ensureLayers(d);
-      tabs.push({ id: r.id, name: r.name || 'スケッチ', doc: d, undo: [], redo: [], view: r.view || { cx: 0, cy: 0, s: 3 } });
+      tabs.push({ id: r.id, name: r.name || '', doc: d, undo: [], redo: [], view: r.view || { cx: 0, cy: 0, s: 3 } });
     }
   }
+  for (const t of tabs) if (!t.name || t.name === 'スケッチ') t.name = tabName(tabs.map((x) => x.name));   // 前の版の名前「スケッチ」も番号付きに
   if (!tabs.length) {   // 以前の版の保存データ（1枚だけ）から
     const saved = safeJSON(localStorage.getItem(DOC_KEY));
-    tabs.push(newTabRec('スケッチ', saved && saved.pts && saved.ents && saved.cons ? saved : null));
+    tabs.push(newTabRec('図面1', saved && saved.pts && saved.ents && saved.cons ? saved : null));
     return 0;
   }
   return Math.min(Math.max(0, (idx && idx.active) | 0), tabs.length - 1);
