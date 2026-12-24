@@ -1002,6 +1002,7 @@ function lineMenu(eid, x, y) {
     })) },
     ...detachRow(e)]),
     ...blockRow(e),
+    ...(EMBED ? [] : [{ label: '選択中の図形だけ印刷…', act: () => printDialog(true) }]),
   ]);
 }
 // まとまり（キレイで作った、形ごと動く組）の右クリック
@@ -2884,7 +2885,7 @@ const RIBBON = [
     { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S', tip: '前に保存したファイルに上書きする。まだ保存していない図面は、名前と場所を選ぶ' },
     { id: 'saveas', label: '別名で保存', lines: '別名で<br>保存', icon: 'saveas', act: saveFileAs, key: 'Ctrl+Shift+S', tip: '名前と場所を選んで、新しいファイルに保存する' },
     { id: 'dxf', label: 'DXF', icon: 'dxf', act: exportDxfFile, tip: 'DXF 出力: JWCAD などで開ける DXF に書き出し' },
-    { id: 'print', label: '印刷', icon: 'print', act: () => printDialog(), tip: '図枠の用紙サイズ・縮尺どおりに印刷（PDF 保存も）。黒か、レイヤーの色のままかを選べる  Ctrl+P' },
+    { id: 'print', label: '印刷', icon: 'print', act: () => printDialog(), tip: '図枠の用紙サイズ・縮尺どおりに印刷（PDF 保存も）。選んだ図形だけの印刷や、レイヤーの色のままの印刷もできる  Ctrl+P' },
   ] },
   { group: '選択', items: [
     { id: 'select', label: '選択', icon: 'select', tool: 'select', key: 'Esc', tip: '図形を選ぶ・動かす。描いている途中でも、押すと選択に戻る。空いた所からドラッグすると囲んで選べる' },

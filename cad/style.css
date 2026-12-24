@@ -271,7 +271,7 @@ button { font: inherit; color: inherit; }
 #new-dlg .tpl-list i { color: #e8590c; font-style: normal; }
 #new-dlg form.print { width: 460px; max-width: calc(100vw - 24px); box-sizing: border-box; } #new-dlg form.print h3 .scope { font-weight: 400; font-size: 12px; color: var(--sub); }
 #new-dlg .pv { background: #e9edf1; border-radius: 4px; padding: 8px; text-align: center; } #new-dlg .pv svg { width: auto; height: auto; max-width: 100%; max-height: min(46vh, 340px); background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
-#new-dlg form.print label { display: inline-flex; align-items: center; gap: 5px; margin: 10px 18px 0 0; font-size: 13px; cursor: pointer; } #new-dlg form.print label input { width: auto; margin: 0; } #new-dlg form.print .dims.off { opacity: .45; }
+#new-dlg form.print label { display: inline-flex; align-items: center; gap: 5px; margin: 10px 18px 0 0; font-size: 13px; cursor: pointer; } #new-dlg form.print label input { width: auto; margin: 0; } #new-dlg form.print label.off { opacity: .45; } #new-dlg form.print label[hidden] { display: none; } #new-dlg form.print .what { border-bottom: 1px solid #edf0f3; padding-bottom: 10px; }
 /* このアプリについて */
 #new-dlg form.about { width: 440px; max-width: calc(100vw - 24px); max-height: calc(100vh - 40px); overflow-y: auto; }
 #new-dlg .about-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }

@@ -3,7 +3,7 @@
 // 2D ベクトル・幾何ユーティリティ
 // ============================================================
 // アプリのバージョン（2D・3D の画面で共通に使う）。左 = 使い方が大きく変わる・前のファイルが開けない / 中 = 機能やテンプレートが増えた / 右 = 直しだけ
-const APP_VER = { cad: '0.22.1', cad3d: '0.18.1' };
+const APP_VER = { cad: '0.23.0', cad3d: '0.18.1' };
 // 画面に出す形: Ver. 0.9.0（12/23 9:00）。stamp = 公開した日時 [年, 月, 日, 時, 分]（UTC）
 const verText = (app, stamp) => `Ver. ${APP_VER[app]}（${new Date(Date.UTC(+stamp[0], stamp[1] - 1, +stamp[2], +stamp[3], +stamp[4])).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`;
 const APP_OWNER = 'Takami Kogyo Co., Ltd.';

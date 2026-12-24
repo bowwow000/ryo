@@ -7,13 +7,45 @@
 const PRINT_SCALES = [1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 500, 1000];
 const PRINT_LW = { shape: 0.35, thin: 0.18, frame: 0.3 };   // 線の太さ (mm)
 
-function printLayout() {
+// 選択中の図形と、その中だけで付いている寸法（選んだ寸法も）。何も選んでいなければ null
+function printPick() {
+  const ents = new Set(), dims = new Set(), pts = new Set();
+  for (const k of sel) { const id = k.slice(2); if (k[0] === 'e' && ENT(id) && !ENT(id).cons && entVisible(ENT(id))) ents.add(id); else if (k[0] === 'k' && doc.cons[id] && isDim(doc.cons[id])) dims.add(id); }
+  for (const id of ents) for (const p of entPts(ENT(id))) if (p !== 'O') pts.add(p);
+  for (const c of Object.values(doc.cons)) if (isDim(c) && conEnts(c).every((e) => ents.has(e)) && conPts(c).every((p) => pts.has(p))) dims.add(c.id);
+  return ents.size || dims.size ? { ents, dims, n: ents.size } : null;
+}
+// 選んだ物の範囲。寸法線と文字は紙の上の大きさが決まっているので、縮尺 1/N ごとに変わる
+function pickBox(pick, N) {
+  const xs = [], ys = [], put = (x, y) => { xs.push(x); ys.push(y); }, th = settings.textH * N, vis = ptStates().vis;
+  for (const id of pick.ents) {
+    const e = ENT(id); if (e.type === 'circle') { const c = PT(e.c); put(c.x - e.r, c.y - e.r); put(c.x + e.r, c.y + e.r); }
+    else if (e.type === 'hatch') hatchPolys(e).flat().forEach((p) => put(p.x, p.y)); else for (const p of entSamples(e, 16)) put(p.x, p.y);
+  }
+  for (const id of pick.dims) {
+    const c = doc.cons[id], g = c.noPrint || !conVisible(c, vis) ? null : dimGeom(c, th / 3); if (!g) continue;
+    for (const v of g.segs.flat()) put(v.x, v.y);
+    for (const k of [-1, 1]) { const w = G.polar(th * (0.35 * String(g.str).length + 0.3) * k, g.textAng), h = G.mul(G.perp(G.polar(1, g.textAng)), th * 1.3); for (const v of [G.add(g.text, w), G.add(G.add(g.text, w), h)]) put(v.x, v.y); }
+  }
+  const lim = (a, f) => a.reduce((p, q) => f(p, q)); return xs.length ? { x0: lim(xs, Math.min), x1: lim(xs, Math.max), y0: lim(ys, Math.min), y1: lim(ys, Math.max) } : null;
+}
+// 選んだ物だけを、収まる縮尺で A4 の真ん中に
+function pickLayout(pick) {
+  for (const N of [...PRINT_SCALES, 2000, 5000]) {
+    const b = pickBox(pick, N); if (!b) return null;
+    const w = b.x1 - b.x0, h = b.y1 - b.y0, S = w >= h ? SHEET_SIZES.A4 : SHEET_SIZES.A4P; if (N < 5000 && (w / N > S.w - 30 || h / N > S.h - 30)) continue;
+    return { w: S.w, h: S.h, N, ox: (b.x0 + b.x1 - S.w * N) / 2, oy: (b.y0 + b.y1 - S.h * N) / 2, label: S.label + '・' + scaleLabel(N), auto: true, pick, frame: false };
+  }
+}
+// pick = 選んだ物だけ（printPick の結果）。frame = 図枠も入れる（図の位置と縮尺は図枠どおり）
+function printLayout(pick = null, frame = true) {
   const sh = inferSheet();
+  if (pick && !(frame && sh && frameLayer())) return pickLayout(pick);
   if (sh && frameLayer()) {
     const S = SHEET_SIZES[sh.size] || SHEET_SIZES.A3;
     const N = sh.scale > 0 ? sh.scale : 1;
     // 枠線の左下が原点。用紙の左下はそこから余白分だけ外
-    return { w: S.w, h: S.h, N, ox: -SHEET_MARGIN * N, oy: -SHEET_MARGIN * N, label: S.label + '・' + scaleLabel(N) };
+    return { w: S.w, h: S.h, N, ox: -SHEET_MARGIN * N, oy: -SHEET_MARGIN * N, label: S.label + '・' + scaleLabel(N), pick, frame: true };
   }
   const bb = docBBox(false);
   if (!bb) return null;
@@ -50,7 +82,7 @@ function buildPrintSVG(L, color = {}) {
   const th = settings.textH * N;   // 寸法・矢印の基準の大きさ（図面の単位）
 
   // 塗り・模様 → 線 → 文字 の順
-  const ents = Object.values(doc.ents).filter((e) => !e.cons && entVisible(e));
+  const ents = Object.values(doc.ents).filter((e) => !e.cons && entVisible(e) && (!L.pick || L.pick.ents.has(e.id) || (L.frame && entLayer(e).frame)));
   for (const e of ents) {
     if (e.type !== 'hatch') continue;
     ink = inkOf(entLayer(e));
@@ -79,7 +111,7 @@ function buildPrintSVG(L, color = {}) {
   const vis = ptStates().vis, dimInk = color.on && color.dims ? dimLayerColor(true) : () => null;
   for (const id in doc.cons) {
     const c = doc.cons[id];
-    if (!isDim(c) || c.noPrint || !conVisible(c, vis)) continue;
+    if (!isDim(c) || c.noPrint || (L.pick && !L.pick.dims.has(id)) || !conVisible(c, vis)) continue;
     const dg = dimGeom(c, th / 3); if (!dg) continue;
     ink = dimInk(c) || BLACK;
     for (const [a, b] of dg.segs) lineEl(a, b, PRINT_LW.thin);
@@ -93,32 +125,32 @@ function buildPrintSVG(L, color = {}) {
 }
 
 const printColor = () => ({ on: settings.printColor === true, dims: settings.printDims ?? settings.dimLayer === true });
-// 印刷の前に、線の色を選ぶ画面（出来上がりの見本つき）。選んだ色は次も同じ
-function printDialog() {
+// 印刷の前に、何を・何色で出すかを選ぶ画面（出来上がりの見本つき）。色と図枠の選び方は次も同じ。only = 「選択中の図形だけ」を選んで開く
+function printDialog(only = false) {
   closeNewDialog();
-  const L = printLayout(); if (!L) { toast('印刷する図形がありません'); return; }
-  const now = printColor(), dlg = document.createElement('div'); dlg.id = 'new-dlg';
+  const pick = printPick(), hasFrame = !!(inferSheet() && frameLayer()); if (!printLayout()) { toast('印刷する図形がありません'); return; }
+  const now = printColor(), dlg = document.createElement('div'); dlg.id = 'new-dlg'; only = only && !!pick;
   dlg.innerHTML = `<form class="print">
-    <h3>印刷 <span class="scope">${escHtml(L.label)}</span></h3>
+    <h3>印刷 <span class="scope"></span></h3>
     <div class="pv"></div>
-    <div class="ink"><label><input type="radio" name="ink" value="" ${now.on ? '' : 'checked'}> 黒</label><label><input type="radio" name="ink" value="1" ${now.on ? 'checked' : ''}> レイヤーの色のまま</label></div>
-    <label class="dims"><input type="checkbox" name="dims" ${now.dims ? 'checked' : ''}> 寸法線もレイヤーの色にする</label>
+    <div class="what"><label><input type="radio" name="what" value="" ${only ? '' : 'checked'}> 全部</label><label class="${pick ? '' : 'off'}"><input type="radio" name="what" value="1" ${only ? 'checked' : ''} ${pick ? '' : 'disabled'}> 選択中の図形だけ${pick ? '' : '（先に図形を選ぶ）'}</label>${hasFrame ? `<label class="frame"><input type="checkbox" name="frame" ${settings.printFrame === false ? '' : 'checked'}> 図枠も入れる</label>` : ''}</div>
+    <div class="ink"><label><input type="radio" name="ink" value="" ${now.on ? '' : 'checked'}> 黒</label><label><input type="radio" name="ink" value="1" ${now.on ? 'checked' : ''}> レイヤーの色のまま</label><label class="dims"><input type="checkbox" name="dims" ${now.dims ? 'checked' : ''}> 寸法線も</label></div>
     <p class="note">次の画面で「倍率: 100%」「余白: なし」にします。PDF にするときは、送り先を「PDF に保存」にします。<span class="col">色で出すには、プリンターの設定もカラーにします。</span></p>
     <div class="btns"><button type="button" class="cancel">キャンセル</button><button type="submit" class="ok">印刷・PDF</button></div>
   </form>`;
   document.body.appendChild(dlg);
   const form = dlg.querySelector('form'), read = () => ({ on: form.ink.value === '1', dims: form.dims.checked });
-  const sync = () => { const c = read(); form.dims.disabled = !c.on; form.querySelector('.dims').classList.toggle('off', !c.on); form.querySelector('.col').hidden = !c.on; form.querySelector('.pv').innerHTML = buildPrintSVG(L, c); };
+  const layout = () => (form.what.value ? printLayout(pick, !form.frame || form.frame.checked) : printLayout());
+  const sync = () => { const c = read(), L = layout(); form.querySelector('.scope').textContent = L.label; if (form.frame) form.querySelector('.frame').hidden = !form.what.value; form.dims.disabled = !c.on; form.querySelector('.dims').classList.toggle('off', !c.on); form.querySelector('.col').hidden = !c.on; form.querySelector('.pv').innerHTML = buildPrintSVG(L, c); };
   form.addEventListener('change', sync); sync();
   dlg.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') closeNewDialog(); else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'p') { ev.preventDefault(); form.requestSubmit(); } });
   dlg.querySelector('.cancel').addEventListener('click', closeNewDialog);
   dlg.addEventListener('pointerdown', (ev) => { if (ev.target === dlg) closeNewDialog(); });
-  form.addEventListener('submit', (ev) => { ev.preventDefault(); const c = read(); settings.printColor = c.on; settings.printDims = c.dims; saveSettings(); closeNewDialog(); printDrawing(); });
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); const c = read(); settings.printColor = c.on; settings.printDims = c.dims; if (form.frame && form.what.value) settings.printFrame = form.frame.checked; const L = layout(); saveSettings(); closeNewDialog(); printDrawing(L); });
   form.querySelector('.ok').focus();
 }
 
-function printDrawing() {
-  const L = printLayout();
+function printDrawing(L = printLayout()) {
   if (!L) { toast('印刷する図形がありません'); return; }
   const svg = buildPrintSVG(L, printColor());
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escHtml(fileName)}</title>
@@ -130,6 +162,6 @@ function printDrawing() {
   f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   document.body.appendChild(f);
   const d = f.contentDocument; d.open(); d.write(html); d.close();
-  toast(`印刷: ${L.label}${L.auto ? '（図枠がないので図形が収まる縮尺で）' : ''}。印刷の画面で「倍率: 100%（実際のサイズ）」「余白: なし」にしてください`);
+  toast(`印刷: ${L.label}${L.pick ? '（選択中の図形だけ）' : L.auto ? '（図枠がないので図形が収まる縮尺で）' : ''}。印刷の画面で「倍率: 100%（実際のサイズ）」「余白: なし」にしてください`);
   setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); }, 100);
 }
