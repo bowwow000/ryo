@@ -11,7 +11,7 @@ function exportDXF(opts) {
   const g = (code, val) => { out.push(String(code), String(val)); };
   const num = (v) => (Math.round(v * 1e6) / 1e6).toString();
   // レイヤー表: スケッチのレイヤー + 作図線・寸法用
-  const layers = doc.layers.map((l) => ({ name: l.name, aci: l.aci || 7, on: l.visible !== false, locked: !!l.locked, lt: 'CONTINUOUS' }));
+  const layers = doc.layers.map((l) => ({ name: l.name, aci: l.aci || 7, on: l.visible !== false, locked: !!l.locked, lt: l.dash ? 'DASHED' : 'CONTINUOUS' }));
   if (!layers.some((l) => l.name === 'CONSTRUCTION')) layers.push({ name: 'CONSTRUCTION', aci: 30, on: true, lt: 'DASHED' });
   if (!layers.some((l) => l.name === 'DIM')) layers.push({ name: 'DIM', aci: 3, on: true, lt: 'CONTINUOUS' });
   const lname = (e) => entLayer(e).name;
@@ -188,6 +188,7 @@ function parseDXF(text) {
     for (let j = k + 1; j < pairs.length && pairs[j][0] !== 0; j++) {
       const [c, v] = pairs[j];
       if (c === 2) l.name = v;
+      else if (c === 6) l.dash = /^(DASHED|HIDDEN)$/i.test(v.trim());
       else if (c === 62) { const n = parseInt(v, 10); l.aci = Math.abs(n) || 7; l.visible = n >= 0; }
       else if (c === 70) l.locked = (parseInt(v, 10) & 4) === 4;
     }
@@ -317,7 +318,7 @@ function addShapes(shapes) {
     const t = tbl.get(name);
     const existed = doc.layers.some((l) => l.name === name);
     const l = layerByName(name, t ? t.aci : 7);
-    if (!existed && t) { l.visible = t.visible; l.locked = t.locked; }
+    if (!existed && t) { l.visible = t.visible; l.locked = t.locked; if (t.dash) l.dash = true; }
     return l.id;
   };
   const keepCur = doc.curLayer;

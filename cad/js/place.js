@@ -93,7 +93,7 @@ function placeScrews(l, gap, r) {
 function placeLock(old, neu, o) {
   if (layerById(neu.id).locked) { toast(`レイヤー「${neu.layer}」がロックされています。外してから押してください`); return false; }
   const { pts, part, at, cut } = lockSplit(neu);
-  if (pts.has('O') || Object.values(doc.ents).some((e) => e.layer !== neu.id && entPts(e).some((p) => pts.has(p)))) { toast(`${neu.short} の点が、原点かほかのレイヤーの図形とくっついています。点を右クリックして切り離してから押してください`, 6000); return false; }
+  if (pts.has('O') || Object.values(doc.ents).some((e) => lockLayer(e.layer) !== neu.id && entPts(e).some((p) => pts.has(p)))) { toast(`${neu.short} の点が、原点かほかのレイヤーの図形とくっついています。点を右クリックして切り離してから押してください`, 6000); return false; }
   const dx = o.x - neu.x, dy = o.y - neu.y, shift = {}, to = o.keep ? {} : lockSplit(old).at;
   for (const n of ['front', 'strike']) if (at[n] !== undefined && to[n] !== undefined) shift[n] = to[n] - at[n];
   return commit(() => {

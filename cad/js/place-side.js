@@ -10,9 +10,9 @@ const sideParts = () => ({ strike: true, front: true, case: true, ...(settings.s
 // 錠の点を、左右がつながった組に分け、ストライク・フロント・錠ケースのどれかを付ける（見分けられない組は錠ケースと一緒に動かす）
 //   高さだけの拘束ではつながない。cut = 錠の外の図形とつながった拘束
 function lockSplit(l) {
-  const pts = new Set(), mine = (id) => doc.ents[id] && doc.ents[id].layer === l.id;
+  const pts = new Set(), mine = (id) => doc.ents[id] && lockLayer(doc.ents[id].layer) === l.id;
   for (const id in doc.ents) if (mine(id)) for (const p of entPts(doc.ents[id])) pts.add(p);
-  for (const [p, k] of userPtLayers()) if (k === l.id) pts.add(p);
+  for (const [p, k] of userPtLayers()) if (lockLayer(k) === l.id) pts.add(p);
   const up = new Map([...pts].map((p) => [p, p])), root = (p) => { while (up.get(p) !== p) p = up.get(p); return p; }, join = (a) => a.forEach((p) => up.set(root(p), root(a[0])));
   for (const id in doc.ents) if (mine(id)) join(entPts(doc.ents[id]));
   const cut = [], dims = [];
@@ -66,7 +66,7 @@ function placeSide(old, neu, neuY, want) {
   const dy = neuY - neu.y, go = [];
   for (const [s, mv, y] of [[A, mvA, 0], [B, mvB, dy]]) for (const p of s.pts) { const x = mv[s.part(p)] || 0; if (Math.abs(x) > 1e-6 || Math.abs(y) > 1e-6) go.push([p, x, y]); }
   const move = new Set(go.map((v) => v[0]));
-  if (move.has('O') || Object.values(doc.ents).some((e) => e.layer !== old.id && e.layer !== neu.id && entPts(e).some((p) => move.has(p))) || [...A.pts].some((p) => B.pts.has(p))) { toast('動かす部品の点が、原点かほかの図形とくっついています。点を右クリックして切り離してから押してください', 6000); return false; }
+  if (move.has('O') || Object.values(doc.ents).some((e) => ![old.id, neu.id].includes(lockLayer(e.layer)) && entPts(e).some((p) => move.has(p))) || [...A.pts].some((p) => B.pts.has(p))) { toast('動かす部品の点が、原点かほかの図形とくっついています。点を右クリックして切り離してから押してください', 6000); return false; }
   // 動かす点と、動かない所をつなぐ拘束は外す（2 つの錠どうしの拘束も）
   const cut = [...new Set([...A.cut, ...B.cut])].filter((id) => { const c = doc.cons[id], ps = [...conPts(c), ...conEnts(c).flatMap((e) => entPts(doc.ents[e]))]; return ps.some((p) => move.has(p)) && (ps.some((p) => !all.has(p)) || ps.some((p) => A.pts.has(p)) && ps.some((p) => B.pts.has(p))); });
   return commit(() => {

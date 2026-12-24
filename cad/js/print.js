@@ -60,13 +60,13 @@ function printLayout(pick = null, frame = true) {
 
 // color = { on: レイヤーの色で, dims: 寸法線も }。省くとすべて黒
 function buildPrintSVG(L, color = {}) {
-  const N = L.N, BLACK = '#000'; let ink = BLACK;   // ink = いま描いている物の色
+  const N = L.N, BLACK = '#000'; let ink = BLACK, dash = '';   // ink = いま描いている物の色
   // 図枠の色が初期値（灰）のままなら、表題欄が読みやすいように黒で出す
   const inkOf = (lay) => (!color.on || (lay.frame && lay.aci === 8) ? BLACK : aciHex(lay.aci));
   const X = (p) => +((p.x - L.ox) / N).toFixed(3), Y = (p) => +(L.h - (p.y - L.oy) / N).toFixed(3);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const out = [];
-  const stroke = (lw) => `stroke="${ink}" stroke-width="${lw}" fill="none"`;
+  const stroke = (lw) => `stroke="${ink}" stroke-width="${lw}" fill="none"${dash}`;
   const lineEl = (a, b, lw) => out.push(`<line x1="${X(a)}" y1="${Y(a)}" x2="${X(b)}" y2="${Y(b)}" ${stroke(lw)}/>`);
   const arcEl = (c, r, a0, sweep, lw) => {
     if (sweep < 0) { a0 += sweep; sweep = -sweep; }
@@ -93,12 +93,14 @@ function buildPrintSVG(L, color = {}) {
   }
   for (const e of ents) {
     ink = inkOf(entLayer(e)); const lw = entLayer(e).frame ? PRINT_LW.frame : PRINT_LW.shape;
+    dash = entLayer(e).dash ? ' stroke-dasharray="3 1.8"' : '';   // 破線のレイヤー（紙の上の mm）
     if (e.type === 'line') {
-      lineEl(PT(e.a), PT(e.b), lw);
+      lineEl(PT(e.a), PT(e.b), lw); dash = '';
       for (const a of lineArrows(e)) marks(endMarks(a.at, a.dir, e.arwSt || 'arrow', th * 0.9 * (e.arwSz || 1)), lw);
     } else if (e.type === 'circle' || e.type === 'arc') {
       const { c, r, a0, sweep } = arcInfo(e); arcEl(c, r, a0, e.type === 'circle' ? TAU : sweep, lw);
     }
+    dash = '';
   }
   for (const e of ents) {
     if (e.type !== 'text') continue;

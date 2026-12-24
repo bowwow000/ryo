@@ -516,7 +516,7 @@ function render() {
     tracePath(e);
     ctx.lineWidth = isSel ? 2 : 1.5;
     ctx.strokeStyle = isSel ? COL.sel : isHov ? COL.hover : e.cons ? COL.cons : lcol || (isFull(e) ? COL.full : COL.free);
-    ctx.setLineDash(e.cons ? [6, 4] : []);
+    ctx.setLineDash(e.cons ? [6, 4] : lay.dash ? [9, 5] : []);
     ctx.stroke();
     for (const a of lineArrows(e)) drawEndS(a.at, a.dir, e.arwSt || 'arrow', ctx.strokeStyle, 1.5, e.arwSz);
   }
@@ -2781,7 +2781,9 @@ function layerMenu(id, anchor) {
     { label: 'このレイヤーだけ表示', act: () => commit(() => { doc.curLayer = id; for (const x of doc.layers) x.visible = x.id === id; ensureLayers(); }) },
     { label: 'すべてのレイヤーを表示', act: () => commit(() => { for (const x of doc.layers) x.visible = true; }) },
     { sep: true },
+    ...trimMenu(id),
     ...(l.frame ? [{ label: '図枠・表題欄を変更…', act: editSheet }] : []),
+    { label: l.dash ? '線を実線にする' : '線を破線にする', act: () => commit(() => { const x = layerById(id); if (x.dash) delete x.dash; else x.dash = true; }) },
     { label: '名前を変更', act: () => renameLayer(id) },
     { label: 'レイヤーを削除', danger: true, disabled: doc.layers.length <= 1, act: () => deleteLayer(id) },
   ]);

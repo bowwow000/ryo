@@ -115,6 +115,46 @@ function recommendEsc(old, neu) {
     .sort((a, b) => a.rank - b.rank || named(b.t) - named(a.t) || a.cost - b.cost || a.area - b.area);
 }
 
+// ---------- 新しい錠の本体（扉の面に付くカバー・一体の座）で、前の錠の穴が隠れるか。隠れればエスカッションは要らない ----------
+// 前の錠の、その側（室外側・室内側）に見える穴。片側だけの穴は、名前の（室内側）（室外側）で分ける
+function sideDiscs(l, side) {
+  const other = side === '室外側' ? '室内側' : '室外側';
+  return [...l.q.main, ...(l.q.holes || [])].flatMap((m, h) => {
+    const lb = m.label || '', one = lb.includes(other), k = /^\d-φ/.test(lb) && one ? { ...m, pair: null } : one ? null : m;   // 「2-φ8（室内側）」は、その小穴だけが片側
+    return k ? lockDiscs(k, l.x, l.y + m.y).map((d) => ({ ...d, h, nm: lb.replace(/（.*/, '').replace(/^\d-φ.*/, '') })) : [];
+  });
+}
+// 点がカバーのどれだけ内側か（外なら負）。body = [幅, 下, 上, 角の丸み]
+function bodyDepth(b, seats, x, y) {
+  const [W, y0, y1, r] = b, qx = Math.abs(x) - W / 2 + r, qy = Math.abs(y - (y0 + y1) / 2) - (y1 - y0) / 2 + r;
+  return Math.max(r - Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - Math.min(Math.max(qx, qy), 0), ...seats.map((s) => s.r - Math.hypot(x, y - s.y)));
+}
+// 1 つの側を調べる。dy = 新しい錠を上へずらす量。返り値 { min いちばん少ない余裕, bad 見える穴 }
+function bodySide(b, seats, old, neu, side, dy = 0) {
+  const dir = Math.sign(neu.x - neu.tip) || 1, bad = []; let min = Infinity;
+  for (const d of sideDiscs(old, side)) {
+    let w = null;
+    for (let i = 0; i < (d.r ? 48 : 1); i++) { const x = d.x + d.r * Math.cos(i * Math.PI / 24) - neu.x, y = d.y + d.r * Math.sin(i * Math.PI / 24) - neu.y - dy, k = bodyDepth(b, seats, x, y); if (!w || k < w.k) w = { k, x, y }; }
+    min = Math.min(min, w.k);
+    if (w.k < -0.05) { const ex = Math.abs(w.x) - b[0] / 2, up = w.y > b[2] ? w.y - b[2] : w.y < b[1] ? b[1] - w.y : 0; bad.push({ h: d.h, nm: d.nm, k: -w.k, to: up > ex ? (w.y > b[2] ? '上' : '下') : w.x * dir > 0 ? '奥側' : '先端側' }); }
+  }
+  return { min, bad: bad.sort((p, q) => q.k - p.k).filter((v, i, a) => a.findIndex((u) => u.h === v.h) === i) };   // 1 つの穴につき、いちばん見える所だけ
+}
+// 型ごとに、室外側・室内側をまとめて 1 件。parts = 図に出す形（室外側から見た図なので、室外側 = 実線・室内側 = 破線。同じ形なら 1 つ）
+function bodyFits(old, neu) {
+  const q = neu.q, axis = q.main[q.main.length - 1], seats = q.seat ? [{ y: axis.y, r: q.seat / 2 }] : [], SIDES = [['out', '室外側'], ['in', '室内側']];
+  return (q.bodies || []).map(([type, v]) => {
+    const all = (dy) => SIDES.every(([k, s]) => !bodySide(v[k], seats, old, neu, s, dy).bad.length), opt = caseTrims(q).find((o) => o.key === type), at = { x: neu.x - q.bs, y: neu.y };
+    let move = 0; const ok = all(0); if (!ok) for (let i = 1; i <= 120 && !move; i++) move = all(i / 2) ? i / 2 : all(-i / 2) ? -i / 2 : 0;
+    return { body: true, type, ok, move, opt, t: { name: opt.parts[0].name.replace(/（.*/, '') }, parts: opt.parts.map((p) => ({ dash: p.dash, at, t: trimTemplate(q, p) })),
+      sides: SIDES.map(([k, side]) => ({ side, size: `${fmtNum(v[k][0])}×${fmtNum(v[k][2] - v[k][1])}`, ...bodySide(v[k], seats, old, neu, side) })) };
+  });
+}
+const bodyText = (r) => `${r.side} ${r.size}: ` + (r.bad.length ? r.bad.slice(0, 2).map((h) => `前の${h.nm ? h.nm + 'の' : ''}穴が${h.to}に ${fmtNum(h.k, 1)} mm 見える`).join('・') + (r.bad.length > 2 ? `・ほか ${r.bad.length - 2} か所` : '') : `前の穴は全部隠れる（${r.min < 1 ? 'ぎりぎり。実物で確かめる' : `余裕 ${fmtNum(r.min, 1)} mm`}）`);
+// パネルの一覧の先頭に出す欄
+const bodyHtml = (list, cur) => list.map((r, i) => `<div class="rec-h" style="color:${r.ok ? '#2b8a3e' : '#c26a00'}">${r.ok ? '本体で隠れる（エスカッション不要）' : '本体だけでは隠れない'}</div>
+  <button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}</b>${r.sides.map((s) => `<span class="${s.bad.length ? 'warn' : 'ok'}">${escHtml(bodyText(s))}</span>`).join('')}${r.move ? `<span>新しい錠を ${fmtNum(Math.abs(r.move), 1)} mm ${r.move > 0 ? '上げる' : '下げる'}と、両側とも隠れる</span>` : ''}<span>${r.parts.length > 1 ? '図では 室外側 = 実線、室内側 = 破線' : '室外側・室内側とも同じ形'}</span></button>`).join('');
+
 // 向き（前の錠 → 新しい錠）の選択。「おすすめ配置」と「おすすめエスカ」で同じ向きを使う
 let lockPair = null;   // [前の錠, 新しい錠] のレイヤーの id
 const pairOf = (locks) => { const p = (lockPair || []).map((id) => locks.findIndex((l) => l.id === id)); return p.length === 2 && !p.includes(-1) ? p : [0, 1]; };
@@ -129,12 +169,12 @@ function pairBind(box, locks, fn) {
 const LOCK_NEED = '「テンプレ」から前の錠と新しい錠のケースを 2 つ入れてから押してください';
 
 TOOLS.recommend = () => {
-  let locks = [], pair = [0, 1], res = [], cur = 0, box = null, own = null;   // own = 自作中（esc-own.js）{ v, t, at, res }
+  let locks = [], pair = [0, 1], res = [], bod = [], cur = 0, box = null, own = null;   // own = 自作中（esc-own.js）{ v, t, at, res }
   const HEAD = ['そのまま合いそう', '穴の加工をすれば使えそう', '合わない所がある'], COL = ['#2b8a3e', '#1c7ed6', '#c26a00'];
   // 仮表示の色 = 追加したときのレイヤーの色。図面でまだ使っていない色から選ぶ
   const color = () => freeLayerColor([3, 6, 200, 94, 4, 30, 2, 1, 5]);
-  const two = () => pair.map((i) => locks[i]), now = () => (own ? (own.res && !own.res.err.length ? own : null) : res[cur]);   // now = いま図面に重ねて見せる品
-  const run = () => { res = recommendEsc(...two()); cur = 0; if (own) own = { v: ownAuto(...two(), { ord: own.v.ord }) }; };
+  const two = () => pair.map((i) => locks[i]), now = () => (own ? (own.res && !own.res.err.length ? own : null) : [...bod, ...res][cur]);   // now = いま図面に重ねて見せる品
+  const run = () => { res = recommendEsc(...two()); bod = bodyFits(...two()); cur = 0; if (own) own = { v: ownAuto(...two(), { ord: own.v.ord }) }; };
   const panel = () => {
     if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; box.className = 'cmp rec'; stage.appendChild(box); }
     const [a, b] = pair.map((i) => locks[i]), axis = (l) => l.q.main[l.q.main.length - 1], dy = b.y + axis(b).y - a.y - axis(a).y, dt = Math.abs(b.tip - a.tip), show = res.filter((r) => r.rank < 2), rows = show.length >= 3 ? res.slice(0, Math.max(show.length, 8)) : res.slice(0, 8);
@@ -144,8 +184,8 @@ TOOLS.recommend = () => {
       <div class="note">いまの位置: 扉の先端の差 ${fmtNum(dt, 1)} mm、${escHtml((axis(a).label || '軸').replace(/（.*/, ''))}の高さの差 ${fmtNum(Math.abs(dy), 1)} mm${dt > 0.5 ? '<br><b>扉の先端がそろっていません。「おすすめ配置」で合わせると正しく調べられます</b>' : ''}</div>
       ${dt > 0.5 ? '<div class="lv"><button data-goto>おすすめ配置を開く</button></div>' : ''}
       <div class="lv own-tab"><button data-own="0" class="${own ? '' : 'on'}">品から選ぶ</button><button data-own="1" class="${own ? 'on' : ''}">自作する</button></div>
-      ${own ? '<div class="own"></div>' : `<div class="rec-list">${rows.map((r, i) => `${r.rank !== last ? (last = r.rank, `<div class="rec-h" style="color:${COL[r.rank]}">${HEAD[r.rank]}</div>`) : ''}<button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}${r.t.memo ? ' ※' : ''}</b><span>${[`先端まで ${fmtNum(r.gap, 1)} mm`, ...r.todo, ...r.care].map(escHtml).join('・')}</span></button>`).join('') || '<p class="note">前の錠の穴がすべて隠れて、扉の先端からはみ出さない品は見つかりませんでした。「自作する」で板を作れます。</p>'}</div>`}
-      <div class="btns"><button class="go" ${res.length ? '' : 'disabled'}>図面に追加</button><button class="cancel">閉じる</button></div>
+      ${own ? '<div class="own"></div>' : `<div class="rec-list">${bodyHtml(bod, cur)}${rows.map((r, j) => [r, j + bod.length]).map(([r, i]) => `${r.rank !== last ? (last = r.rank, `<div class="rec-h" style="color:${COL[r.rank]}">${HEAD[r.rank]}</div>`) : ''}<button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}${r.t.memo ? ' ※' : ''}</b><span>${[`先端まで ${fmtNum(r.gap, 1)} mm`, ...r.todo, ...r.care].map(escHtml).join('・')}</span></button>`).join('') || '<p class="note">前の錠の穴がすべて隠れて、扉の先端からはみ出さない品は見つかりませんでした。「自作する」で板を作れます。</p>'}</div>`}
+      <div class="btns"><button class="go" ${res.length || bod.length ? '' : 'disabled'}>図面に追加</button><button class="cancel">閉じる</button></div>
       <div class="note">${own ? '扉と錠の寸法だけで決めた板です。' : '寸法だけで選んだ候補です。※ は推定の寸法を含みます。'}座の大きさ・ドア枠・内外の向きは、実物とメーカーの資料で確かめてください。</div>`;
     pairBind(box, locks, (p) => { pair = p; run(); panel(); redraw(); }); box.querySelector('[data-goto]')?.addEventListener('click', () => setTool('place'));
     box.querySelectorAll('[data-i]').forEach((x) => x.addEventListener('click', () => { cur = +x.dataset.i; box.querySelectorAll('[data-i]').forEach((y) => y.classList.toggle('on', y === x)); redraw(); }));
@@ -154,11 +194,11 @@ TOOLS.recommend = () => {
     box.querySelector('.go').addEventListener('click', add); box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
   };
   const add = () => {
-    const r = now(); if (!r) return; const lname = r.t.layer || r.t.name, keep = doc.curLayer, aci = color(); let name = lname, made = [];
+    const r = now(); if (!r) return; const neu = two()[1], lname = r.t.layer || r.t.name, keep = doc.curLayer, aci = color(), had = new Set(doc.layers.map((l) => l.id)); let name = lname, made = [];
     for (let k = 2; doc.layers.some((l) => l.name === name); k++) name = `${lname} (${k})`;
-    if (!commit(() => { doc.curLayer = layerByName(name, aci).id; made = buildTemplate(r.t, { at: r.at }); noteAway(made); doc.curLayer = keep; })) return;
+    if (!commit(() => { if (r.body) { made = addTrim(neu.q, r.opt, r.parts[0].at, neu.id); return; } doc.curLayer = layerByName(name, aci).id; made = buildTemplate(r.t, { at: r.at }); noteAway(made); doc.curLayer = keep; })) return;
     renderLayers(); setTool('select'); sel = new Set(made.filter((m) => doc.ents[m]).map((m) => 'e:' + m)); redraw();
-    toast(`${r.t.name} を、合わせた位置に追加しました（レイヤー「${name}」）`);
+    toast(`${r.t.name} を、合わせた位置に追加しました（レイヤー「${doc.layers.filter((l) => !had.has(l.id)).map((l) => l.name).join('」「')}」）`);
   };
   return {
     hint: 'おすすめエスカ: 前の錠と新しい錠の向きを選び、一覧の品を押すと、図面の上に形が出ます。「自作する」なら寸法を決めて板を作れます（Esc で閉じる）',
@@ -172,11 +212,14 @@ TOOLS.recommend = () => {
     draw() {
       const r = now(); if (!r) return;
       ctx.setLineDash([]);
-      const lines = templateShapes(r.t).map((g) => (g.t === 'l' ? [g.a, g.b] : Array.from({ length: 49 }, (_, i) => G.add(g.c, G.polar(g.r, (g.t === 'c' ? 0 : g.a0) + (g.t === 'c' ? Math.PI * 2 : G.wrap2pi(g.a1 - g.a0)) * i / 48)))).map((p) => toS(G.add(p, r.at))));
-      for (const [w, col] of [[7, 'rgba(255,255,255,0.85)'], [3, aciHex(color())]]) {   // 白いふち → 色の線
-        ctx.lineWidth = w; ctx.strokeStyle = col;
-        for (const ps of lines) { ctx.beginPath(); ps.forEach((s, i) => { if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); }); ctx.stroke(); }
+      for (const q of r.parts || [r]) {
+        const lines = templateShapes(q.t).map((g) => (g.t === 'l' ? [g.a, g.b] : Array.from({ length: 49 }, (_, i) => G.add(g.c, G.polar(g.r, (g.t === 'c' ? 0 : g.a0) + (g.t === 'c' ? Math.PI * 2 : G.wrap2pi(g.a1 - g.a0)) * i / 48)))).map((p) => toS(G.add(p, q.at))));
+        for (const [w, col] of [[7, 'rgba(255,255,255,0.85)'], [3, aciHex(color())]]) {   // 白いふち → 色の線
+          ctx.lineWidth = w; ctx.strokeStyle = col; ctx.setLineDash(q.dash ? [10, 6] : []);
+          for (const ps of lines) { ctx.beginPath(); ps.forEach((s, i) => { if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); }); ctx.stroke(); }
+        }
       }
+      ctx.setLineDash([]);
       if (own) for (const q of ownSeats(two()[1], own.v)) if (q.r > 0) {   // ハンドルの丸座: 目安の点線だけ（図面には入れない）
         const c = toS(q); ctx.beginPath(); ctx.arc(c.x, c.y, q.r * view.s, 0, TAU);
         ctx.setLineDash([]); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
