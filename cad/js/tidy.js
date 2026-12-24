@@ -140,20 +140,32 @@ function tidyAnalyze(ids) {
     if (arr.length < 3) continue;
     const cand = arr.filter((x) => touches(x.a) && touches(x.b));
     if (cand.length < 3) continue;
-    for (const x of cand) x.o = G.dot(x.a, x.n);
-    cand.sort((p, q) => p.o - q.o);
-    // 等間隔の並びを探す
-    let run = [cand[0]];
-    const flush = () => { if (run.length >= 3) for (const x of run) hatch.add(x.e.id); };
-    for (let i = 1; i < cand.length; i++) {
-      const d = cand[i].o - run[run.length - 1].o;
-      if (d < tol) { run.push(cand[i]); continue; }   // 同じ直線上（途中で切れている斜線）
-      if (run.length < 2) { run.push(cand[i]); continue; }
-      let d0 = 0; for (let j = run.length - 1; j > 0; j--) { const dd = run[j].o - run[j - 1].o; if (dd > tol) { d0 = dd; break; } }
-      if (d0 && Math.abs(d - d0) <= d0 * 0.15) run.push(cand[i]);
-      else { flush(); run = [run[run.length - 1], cand[i]]; }
+    for (const x of cand) {
+      x.o = G.dot(x.a, x.n);
+      const u = { x: x.n.y, y: -x.n.x }, ta = G.dot(x.a, u), tb = G.dot(x.b, u);
+      x.t0 = Math.min(ta, tb); x.t1 = Math.max(ta, tb);
     }
-    flush();
+    cand.sort((p, q) => p.o - q.o);
+    // すぐ隣に並ぶ線だけを比べる。離れた所や隣り合う所に、間隔や位置の違うハッチがあっても混ざらない
+    const near = (i, dir) => {
+      const out = [], x = cand[i];
+      for (let j = i + dir; j >= 0 && j < cand.length && out.length < 6; j += dir) {
+        const y = cand[j], d = Math.abs(y.o - x.o);
+        if (d < tol * 5) continue;   // 同じ直線上（途中で切れている斜線）
+        if (Math.max(x.t0, y.t0) - Math.min(x.t1, y.t1) < d) out.push({ y, d });
+      }
+      return out;
+    };
+    for (let i = 1; i < cand.length - 1; i++) {
+      const lo = near(i, -1), hi = near(i, 1);
+      lo.forEach((p, m) => hi.forEach((q, n) => {
+        // 線の長さより間がずっと広いものは、離れた所の面取りなど（ハッチではない）
+        const len = Math.max(...[p.y, cand[i], q.y].map((x) => x.t1 - x.t0));
+        if (Math.max(p.d, q.d) > len * 1.2) return;
+        // いちばん近い線どうしは 15%、それより先はぴったりのときだけ等間隔とみなす
+        if (Math.abs(p.d - q.d) <= Math.max(tol * 5, Math.min(p.d, q.d) * (m + n ? 0.01 : 0.15))) for (const x of [p.y, cand[i], q.y]) hatch.add(x.e.id);
+      }));
+    }
   }
   res.hatch = [...hatch];
 
