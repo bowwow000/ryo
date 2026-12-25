@@ -23,14 +23,15 @@ self.addEventListener('fetch', (e) => {
   // 3D 版の中のスケッチ画面が使う書体は、3D 版が保存したものを使う
   if (url.origin === location.origin && url.pathname.startsWith(new URL('../cad3d/vendor/', self.registration.scope).pathname)) { e.respondWith(fetch(req).catch(async () => (await caches.match(req, { ignoreSearch: true })) || Response.error())); return; }
   if (url.origin !== location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
+  const key = req.mode === 'navigate' && !url.pathname.endsWith('.pdf') ? './index.html' : url.pathname;   // 説明書（PDF）は、一度開いたら保存しておく
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
     try {
       const res = await fetch(req, { cache: 'no-cache' });
-      if (res.ok && res.type === 'basic') c.put(req.mode === 'navigate' ? './index.html' : url.pathname, res.clone());
+      if (res.status === 200 && res.type === 'basic') c.put(key, res.clone());
       return res;
     } catch {
-      return (await c.match(req.mode === 'navigate' ? './index.html' : url.pathname)) || (await c.match(req, { ignoreSearch: true })) || Response.error();
+      return (await c.match(key)) || (await c.match(req, { ignoreSearch: true })) || Response.error();
     }
   })());
 });

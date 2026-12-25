@@ -72,8 +72,9 @@ dialog { border: 1px solid var(--line); border-radius: 9px; padding: 14px; width
 .about h4 { margin: 12px 0 3px; font-size: 12px; color: #1B2A4A; } .about p { margin: 0 0 6px; font-size: 12px; line-height: 1.6; } .about-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; } .about-head img { width: 44px; height: 44px; } .about-head b { display: block; font-size: 17px; color: #1B2A4A; } .about-head span, .about .copy { font-size: 11px; color: var(--sub); } .about .copy { text-align: center; margin-top: 12px; }
 dialog table { border-collapse: collapse; width: 100%; } dialog td { padding: 4px 8px; border-bottom: 1px solid #edf0f3; }
 
+#b-help { position: sticky; right: 0; z-index: 2; padding: 2px 9px; border: 1px solid #c8d1da; border-radius: 12px; background: #fff; color: #1d5fbf; font-size: 12px; line-height: 1.6; text-decoration: none; white-space: nowrap; flex: none; } #b-help span { margin-left: 3px; } #b-help:hover { background: #e8f0fc; }
 @media (max-width: 760px) {
   #browser { width: 170px; max-height: 45%; } #browser.fold { width: auto; } #cmd { left: 6px; right: 6px; top: auto; bottom: 6px; width: auto; max-height: 48%; } #viewcube { right: 14px; top: 16px; }
   .row { min-height: 38px; } button { padding: 7px 10px; } #dname { width: 120px; } #dimbox { display: none; } #hint { bottom: auto; top: 6px; display: none; } #toast { bottom: auto; top: 118px; width: max-content; }
-  body.sketching #b-file, body.sketching #b-undo, body.sketching #b-redo, body.sketching #dname, #ver { display: none; } .finish { margin-left: auto; }
+  body.sketching #b-file, body.sketching #b-undo, body.sketching #b-redo, body.sketching #dname, #ver { display: none; } #b-help { margin-left: auto; } #b-help span { display: none; } .finish { margin-left: auto; } .finish:not([hidden]) ~ #b-help { margin-left: 0; }
 }

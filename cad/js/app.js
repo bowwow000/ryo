@@ -3383,6 +3383,7 @@ function renderTabs() {
   add.className = 'tab-add'; add.title = '新しいタブ'; add.textContent = '+';
   add.addEventListener('click', () => { newTab(); newFile(); });
   bar.appendChild(add);
+  bar.insertAdjacentHTML('beforeend', '<a class="tab-help" href="manual.pdf" target="_blank" rel="noopener" title="図解の説明書（PDF）を開く  F1" aria-label="説明書">？<span>説明書</span></a>');
 }
 function initTabs() {
   if (EMBED) { tabs.push(newTabRec('スケッチ')); return 0; }   // 3D 版の中では「スケッチ」のまま
@@ -3438,6 +3439,8 @@ if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'Mac
 if (!EMBED && 'launchQueue' in window) {
   window.launchQueue.setConsumer(async (q) => { for (const h of q.files || []) try { await onFileChosen(await h.getFile(), h); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); } });
 }
+// ---------- 図解の説明書（PDF）。タブの右端・「操作方法」・F1 ----------
+window.addEventListener('keydown', (ev) => { if (ev.key !== 'F1') return; ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat) window.open('manual.pdf', '_blank', 'noopener'); }, true);
 // ---------- このアプリについて（ロゴをクリック）----------
 function aboutDialog() {
   closeNewDialog();

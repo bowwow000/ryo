@@ -43,7 +43,7 @@ self.addEventListener('fetch', (e) => {
     }
     try {
       const res = await fetch(req, { cache: 'no-cache' });
-      if (res.ok && res.type === 'basic') { const copy = res.clone(); e.waitUntil(c.put(key, copy).catch(() => {})); }
+      if (res.status === 200 && res.type === 'basic') { const copy = res.clone(); e.waitUntil(c.put(key, copy).catch(() => {})); }
       return res;
     } catch { return (await c.match(key)) || Response.error(); }
   })());
