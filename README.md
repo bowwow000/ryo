@@ -260,3 +260,25 @@ cad/js/embed.js         2D 版をスケッチ画面として使うための受�
 cad3d/fit.html          取付確認の画面（js/fit.js・profile.js・solid.js・step.js・export.js）
 cad3d/vendor/           three.js 0.188.0（使う部分だけ）、replicad 1.2.2、OpenCascade（replicad-opencascadejs 1.2.1、LGPL-2.1）、書体 M PLUS 1p Bold（SIL OFL 1.1）、manifold-3d 4.0.0（取付確認用）
 ```
+
+---
+
+# パチパチブロック（`pachi/`）— 板をつないで立体を作る遊び
+
+LaQ のように、四角・三角の板と、角度のちがうつなぎ部品をパチパチとつないで立体を作る PC 向けの 3D アプリです（指でも操作できます）。
+公開後は `https://<ユーザー名>.github.io/ryo/pachi/` で開けます。使い方は画面の「遊び方」にあります。
+
+- 部品は 7 種類: 1 四角、2 三角、3 まっすぐ、4 まっすぐ幅広（3 の √3 倍）、5 ゆるい角 120°、6 直角、7 三つまた。大きさは見た目に合わせたもので、実物の寸法ではない
+- つながった口の数だけ「パチ」と鳴る（音は録音を使わず、その場で作る）
+- 角度が少しずれて輪が閉じる所は、全体に少しずつ分けて、しなったように閉じる（1 か所 17° まで）
+- 作りかけと「作品だな」はブラウザに残る。JSON と PNG に書き出せる
+- 個人が作った非公式のもので、LaQ の製造元とは関係ない
+
+```
+pachi/js/core.js     部品のつながりと位置の計算（画面には触らない）
+pachi/js/parts.js    部品の形と色
+pachi/js/samples.js  見本（頂点と面から組む）
+pachi/js/sound.js    音
+pachi/js/app.js      画面と操作
+pachi/vendor/        three.js（MIT）
+```

@@ -1,0 +1,248 @@
+// ============================================================
+// 部品のつながりと位置の計算（画面には触らない）
+//   部品はどれも「差し込み口」を持つ。板の口と、つなぎ部品の口だけがつながる
+//   口の向き: p = 位置, o = 外向き, n = 面の向き, t = 辺の向き（n×o）
+// ============================================================
+import { Vector3, Quaternion, Matrix4 } from '#three';
+
+export const S = 10;                 // 板の一辺（実物の寸法ではなく、見た目を決めるための単位）
+export const G = 3;                  // 3番のすき間。4番はこの √3 倍（三角の並びと四角の並びの幅がそろう）
+const H = S / 2, W = 4;              // 口の位置合わせに使う 4 点（辺の両端と、面の表裏）
+const Z = new Vector3(0, 0, 1);
+
+const plate = (n) => {
+  const r = S / 2 / Math.tan(Math.PI / n), slots = [];
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / n, o = new Vector3(Math.cos(a), Math.sin(a), 0);
+    slots.push({ p: o.clone().multiplyScalar(r), o, n: Z.clone(), t: Z.clone().cross(o) });
+  }
+  return { plate: true, slots, poly: slots.map((s) => s.p.clone().addScaledVector(s.t, H)) };
+};
+const joint = (len, ...deg) => ({
+  plate: false, len, deg,
+  slots: deg.map((d, i) => {
+    const a = (d * Math.PI) / 180, o = new Vector3(Math.cos(a), Math.sin(a), 0), k = i ? -1 : 1;   // 2 本目からは表裏をそろえるため逆向き
+    const n = new Vector3(-Math.sin(a) * k, Math.cos(a) * k, 0);
+    return { p: o.clone().multiplyScalar(len), o, n, t: n.clone().cross(o) };
+  }),
+});
+export const DEF = {
+  1: plate(4), 2: plate(3),
+  3: joint(G / 2, 0, 180), 4: joint((G * Math.sqrt(3)) / 2, 0, 180),
+  5: joint(G / 2, 0, 120), 6: joint(G / 2, 0, 90), 7: joint(G / 2, 0, 180, 90),
+};
+export const isPlate = (t) => DEF[t].plate;
+
+const basis = (o, n, t) => new Matrix4().makeBasis(o, n, t);
+export function slotW(part, i) {
+  const s = DEF[part.type].slots[i], f = (v) => v.clone().applyQuaternion(part.q);
+  return { p: f(s.p).add(part.p), o: f(s.o), n: f(s.n), t: f(s.t) };
+}
+// 相手の口 w に、type の i 番の口をはめたときの位置と向き
+export function mate(w, type, i, flip) {
+  const s = DEF[type].slots[i], o = w.o.clone().negate(), n = flip ? w.n.clone().negate() : w.n.clone(), t = n.clone().cross(o);
+  const q = new Quaternion().setFromRotationMatrix(basis(o, n, t).multiply(basis(s.o, s.n, s.t).transpose()));
+  return { p: w.p.clone().sub(s.p.clone().applyQuaternion(q)), q };
+}
+const corners = (part, k) => DEF[part.type].poly.map((v) => v.clone().multiplyScalar(k).applyQuaternion(part.q).add(part.p));
+function crosses(a, b) {   // a の辺が b の面を突き抜けるか（どちらも少し縮めて、角の触れ合いは許す）
+  const A = corners(a, 0.72), B = corners(b, 0.72), n = Z.clone().applyQuaternion(b.q);
+  for (let i = 0; i < A.length; i++) {
+    const p = A[i], d = A[(i + 1) % A.length].clone().sub(p), den = d.dot(n);
+    if (Math.abs(den) < 1e-6) continue;
+    const k = b.p.clone().sub(p).dot(n) / den; if (k < 0 || k > 1) continue;
+    const x = p.clone().addScaledVector(d, k);
+    if (B.every((v, j) => B[(j + 1) % B.length].clone().sub(v).cross(x.clone().sub(v)).dot(n) >= 0)) return true;
+  }
+  return false;
+}
+
+export class Model {
+  constructor() { this.parts = new Map(); this.next = 1; }
+  get(id) { return this.parts.get(id); }
+  add(type, color, p, q) {
+    const x = { id: this.next++, type, color, p: p.clone(), q: q.clone(), links: DEF[type].slots.map(() => null) };
+    this.parts.set(x.id, x); return x;
+  }
+  link(a, i, b, j, f) { a.links[i] = { id: b.id, slot: j, f }; b.links[j] = { id: a.id, slot: i, f }; }
+  unlink(a, i) { const l = a.links[i]; if (!l) return; this.get(l.id).links[l.slot] = null; a.links[i] = null; }
+  remove(id) { const x = this.get(id), near = x.links.filter(Boolean).map((l) => l.id); this.isolate(id); this.parts.delete(id); return near; }
+  isolate(id) { const x = this.get(id); x.links.forEach((_, i) => this.unlink(x, i)); }
+  lump(id) {   // つながっている部品ぜんぶ
+    const seen = new Set([id]);
+    for (const k of seen) for (const l of this.get(k).links) if (l) seen.add(l.id);
+    return seen;
+  }
+  // ---------- 保存 ----------
+  dump() {
+    const r = (v) => Math.round(v * 1e4) / 1e4;
+    return [...this.parts.values()].map((x) => [x.id, x.type, x.color, x.p.toArray().map(r), x.q.toArray().map((v) => Math.round(v * 1e6) / 1e6), x.links.map((l) => (l ? [l.id, l.slot, l.f ? 1 : 0] : 0))]);
+  }
+  static load(data) {   // こわれたファイルは例外にする
+    const m = new Model(), num = (a, n) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
+    if (!Array.isArray(data)) throw new Error('形式がちがいます');
+    for (const [id, type, color, p, q, links] of data) {
+      if (!Number.isInteger(id) || id < 1 || m.parts.has(id) || !Object.hasOwn(DEF, type) || typeof color !== 'string' || !num(p, 3) || !num(q, 4) || !Array.isArray(links)) throw new Error('形式がちがいます');
+      m.parts.set(id, { id, type, color, p: new Vector3(...p), q: new Quaternion(...q).normalize(), links: DEF[type].slots.map((_, i) => (links[i] ? { id: links[i][0], slot: links[i][1], f: !!links[i][2] } : null)) });
+      m.next = Math.max(m.next, id + 1);
+    }
+    for (const x of m.parts.values()) x.links.forEach((l, i) => {
+      if (!l) return; const b = m.get(l.id)?.links[l.slot];
+      if (!b || b.id !== x.id || b.slot !== i || isPlate(x.type) === isPlate(m.get(l.id).type)) throw new Error('つながりがこわれています');
+    });
+    return m;
+  }
+  // ---------- 口のずれ ----------
+  gap(a, i) {   // つながった 2 つの口のずれ { 位置, 角度(度) }
+    const l = a.links[i], u = slotW(a, i), v = slotW(this.get(l.id), l.slot), k = l.f ? -1 : 1;
+    const ang = (c) => (Math.acos(Math.min(1, Math.max(-1, c))) * 180) / Math.PI;
+    return { d: u.p.distanceTo(v.p), a: Math.max(ang(-u.o.dot(v.o)), ang(u.n.dot(v.n) * k)) };
+  }
+  strain(ids) { let d = 0, a = 0; for (const id of ids) { const x = this.get(id); x.links.forEach((l, i) => { if (l && l.id > id) { const g = this.gap(x, i); d = Math.max(d, g.d); a = Math.max(a, g.a); } }); } return { d, a }; }
+  // ---------- しなり ----------
+  // 輪になった所は、ぴったりの角度では閉じないことが多い。ずれを全部の口に少しずつ分ける
+  relax(ids) {
+    const st = this.strain(ids); if (st.d < 1e-3 && st.a < 0.05) return st;
+    const deg = new Map(), out = [], gone = new Set();
+    for (const id of ids) deg.set(id, this.get(id).links.filter(Boolean).length);
+    const q = [...ids].filter((id) => deg.get(id) <= 1);
+    for (const id of q) {   // 輪に入っていない部品は先に外し、最後にはめ直す
+      if (gone.has(id)) continue; gone.add(id);
+      const i = this.get(id).links.findIndex((l) => l && !gone.has(l.id));
+      out.push([id, i]);
+      if (i >= 0) { const m = this.get(id).links[i].id; deg.set(m, deg.get(m) - 1); if (deg.get(m) <= 1) q.push(m); }
+    }
+    const core = [...ids].filter((id) => !gone.has(id)).map((id) => {
+      const x = this.get(id), pts = [];
+      x.links.forEach((l, i) => {
+        if (!l || gone.has(l.id)) return;
+        const a = DEF[x.type].slots[i], y = this.get(l.id), b = DEF[y.type].slots[l.slot], kt = l.f ? 1 : -1;
+        for (const s of [1, -1]) {
+          pts.push([a.p.clone().addScaledVector(a.t, H * s), y, b.p.clone().addScaledVector(b.t, H * s * kt)]);
+          pts.push([a.p.clone().addScaledVector(a.n, W * s), y, b.p.clone().addScaledVector(b.n, -W * s * kt)]);
+        }
+      });
+      const c = new Vector3(); for (const p of pts) c.add(p[0]); c.multiplyScalar(1 / pts.length); for (const p of pts) p[0].sub(c);
+      return { x, pts, c };
+    });
+    const end = performance.now() + 400, v = new Vector3(), ct = new Vector3(), om = new Vector3(), r = new Vector3(), dq = new Quaternion(), old = new Vector3();
+    for (let it = 0; core.length && it < 1500; it++) {
+      let move = 0;
+      for (const { x, pts, c } of core) {
+        const tg = pts.map(([, y, l]) => l.clone().applyQuaternion(y.q).add(y.p));
+        ct.set(0, 0, 0); for (const t of tg) ct.add(t); ct.multiplyScalar(1 / tg.length);
+        for (let k = 0; k < 3; k++) {   // いちばん合う回転を少しずつ求める
+          om.set(0, 0, 0); let w = 1e-9;
+          pts.forEach(([l], i) => { r.copy(l).applyQuaternion(x.q); v.copy(tg[i]).sub(ct); w += r.dot(v); om.add(r.cross(v)); });
+          om.multiplyScalar(1 / Math.abs(w)); const a = Math.min(om.length(), 0.6); if (a < 1e-7) break;
+          x.q.premultiply(dq.setFromAxisAngle(om.normalize(), a)).normalize(); move = Math.max(move, a * 5);
+        }
+        old.copy(x.p); x.p.copy(ct).sub(v.copy(c).applyQuaternion(x.q)); move = Math.max(move, old.distanceTo(x.p));
+      }
+      if (move < 2e-4 || ((it & 15) === 15 && performance.now() > end)) break;
+    }
+    for (const [id, i] of out.reverse()) {
+      if (i < 0) continue; const x = this.get(id), l = x.links[i];
+      Object.assign(x, mate(slotW(this.get(l.id), l.slot), x.type, i, l.f));
+    }
+    return this.strain(ids);
+  }
+  freeSlots(ids, want) { const r = []; for (const id of ids) { const x = this.get(id); if (want !== undefined && isPlate(x.type) !== want) continue; x.links.forEach((l, i) => { if (!l) r.push({ x, i, w: slotW(x, i) }); }); } return r; }
+  // 近くで向き合っている口をつなぐ。少しのずれは全体をしならせて閉じる（無理なら戻す）
+  weld(ids) {
+    const failed = new Set(); let n = 0;
+    for (;;) {
+      const mine = this.freeSlots([...ids].filter((id) => this.get(id))), all = this.freeSlots(this.parts.keys()), cand = [];
+      const home = new Map(); const lumpOf = (id) => { if (!home.has(id)) { const l = this.lump(id); for (const k of l) home.set(k, l); } return home.get(id); };
+      for (const a of mine) for (const b of all) {
+        if (isPlate(a.x.type) === isPlate(b.x.type)) continue;
+        const d = near(a.w, b.w), key = `${a.x.id}.${a.i}-${b.x.id}.${b.i}`;
+        if (d > LOOSE || failed.has(key) || a.x.links.some((l) => l?.id === b.x.id)) continue;
+        if (d > 0.3 && lumpOf(a.x.id) !== lumpOf(b.x.id)) continue;   // 別のかたまりは、ぴったりのときだけ
+        cand.push({ a, b, d, key });
+      }
+      if (!cand.length) return n;
+      cand.sort((x, y) => x.d - y.d); const { a, b, key } = cand[0];
+      const before = [...new Set([...lumpOf(a.x.id), ...lumpOf(b.x.id)])].map((id) => { const x = this.get(id); return [x, x.p.clone(), x.q.clone()]; });
+      this.link(a.x, a.i, b.x, b.i, a.w.n.dot(b.w.n) < 0);
+      const st = this.relax(this.lump(a.x.id));
+      if (st.d > 1.6 || st.a > 17) { this.unlink(a.x, a.i); for (const [x, p, q] of before) { x.p.copy(p); x.q.copy(q); } failed.add(key); } else n++;
+    }
+  }
+  settle(ids) { const done = new Set(); for (const id of ids) if (this.get(id) && !done.has(id)) { const l = this.lump(id); for (const k of l) done.add(k); this.relax(l); } }
+  hits(list, skip = new Set()) {   // 置こうとしている部品が、もうある部品と重なるか
+    for (const a of list) for (const b of this.parts.values()) {
+      if (skip.has(b.id) || isPlate(a.type) !== isPlate(b.type)) continue;
+      const d = a.p.distanceTo(b.p);
+      if (d < (isPlate(a.type) ? S * 0.4 : 1.2)) return true;
+      if (isPlate(a.type) && d < S * 1.5 && (crosses(a, b) || crosses(b, a))) return true;
+    }
+    return false;
+  }
+  // ---------- 口への付け方 ----------
+  // 板の口に板を付けるときは、間に jointType を入れて 2 つまとめて付ける
+  options(id, slot, type, jointType) {
+    const x = this.get(id), w = slotW(x, slot), list = [], seen = new Set();
+    const push = (parts) => {
+      const key = parts.flatMap((p) => DEF[p.type].slots.map((_, i) => slotW(p, i).p.toArray().map((v) => Math.round(v * 20)).join())).sort().join('|');
+      if (seen.has(key)) return; seen.add(key);
+      let score = 0;   // ほかの口とちょうど向き合う付け方を先にすすめる
+      const free = this.near(w.p, S * 3).filter((f) => !(f.x.id === id && f.i === slot));
+      parts.forEach((p, k) => DEF[p.type].slots.forEach((_, i) => {
+        if (i === p.by || parts.some((r) => r.on === k && r.at === i)) return;
+        const u = slotW(p, i); let m = 0;
+        for (const f of free) if (isPlate(f.x.type) !== isPlate(p.type)) m = Math.max(m, 1 - near(u, f.w) / LOOSE);
+        score += m;
+      }));
+      list.push({ parts, bad: this.hits(parts), score });
+    };
+    const both = isPlate(type) && isPlate(x.type), first = both ? jointType : type;
+    if (isPlate(first) === isPlate(x.type)) return list;
+    for (const f of isPlate(first) ? [false] : [false, true]) DEF[first].slots.forEach((_, i) => {
+      if (isPlate(first) && i) return;
+      const a = { type: first, by: i, f, ...mate(w, first, i, f) };
+      if (!both) return push([a]);
+      DEF[first].slots.forEach((_, j) => { if (j !== i) push([a, { type, by: 0, f: false, on: 0, at: j, ...mate(slotW(a, j), type, 0, false) }]); });
+    });
+    return list;
+  }
+  near(p, r) { return this.freeSlots([...this.parts.values()].filter((x) => x.p.distanceTo(p) < r).map((x) => x.id)); }
+  place(id, slot, opt, color) {
+    const made = [];
+    for (const o of opt.parts) { const x = this.add(o.type, color, o.p, o.q); made.push(x); if (o.on === undefined) this.link(this.get(id), slot, x, o.by, o.f); else this.link(made[o.on], o.at, x, o.by, o.f); }
+    this.weld(new Set(made.map((x) => x.id)));
+    return made;
+  }
+  // ---------- つなぎ部品の取りかえ・折り返し ----------
+  swap(id, type) {
+    const x = this.get(id), L = x.links.filter(Boolean);
+    if (isPlate(x.type) || L.length !== 2 || x.type === 7 || type === 7 || isPlate(type)) return false;
+    const same = x.type === type; if (same && (type === 3 || type === 4)) return false;
+    const [l0, l1] = x.links, color = x.color, flip = same ? !l0.f : l0.f, keep = this.dump();
+    this.remove(id);
+    const sizeA = this.lump(l0.id); let from = [l0, 0], to = [l1, 1];
+    const joined = sizeA.has(l1.id);
+    if (!joined && this.lump(l1.id).size > sizeA.size) [from, to] = [to, from];
+    const [la, ia] = from, [lb, ib] = to, A = this.get(la.id), B = this.get(lb.id);
+    const f = ia ? (same ? !l1.f : l1.f) : flip, g = ib ? (same ? !l1.f : l1.f) : flip;
+    const j = this.add(type, color, new Vector3(), new Quaternion());
+    Object.assign(j, mate(slotW(A, la.slot), type, ia, f)); this.link(A, la.slot, j, ia, f);
+    if (!joined) {
+      const t = mate(slotW(j, ib), B.type, lb.slot, g), dq = t.q.clone().multiply(B.q.clone().invert()), c = B.p.clone(), lump = this.lump(B.id);
+      const moved = [...lump].map((k) => { const y = this.get(k); return { y, p: y.p.clone().sub(c).applyQuaternion(dq).add(t.p), q: dq.clone().multiply(y.q) }; });
+      const bad = this.hits(moved.map((m) => ({ type: m.y.type, p: m.p, q: m.q })), lump);
+      if (bad) { this.restore(keep); return false; }
+      for (const m of moved) { m.y.p.copy(m.p); m.y.q.copy(m.q); }
+    }
+    this.link(j, ib, B, lb.slot, g);
+    const st = this.relax(this.lump(j.id)); if (st.d > 1.6 || st.a > 17) { this.restore(keep); return false; }
+    this.weld(this.lump(j.id));
+    return true;
+  }
+  restore(data) { const m = Model.load(data); this.parts = m.parts; this.next = Math.max(this.next, m.next); }
+}
+const LOOSE = 5;
+function near(u, v) {   // 2 つの口がどれだけ近いか（向き合っていなければ無限大）
+  const d = u.p.distanceTo(v.p);
+  return d <= LOOSE && u.o.dot(v.o) < -0.55 && Math.abs(u.t.dot(v.t)) > 0.8 ? d : Infinity;
+}
