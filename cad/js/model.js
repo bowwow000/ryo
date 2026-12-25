@@ -4,7 +4,7 @@
 //   pts : { id: {id, x, y, fixed?, user?, bk?, row?} }      原点は 'O'
 //         bk = まとまり（形は変えず、左右に一緒に動く点の組）/ row = 上下に一緒に動く組（まとまりをまたぐ）
 //   ents: { id: {id, type:'line', a, b, cons} | {type:'circle', c, r} | {type:'arc', c, a, b}
-//          | {type:'text', p, str, h, ang} | 系統図の sym・wire・legend（keito.js） }
+//          | {type:'text', p, str, h, ang} | 系統図の sym・wire・legend・room（keito.js） }
 //         円弧は中心 c から a → b へ反時計回り
 //   cons: { id: {id, type, p?, q?, e?, f?, g?, v?, pos?, ...} }
 //         p,q = 点の参照 / e,f,g = 図形の参照 / v = 寸法値
@@ -125,7 +125,7 @@ const DIM_TYPES = new Set(['dist', 'hdist', 'vdist', 'pldist', 'rad', 'dia', 'an
 const isDim = (c) => DIM_TYPES.has(c.type);
 const isCirc = (e) => e && (e.type === 'circle' || e.type === 'arc');
 
-function entPts(e) { return e.type === 'line' ? [e.a, e.b] : e.type === 'circle' ? [e.c] : e.type === 'text' || e.type === 'sym' || e.type === 'legend' ? [e.p] : e.type === 'wire' ? [e.a, e.b] : e.type === 'hatch' ? [] : [e.c, e.a, e.b]; }
+function entPts(e) { return e.type === 'line' ? [e.a, e.b] : e.type === 'circle' ? [e.c] : e.type === 'text' || e.type === 'sym' || e.type === 'legend' ? [e.p] : e.type === 'wire' ? [e.a, e.b] : e.type === 'room' ? e.ps : e.type === 'hatch' ? [] : [e.c, e.a, e.b]; }
 const isGeo = (e) => e && e.type !== 'text' && e.type !== 'hatch' && !isKt(e);
 const hatchEnts = (h) => h.loops.flat().map((x) => x.e);
 
@@ -368,6 +368,7 @@ function insertClip(clip, dx, dy, after) {
   for (const id in clip.ents) {
     const e = { ...clip.ents[id] };
     for (const k of ['a', 'b', 'c', 'p']) if (e[k]) e[k] = map[e[k]];
+    if (e.ps) e.ps = e.ps.map((p) => map[p]);
     const nidv = nid('e'); e.id = nidv; e.layer = lay(e.layer); doc.ents[nidv] = e; emap[id] = nidv; newIds.push(nidv);
   }
   for (const id of newIds) { const e = doc.ents[id]; if (e.type === 'hatch') e.loops = e.loops.map((l) => l.map((x) => ({ e: emap[x.e], r: x.r }))); }

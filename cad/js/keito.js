@@ -5,10 +5,11 @@
 //     sym   : { p, k(形), t(記号の文字), n(名前), m(品番など), lb(図に出す文字), at(文字の位置 u/d/l/r), old(点線), nl(凡例に出さない) }  p = 中心
 //     wire  : { a, b, sa, sb(記号につないだ端), w(配線種の id), rt(通り方 hh/vv/hv/vh。なし = 自動), m(折れる位置。a からの mm), to(行き先の文字), arw(先の矢印) }
 //     legend: { p(左上), wd(幅。紙の mm) }  中身は、図にある記号と配線種から自動で作る
+//     room  : 部屋・階の囲み { ps(中の記号の点), n(名前), fr(枠で囲む) }  大きさは中の記号に合わせて毎回決める
 //   doc.ktc = 配線種 [{ id, n(名前), sl(斜線の数), tx(線に付ける文字), note }]（なければ KT_CABLES）
 //   大きさは紙の上の mm。図枠の縮尺が 1/N なら N 倍で描く
 // ============================================================
-const KT_TYPES = new Set(['sym', 'wire', 'legend']);
+const KT_TYPES = new Set(['sym', 'wire', 'legend', 'room']);
 const isKt = (e) => !!e && KT_TYPES.has(e.type);
 const ktZ = () => (doc.sheet && doc.sheet.scale > 0 ? doc.sheet.scale : 1);
 
@@ -165,10 +166,41 @@ function ktLegendParts(e, p, z) {
   o.lines.push([P(0, 0), P(Math.max(W, o.wide || 0), 0)]); o.dashed = dashed; o.box = { x0: p.x, x1: p.x + Math.max(W, o.wide || 0) * z, y1: p.y, y0: p.y - y * z };
   return o;
 }
+// 部屋・階の囲み。P(点の id) = 位置
+const ktUnion = (l) => l.reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+function ktPartsBox(o) {
+  if (o.box) return o.box; const l = [];
+  for (const s of [...o.lines, ...o.tris]) for (const p of s) l.push({ x0: p.x, x1: p.x, y0: p.y, y1: p.y });
+  for (const t of o.texts) { const [x, w] = ktTextX(t); l.push({ x0: x, x1: x + w, y0: t.y - t.h * 0.2, y1: t.y + t.h }); }
+  return ktUnion(l);
+}
+function ktRoomParts(e, P, z) {
+  const o = ktEmpty(), at = ktSymAt(), own = new Set(e.ps), l = e.ps.map((p) => ktPartsBox(ktSymParts(at.get(p) || { k: 'box' }, P(p), z)));
+  // 中に小さい囲みがあれば、それごと囲む。枠のときは、行き先だけの配線も入れる
+  for (const id in doc.ents) {
+    const x = doc.ents[id];
+    if (x.type === 'room' && x.id !== e.id && x.ps.length < e.ps.length && x.ps.every((p) => own.has(p))) l.push(ktPartsBox(ktRoomParts(x, P, z)));
+    else if (e.fr && x.type === 'wire' && !x.sb && own.has(x.a)) { const R = ktRoutes().get(id); if (R) { const a = PT(x.a), b = P(x.a); l.push(ktPartsBox(ktShift(ktWireParts(x, R, z), b.x - a.x, b.y - a.y))); } }
+  }
+  const b = ktUnion(l), n = ktLines(e.n), H = 3, m = 4 * z, x0 = b.x0 - m, x1 = b.x1 + m, line = (...a) => o.lines.push([{ x: a[0], y: a[1] }, { x: a[2], y: a[3] }]);
+  if (e.fr) {
+    const y0 = b.y0 - m, y1 = b.y1 + m + n.length * H * 1.45 * z; line(x0, y0, x1, y0); line(x1, y0, x1, y1); line(x1, y1, x0, y1); line(x0, y1, x0, y0);
+    n.forEach((s, i) => o.texts.push({ x: x0 + 1.5 * z, y: y1 - (1.2 + H + i * H * 1.45) * z, s, h: H * z, al: 'l' }));
+  } else {
+    const y1 = b.y0 - 1 * z, y0 = y1 - m; line(x0, y1, x0, y0); line(x0, y0, x1, y0); line(x1, y0, x1, y1);
+    n.forEach((s, i) => o.texts.push({ x: (x0 + x1) / 2, y: y0 - (1.5 + H + i * H * 1.45) * z, s, h: H * z, al: 'c' }));
+  }
+  return o;
+}
+function ktShift(o, dx, dy) {
+  const q = (p) => ({ ...p, x: p.x + dx, y: p.y + dy }), l = (a) => (a || []).map((s) => s.map(q));
+  return { ...o, lines: l(o.lines), tris: l(o.tris), dashed: l(o.dashed), dots: o.dots.map((d) => ({ ...d, c: q(d.c) })), texts: o.texts.map(q), ...(o.box ? { box: { x0: o.box.x0 + dx, x1: o.box.x1 + dx, y0: o.box.y0 + dy, y1: o.box.y1 + dy } } : {}) };
+}
 function ktParts(e, at) {
   const z = ktZ();
   if (e.type === 'sym') return ktSymParts(e, at || PT(e.p), z);
   if (e.type === 'legend') return ktLegendParts(e, at || PT(e.p), z);
+  if (e.type === 'room') return ktRoomParts(e, at || PT, z);
   const R = ktRoutes().get(e.id); return R ? ktWireParts(e, R, z) : ktEmpty();
 }
 const ktTextX = (t) => { const w = textWidth(t.s) * t.h; return [t.al === 'c' ? t.x - w / 2 : t.al === 'r' ? t.x - w : t.x, w]; };

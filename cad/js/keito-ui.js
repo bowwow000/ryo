@@ -7,15 +7,17 @@ let ktPick = { ...KT_SYMS[0].items[0] }, ktCab = 'c1', ktLastTo = '';   // 最�
 // ---------- ほかの機能から呼ばれるもの ----------
 // 記号が消えたら、つないでいた配線も消す
 function ktCleanup() {
-  const at = new Set(); let any = false;
-  for (const id in doc.ents) { const e = doc.ents[id]; if (e.type === 'sym') at.add(e.p); else if (e.type === 'wire') any = true; }
+  const at = new Set(), rooms = []; let any = false;
+  for (const id in doc.ents) { const e = doc.ents[id]; if (e.type === 'sym') at.add(e.p); else if (e.type === 'wire') any = true; else if (e.type === 'room') rooms.push(e); }
   if (any) for (const id in doc.ents) { const e = doc.ents[id]; if (e.type === 'wire' && (e.a === e.b || !at.has(e.a) || (e.sb && !at.has(e.b)))) delete doc.ents[id]; }
+  for (const e of rooms) { if (e.ps.some((p) => !at.has(p))) e.ps = e.ps.filter((p) => at.has(p)); if (!e.ps.length) delete doc.ents[e.id]; }
 }
 const ktFreeEnds = (e) => (e.sb ? [] : [e.b]);
 // コピー: 両端の記号がそろっている配線だけ。使っている配線種も持っていく
 function ktExtract(ents, pts) {
   const at = new Set(Object.values(ents).filter((e) => e.type === 'sym').map((e) => e.p)), used = new Set(); let cut = false;
   for (const id in ents) { const e = ents[id]; if (e.type !== 'wire') continue; if (!at.has(e.a) || (e.sb && !at.has(e.b))) { delete ents[id]; cut = true; } else if (e.w) used.add(e.w); }
+  for (const id in ents) { const e = ents[id]; if (e.type !== 'room' || e.ps.every((p) => at.has(p))) continue; cut = true; e.ps = e.ps.filter((p) => at.has(p)); if (!e.ps.length) delete ents[id]; }
   if (cut) { const keep = new Set(Object.values(ents).flatMap(entPts)); for (const p in pts) if (!keep.has(p) && !pts[p].user) delete pts[p]; }
   return used.size ? ktCables().filter((c) => used.has(c.id)).map((c) => ({ ...c })) : null;
 }
@@ -33,12 +35,13 @@ function ktMirror(list, refl) {
   const put = (e, o) => { const id = nid('e'); doc.ents[id] = { ...JSON.parse(JSON.stringify(e)), id, ...o }; };
   for (const e of ents) if (e.type === 'sym') put(e, { p: map[e.p] = pt(e.p) });
   for (const e of ents) if (e.type === 'wire' && map[e.a] && (!e.sb || map[e.b])) { const b = e.sb ? map[e.b] : pt(e.b); if (!e.sb) ktFollow(b, map[e.a]); put(e, { a: map[e.a], b, m: undefined }); }
+  for (const e of ents) if (e.type === 'room' && e.ps.every((p) => map[p])) put(e, { ps: e.ps.map((p) => map[p]) });
 }
 // 行き先を書いた端は、つないだ記号に付いて動く
 function ktFollow(p, a) { Object.assign(PT(p), { follow: a, fx: PT(p).x - PT(a).x, fy: PT(p).y - PT(a).y }); }
 function ktGhost(e, P) {
   if (e.type === 'wire') { strokePreview({ type: 'line', a: P(e.a), b: P(e.b) }, COL.preview, [4, 4]); return; }
-  ktDraw(e, COL.preview, false, P(e.p));
+  ktDraw(e, COL.preview, false, e.type === 'room' ? P : P(e.p));
 }
 
 // ---------- 位置をそろえる: ほかの記号の中心 → 2.5mm きざみ ----------
@@ -58,7 +61,7 @@ function ktAlign(w, skip = new Set()) {
 // 選択ツールのドラッグ。true = ここで決めた
 function ktBeginDrag(st, id) {
   const e = ENT(id); if (!isKt(e)) return false;
-  if (e.type !== 'wire') { st.kt = e.p; return false; }
+  if (e.type !== 'wire') { st.kt = e.type === 'room' ? e.ps[0] : e.p; return false; }
   if (sel.size > 1 && sel.has(st.k)) { st.kt = e.sb ? null : e.b; return false; }
   const R = ktRoutes().get(id); if (!R) { st.mode = 'none'; return true; }
   if (e.sb) {
@@ -222,7 +225,7 @@ function ktLegendDialog(id) {
 }
 
 // ---------- 共通 ----------
-const ktEdit = (id) => ({ sym: ktSymDialog, wire: ktWireDialog, legend: ktLegendDialog })[ENT(id).type](id);
+const ktEdit = (id) => ({ sym: ktSymDialog, wire: ktWireDialog, legend: ktLegendDialog, room: ktRoomDialog })[ENT(id).type](id);
 function ktForm(html, done, init, cls = '') {
   closeNewDialog(); const dlg = document.createElement('div'); dlg.id = 'new-dlg';
   dlg.innerHTML = `<form class="kt ${cls}" autocomplete="off">${html}<div class="btns"><button type="button" class="no">やめる</button><button type="submit" class="ok">決定</button></div></form>`;
@@ -240,7 +243,8 @@ function ktMenu(id, x, y) {
     rows.push({ row: '通り方', opts: KT_ROUTES.map(([v, l]) => ({ label: l, on: (e.rt || '') === v, act: () => ktSetRoute(wires(), v) })) });
   }
   if (e.type === 'sym') rows.push({ row: '線', opts: [[false, '― 実線'], [true, '- - 点線']].map(([v, l]) => ({ label: l, title: '点線は、既設・移設の機器などに', on: !!e.old === v, act: () => commit(() => { for (const i of pickd) if (v) ENT(i).old = true; else delete ENT(i).old; }) })) });
-  popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [...rows, { label: { sym: '文字・名前を変える…', wire: '配線を直す…', legend: '凡例の幅を変える…' }[e.type], act: () => ktEdit(id) },
+  popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [...rows, { label: { sym: '文字・名前を変える…', wire: '配線を直す…', legend: '凡例の幅を変える…', room: '名前・形を変える…' }[e.type], act: () => ktEdit(id) },
     ...(e.type === 'sym' ? [{ label: 'この記号を続けて置く', act: () => { const { k: kk, t, n, m, old, nl } = e; ktPick = { k: kk, t, n, m, ...(old ? { old } : {}), ...(nl ? { nl } : {}) }; setTool('ktsym'); } }] : []),
+    ...(e.type === 'sym' ? [{ label: '部屋・階で囲む…', act: ktRoomAct }] : []), ...(e.type === 'sym' || e.type === 'room' ? [{ label: '組で増やす…', act: ktDupAct }] : []),
     ...(e.type === 'legend' ? [{ label: '配線種を足す・直す…', act: ktCableDialog }] : []), ...blockRow(e), { sep: true }, { label: '削除', danger: true, act: deleteSelection }]);
 }

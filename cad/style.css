@@ -358,3 +358,10 @@ html.embed .app-title, html.embed #tabs, html.embed #sheet-edit, html.embed #st-
   #new-dlg .kt-c { grid-template-columns: 40px minmax(0, 1.6fr) 44px 44px minmax(0, 1fr) 24px; gap: 4px; } #new-dlg .kt-c svg { width: 40px; }
 }
 @media (max-width: 420px) { #ribbon .rgroup { padding: 0; } #ribbon .rbtn { min-width: 31px; font-size: 10px; } #ribbon .rbtn.two span { font-size: 9px; } #ribbon .rlabel { font-size: 9px; } }   /* スマホの幅でも、全部の欄を並べる */
+/* 系統図: 組で増やす */
+#kt-bar.dup { width: 250px; } #kt-bar .kt-f { display: grid; grid-template-columns: 100px 1fr; gap: 6px 8px; align-items: center; } #kt-bar .kt-f input, #kt-bar .kt-f select, #kt-bar textarea { width: 100%; box-sizing: border-box; padding: 4px 6px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font: inherit; }
+#kt-bar .ck { display: flex; gap: 6px; margin-top: 8px; } #kt-bar .ck input { margin: 1px 0 0; flex: none; }
+#kt-bar fieldset { margin: 8px 0 0; padding: 4px 8px 6px; border: 1px solid #dfe5eb; border-radius: 5px; } #kt-bar legend { padding: 0 4px; color: var(--sub); font-size: 11px; } #kt-bar textarea { display: block; margin-top: 3px; resize: none; }
+#kt-bar .kt-warn { margin: 8px 0 0; color: #b45309; } #kt-bar .kt-go { display: flex; gap: 8px; margin-top: 10px; } #kt-bar .kt-go button { flex: 1; padding: 7px; font-size: 12px; } #kt-bar .kt-go .ok { flex: 2; border-color: var(--accent); background: var(--accent); color: #fff; }
+@media (max-width: 560px) { #kt-bar.dup { width: auto; max-height: 48%; } #kt-bar.dup .kt-f { grid-template-columns: 82px 1fr 82px 1fr; } }
+@media (pointer: coarse) { #kt-bar.dup input, #kt-bar.dup select, #kt-bar.dup textarea { font-size: 16px; } }

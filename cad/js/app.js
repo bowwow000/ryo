@@ -2888,6 +2888,8 @@ const SVG = {
   place: '<rect x="3" y="8" width="11" height="13" rx="1.5"/><path d="M10 8V4.5A1.5 1.5 0 0 1 11.5 3h8A1.5 1.5 0 0 1 21 4.5v10a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M8.5 11v7M6 15.5L8.5 18l2.5-2.5"/>',
   ktsym: '<rect x="3" y="6" width="18" height="12"/><path d="M10 9v6M10 9h4M10 12h3M10 15h4"/>',
   ktwire: '<rect x="2.5" y="13" width="7" height="7"/><rect x="14.5" y="4" width="7" height="7"/><path d="M6 13V7.5h8.5M8.5 9.5l2-4M11 9.5l2-4"/>',
+  ktroom: '<rect x="3" y="5" width="7" height="7"/><rect x="14" y="5" width="7" height="7"/><path d="M2 15v4h20v-4"/>',
+  ktdup: '<rect x="3" y="7" width="7" height="10"/><rect x="14" y="7" width="7" height="10" stroke-dasharray="2.5 2"/><path d="M17.5 10v4M15.5 12h4"/>',
   ktleg: '<rect x="3" y="4" width="5" height="5"/><rect x="3" y="15" width="5" height="5"/><path d="M11 6.5h10M11 17.5h10M3 12h18"/>',
   ktcab: '<path d="M3 7h18M3 17h18M10 9.5l2-5M13 9.5l2-5M8 19.5l2-5"/>',
   recommend: '<rect x="3" y="3" width="10" height="18" rx="1.5"/><circle cx="8" cy="8" r="2"/><circle cx="8" cy="15" r="1.5"/><path d="M15 13l2.5 2.5L22 10"/>',
@@ -2940,6 +2942,8 @@ const RIBBON = [
   { group: '系統図', items: [
     { id: 'ktsym', label: '記号', icon: 'ktsym', tool: 'ktsym', tip: '電気錠・リーダー・制御盤などの記号を選んで置く（ダブルクリックで文字や名前を変更）' },
     { id: 'ktwire', label: '配線', icon: 'ktwire', tool: 'ktwire', tip: '記号 → 記号と押して線でつなぐ。何もない所を押すと「XA-02へ」のように行き先を書ける' },
+    { id: 'ktroom', label: '部屋', icon: 'ktroom', act: () => ktRoomAct(), tip: '選んだ記号を、部屋や階の名前つきで囲む（下のカッコ・枠）。記号を動かすと囲みも変わる' },
+    { id: 'ktdup', label: '組で増やす', lines: '組で<br>増やす', icon: 'ktdup', tool: 'ktdup', act: () => ktDupAct(), keepFocus: true, tip: '選んだ記号・配線・囲みを、部屋や階ごとにまとめて増やす。名前の番号も順に増える' },
     { id: 'ktleg', label: '凡例', icon: 'ktleg', act: () => ktLegendAct(), tip: '図で使った記号と配線種の一覧を置く。記号や配線を増やすと、自動で変わる' },
     { id: 'ktcab', label: '配線種', icon: 'ktcab', act: () => ktCableDialog(), tip: '配線種の名前・斜線の数・線に付ける文字を決める' },
   ] },

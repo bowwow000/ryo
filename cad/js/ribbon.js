@@ -11,7 +11,7 @@ const saveRibPins = () => { try { localStorage.setItem(ribKey(), JSON.stringify(
 // 減らしたときに残す順（書いていない品は、並びの順でこのあと）
 const RIB_FIRST = {
   ファイル: ['save', 'open', 'tpl', 'print'], 作成: ['line', 'rect', 'circle', 'text'], 修正: ['trim', 'tidy', 'offset', 'fillet'],
-  系統図: ['ktsym', 'ktwire', 'ktleg', 'ktcab'],
+  系統図: ['ktsym', 'ktwire', 'ktdup', 'ktroom', 'ktleg', 'ktcab'],
   拘束: ['con-hv', 'con-coin', 'con-coll', 'con-fix'], 重ね合わせ: ['place', 'recommend', 'overlay', 'move'], 編集: ['undo', 'redo', 'del', 'fit'],
 };
 // 減らす順。使う回数が少ない欄から
@@ -105,7 +105,7 @@ function openRibMenu(gEl) {
   const r = gEl.getBoundingClientRect(); m.style.left = `${Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 6))}px`; m.style.top = `${r.bottom + 1}px`; m.style.maxHeight = `${innerHeight - r.bottom - 12}px`;
   document.addEventListener('pointerdown', ribOutside, true); document.addEventListener('keydown', ribEsc, true);
 }
-function runRibbon(it) { if (it.tool) setTool(it.tool, it.arg); else it.act(); if (!it.keepFocus) cv.focus(); }
+function runRibbon(it) { if (it.act) it.act(); else setTool(it.tool, it.arg); if (!it.keepFocus) cv.focus(); }
 // ---------- 欄の並べ替え ----------
 const ribNames = () => RIBBON.map((g) => g.group);
 // 覚えた順に、覚えていない欄（あとから増えた欄）を元の位置の近くへ足す
