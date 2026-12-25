@@ -6,6 +6,7 @@ import { Model, DEF, S, isPlate, slotW, mate } from '#core';
 import { COLORS, NAMES, geometry, material } from '#parts';
 import { SAMPLES } from '#samples';
 import { sound, snap, pop } from './sound.js';
+import { guide } from './guide.js';
 
 const $ = (id) => document.getElementById(id), cv = $('cv');
 if (window.self !== window.top) document.documentElement.classList.add('framed');   // 埋め込み表示ではファイルを保存できない
@@ -112,9 +113,11 @@ function refresh() {
   const x = hitPart(e), type = +tool;
   if (!type) { if (x) { hover = { part: x }; const ids = tool === 'hand' && !shift ? [...model.lump(x.id)] : [x.id]; show(ids.map((i) => model.get(i)), hiMat); } cv.style.cursor = x ? 'pointer' : 'default'; return say(idle()); }
   cv.style.cursor = 'crosshair';
-  if (x && !isPlate(x.type) && !isPlate(type) && type !== 7 && x.type !== 7 && x.links.every(Boolean)) {
-    if (x.type === type && type < 5) return say('もう付いている');
-    hover = { swap: x, type }; show([x], hiMat); return say(x.type === type ? '押すと反対側に折れる' : `押すと${NAMES[type]}に取りかわる`);
+  // つなぎ部品の上: つなぎ部品を選んでいれば取りかえ。同じ番号か、板を選んだまま（空いた口がないとき）なら、向きを変える
+  if (x && !isPlate(x.type) && x.links.some(Boolean) && (!isPlate(type) || (x.type > 4 && x.links.every(Boolean)))) {
+    const to = isPlate(type) ? x.type : type, n = model.seats(x.id, to).list.length;
+    if (!n || (x.type === to && n < 2)) return say(n ? 'もう付いている' : '板が 3 枚付いているので、取りかえられない');
+    hover = { swap: x, type: to }; show([x], hiMat); return say(x.type !== to ? `押すと${NAMES[to]}に取りかわる` : to === 7 ? '押すたびに回る' : '押すと反対側に向く');
   }
   const t = target(e, type);
   if (t) {
@@ -138,7 +141,7 @@ function act() {
     if (tool === 'paint' && h.part.color !== color) commit(() => { h.part.color = color; });
     return;
   }
-  if (h.swap) { if (!commit(() => model.swap(h.swap.id, h.type), 2)) say('ここはこの角度では閉じない'); return; }
+  if (h.swap) { if (!commit(() => model.swap(h.swap.id, h.type), h.swap.links.filter(Boolean).length)) say('ここは輪になっているか、ほかの板とぶつかるので変えられない'); return; }
   if (h.free) return commit(() => { const x = model.add(h.free.type, color, h.free.p, h.free.q); model.weld(new Set([x.id])); });
   if (h.opt.bad) return;
   commit(() => {
@@ -274,7 +277,7 @@ $('b-photo').onclick = () => down2('ブロック作品.png', picture([...model.p
 $('b-import').onclick = () => $('file').click();
 $('file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; $('shelf').close(); try { open(JSON.parse(await f.text()).parts); } catch { mouse = null; say('このファイルは、作品として開けませんでした'); } };
 document.querySelectorAll('dialog').forEach((d) => { d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('.close')) d.close(); }); });
-$('b-undo').onclick = () => swapTo(undo, redo); $('b-redo').onclick = () => swapTo(redo, undo); $('b-fit').onclick = () => fit(); $('b-turn').onclick = turn; $('b-help').onclick = () => $('help').showModal();
+$('b-undo').onclick = () => swapTo(undo, redo); $('b-redo').onclick = () => swapTo(redo, undo); $('b-fit').onclick = () => fit(); $('b-turn').onclick = turn; $('b-help').onclick = () => { $('guide').innerHTML ||= guide(picture); $('help').showModal(); };
 $('b-spin').onclick = (e) => { ctl.autoRotate = !ctl.autoRotate; e.currentTarget.setAttribute('aria-pressed', ctl.autoRotate); };
 $('b-sound').onclick = (e) => { sound.on = !sound.on; e.currentTarget.setAttribute('aria-pressed', sound.on); snap(2); save(); };
 

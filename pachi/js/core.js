@@ -214,30 +214,57 @@ export class Model {
     return made;
   }
   // ---------- つなぎ部品の取りかえ・折り返し ----------
-  swap(id, type) {
-    const x = this.get(id), L = x.links.filter(Boolean);
-    if (isPlate(x.type) || L.length !== 2 || x.type === 7 || type === 7 || isPlate(type)) return false;
-    const same = x.type === type; if (same && (type === 3 || type === 4)) return false;
-    const [l0, l1] = x.links, color = x.color, flip = same ? !l0.f : l0.f, keep = this.dump();
-    this.remove(id);
-    const sizeA = this.lump(l0.id); let from = [l0, 0], to = [l1, 1];
-    const joined = sizeA.has(l1.id);
-    if (!joined && this.lump(l1.id).size > sizeA.size) [from, to] = [to, from];
-    const [la, ia] = from, [lb, ib] = to, A = this.get(la.id), B = this.get(lb.id);
-    const f = ia ? (same ? !l1.f : l1.f) : flip, g = ib ? (same ? !l1.f : l1.f) : flip;
-    const j = this.add(type, color, new Vector3(), new Quaternion());
-    Object.assign(j, mate(slotW(A, la.slot), type, ia, f)); this.link(A, la.slot, j, ia, f);
-    if (!joined) {
-      const t = mate(slotW(j, ib), B.type, lb.slot, g), dq = t.q.clone().multiply(B.q.clone().invert()), c = B.p.clone(), lump = this.lump(B.id);
-      const moved = [...lump].map((k) => { const y = this.get(k); return { y, p: y.p.clone().sub(c).applyQuaternion(dq).add(t.p), q: dq.clone().multiply(y.q) }; });
-      const bad = this.hits(moved.map((m) => ({ type: m.y.type, p: m.p, q: m.q })), lump);
-      if (bad) { this.restore(keep); return false; }
-      for (const m of moved) { m.y.p.copy(m.p); m.y.q.copy(m.q); }
+  // つながっている板のうち、いちばん大きいかたまりを動かさずに、つなぎ部品を付け直す。
+  // 同じ番号なら次の向きへ（5・6番は反対側、7番は 90° ずつ回る）。無理な向きは飛ばす
+  seats(id, type) {
+    const x = this.get(id), L = x.links.filter(Boolean), arms = DEF[type].slots.map((_, i) => i), list = [], seen = new Set();
+    if (isPlate(x.type) || isPlate(type) || !L.length || L.length > arms.length) return { list, now: -1 };
+    const size = (l) => { const m = new Set([id, l.id]); for (const k of m) if (k !== id) for (const n of this.get(k).links) if (n) m.add(n.id); return m.size; };
+    L.sort((u, v) => size(v) - size(u) || u.id - v.id);
+    const A = this.get(L[0].id), w = slotW(A, L[0].slot), base = w.o.clone().negate();
+    const ang = (o) => Math.round(((Math.atan2(w.t.dot(base.clone().cross(o)), base.dot(o)) * 180) / Math.PI + 360) % 360) % 360;   // 動かさない板の向きを 0° とした角度
+    const old = x.links.map((l, i) => ({ l, a: ang(slotW(x, i).o) })), keyOf = (to, rest) => [...to, '/', ...rest.sort((u, v) => u - v)].join();
+    const now = keyOf(L.slice(1).map((l) => old.find((r) => r.l === l).a), old.filter((r) => !r.l).map((r) => r.a));
+    const orders = (n, from) => (n ? from.flatMap((v) => orders(n - 1, from.filter((u) => u !== v)).map((r) => [v, ...r])) : [[]]);
+    for (const i of arms) for (const f of [false, true]) {
+      const pose = { type, ...mate(w, type, i, f) }, a = arms.map((k) => ang(slotW(pose, k).o));
+      for (const to of orders(L.length - 1, arms.filter((k) => k !== i))) {
+        const key = keyOf(to.map((k) => a[k]), arms.filter((k) => k !== i && !to.includes(k)).map((k) => a[k])); if (seen.has(key)) continue; seen.add(key);
+        const others = to.map((k) => a[k]);
+        list.push({ key, i, f, to, others, miss: [90, 180, 270].find((d) => !a.includes(d)) });
+      }
     }
-    this.link(j, ib, B, lb.slot, g);
-    const st = this.relax(this.lump(j.id)); if (st.d > 1.6 || st.a > 17) { this.restore(keep); return false; }
-    this.weld(this.lump(j.id));
-    return true;
+    const was = L.slice(1).map((l) => old.find((r) => r.l === l).a), far = (c) => c.others.reduce((n, v, k) => { const d = Math.abs(v - was[k]); return n + Math.min(d, 360 - d); }, 0);
+    if (type === x.type) list.sort((u, v) => (u.others[0] || 0) - (v.others[0] || 0) || (u.miss || 0) - (v.miss || 0) || (u.others[1] || 0) - (v.others[1] || 0)); else list.sort((u, v) => far(u) - far(v));
+    return { list, L, now: type === x.type ? list.findIndex((c) => c.key === now) : -1 };
+  }
+  swap(id, type) {
+    const { list, L, now } = this.seats(id, type), same = this.get(id).type === type, keep = this.dump();
+    for (let n = 1; n <= list.length - (same ? 1 : 0); n++) {
+      if (this.seat(id, type, L, list[(now + n) % list.length])) return true;
+      this.restore(keep);
+    }
+    return false;
+  }
+  seat(id, type, L, { i, f, to }) {
+    const x = this.get(id), A = this.get(L[0].id), w = slotW(A, L[0].slot);
+    this.isolate(id); x.type = type; x.links = DEF[type].slots.map(() => null);
+    Object.assign(x, mate(w, type, i, f)); this.link(A, L[0].slot, x, i, f);
+    const fixed = this.lump(id), moved = [], done = new Set(fixed);
+    const plan = L.slice(1).map((l, k) => {   // 辺の向きは変えずに、辺を軸に回すだけにする
+      const B = this.get(l.id), u = slotW(x, to[k]), t = slotW(B, l.slot).t;
+      return { B, l, arm: to[k], u, g: u.t.dot(t) > 0 };
+    });
+    for (const { B, l, u, g } of plan) {
+      if (done.has(B.id)) continue;
+      const lump = this.lump(B.id), t = mate(u, B.type, l.slot, g), dq = t.q.clone().multiply(B.q.clone().invert()), c = B.p.clone();
+      for (const k of lump) { const y = this.get(k); y.p.sub(c).applyQuaternion(dq).add(t.p); y.q.premultiply(dq).normalize(); done.add(k); }
+      moved.push(lump);
+    }
+    for (const lump of moved) if (this.hits([...lump].map((k) => this.get(k)), lump)) return false;
+    for (const { B, l, arm, g } of plan) this.link(x, arm, B, l.slot, g);
+    const st = this.relax(this.lump(id)); if (st.d > 1.6 || st.a > 17) return false;
+    this.weld(this.lump(id)); return true;
   }
   restore(data) { const m = Model.load(data); this.parts = m.parts; this.next = Math.max(this.next, m.next); }
 }

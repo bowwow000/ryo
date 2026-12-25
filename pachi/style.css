@@ -48,7 +48,13 @@ dialog button { background: #eef0f6; } dialog button.main { background: var(--pi
 .work { position: relative; } .work > button:first-child { width: 100%; padding: 8px; background: var(--desk); white-space: normal; overflow-wrap: anywhere; }
 .work img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; }
 .work .del { position: absolute; top: 4px; right: 4px; min-height: 32px; padding: 0 10px; font-size: 13px; background: #fff; }
-dl { margin: 0; display: grid; grid-template-columns: 9.5em 1fr; gap: 10px 16px; } dd { margin: 0; font-weight: 400; }
+.step { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 16px 0; border-top: 2px solid var(--line); } .step:first-child { border: 0; padding-top: 0; }
+.step h3 { margin: 0; font-size: 19px; } .step p { margin: 0; font-weight: 400; }
+.flow { display: flex; align-items: center; gap: 8px; } .flow figure { flex: 1 1 0; max-width: 210px; margin: 0; position: relative; }
+.flow .pic { position: relative; background: #fff3cc; border-radius: 16px; } .flow .pic img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; }
+.flow figcaption { text-align: center; font-size: 14px; line-height: 1.35; padding-top: 4px; } .flow > svg { flex: none; width: 24px; }
+.tap { position: absolute; width: 44px; height: 44px; margin: -22px; border: 4px solid var(--pick); border-radius: 50%; background: #ffffff80; box-shadow: 0 0 0 3px #fff; } .tap::after { content: ""; position: absolute; inset: 12px; border-radius: 50%; background: var(--pick); }
+.ctl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; } .ctl div { text-align: center; font-size: 14px; } .ctl svg { display: block; height: 72px; margin: 0 auto 4px; }
 .note { font-weight: 400; font-size: 13px; margin: 20px 0 0; }
 .framed .dl { display: none; }
 @media (max-height: 700px) and (min-width: 721px) { .part img { width: 36px; height: 36px; } #plates .part img { width: 42px; height: 42px; } #joints .part { min-height: 40px; } #acts button { min-height: 34px; } #tools { gap: 6px; } }
@@ -57,5 +63,5 @@ dl { margin: 0; display: grid; grid-template-columns: 9.5em 1fr; gap: 10px 16px;
   #count { top: 88px; right: 12px; } #count b { font-size: 24px; } #count span { display: none; }
   #tools { top: auto; left: 0; right: 0; bottom: 8px; width: auto; flex-direction: row; overflow-x: auto; padding: 0 10px; pointer-events: auto; }
   .set, #plates { display: flex; } .set button { flex: none; } #joints .part { flex-direction: column; justify-content: center; gap: 0; width: 78px; padding: 4px 2px; text-align: center; } .part span { font-size: 12.5px; white-space: normal; } #joints .part { min-height: 88px; } #tools { align-items: stretch; } kbd { display: none; } .part img, #plates .part img { width: 40px; height: 40px; }
-  footer { left: 10px; right: 10px; bottom: 124px; } dl { grid-template-columns: 1fr; gap: 2px; } dd { margin-bottom: 10px; } dialog { padding: 18px; }
+  footer { left: 10px; right: 10px; bottom: 124px; } .flow { gap: 4px; } .flow figcaption { font-size: 13px; } .flow > svg { width: 16px; } .tap { transform: scale(.75); } dialog { padding: 18px; }
 }
