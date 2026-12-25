@@ -47,20 +47,15 @@ function hull(verts) {   // 辺の長さが 1 の立体の、三角と四角の�
 }
 const signs = [1, -1], perms = (f) => { const r = []; for (const a of signs) for (const b of signs) for (const c of signs) r.push(...f(a, b, c)); return [...new Map(r.map((v) => [v.map((x) => (x + 0).toFixed(4)).join().replace(/-0\.0000/g, '0.0000'), v])).values()]; };
 
-const h = 0.5, r = Math.SQRT1_2, k = (1 + Math.SQRT2) / 2;
+const h = 0.5, r = Math.SQRT1_2;
 const ring = (y) => [[-h, y, h], [h, y, h], [h, y, -h], [-h, y, -h]], wall = (a, b) => [0, 1, 2, 3].map((i) => [a + i, a + ((i + 1) % 4), b + ((i + 1) % 4), b + i]);
 const roof = (a, top) => [0, 1, 2, 3].map((i) => [a + i, a + ((i + 1) % 4), top]);
 
+// ここに入れるのは、画面の操作だけで一から組めることを確かめたものだけにする
 export const SAMPLES = [
   { name: 'さいころ', make() { const v = [...ring(0), ...ring(1)]; return fromMesh(v, [[3, 2, 1, 0], ...wall(0, 4), [4, 5, 6, 7]], (i) => ['red', 'blue', 'yellow', 'blue', 'yellow', 'red'][i], 'white'); } },
   { name: 'おうち', make() { const v = [...ring(0), ...ring(1), [0, 1 + r, 0]]; return fromMesh(v, [[3, 2, 1, 0], ...wall(0, 4), ...roof(4, 8)], (i, f) => (f.length === 3 ? 'red' : i ? 'white' : 'brown'), 'orange'); } },
   { name: 'ボール', make() { const v = perms((a, b) => [[a * r, b * r, 0], [a * r, 0, b * r], [0, a * r, b * r]]); return fromMesh(v, hull(v), (i, f) => (f.length === 3 ? 'white' : 'sky'), 'blue'); } },
-  { name: '大きいボール', make() { const v = perms((a, b, c) => [[a * h, b * h, c * k], [a * h, b * k, c * h], [a * k, b * h, c * h]]); const F = hull(v); return fromMesh(v, F, (i, f) => (f.length === 3 ? 'yellow' : f.some((x) => Math.abs(v[x][1]) > 1) && !f.every((x) => Math.abs(v[x][1]) > 1) ? 'orange' : 'red'), 'white'); } },
-  { name: 'ロケット', make() {
-    const v = [...ring(0), ...ring(1), ...ring(2), ...ring(3), [0, 3 + r, 0], [0, -0.866, h], [h, -0.866, 0], [0, -0.866, -h], [-h, -0.866, 0]];
-    const legs = [0, 1, 2, 3].map((i) => [(i + 1) % 4, i, 17 + i]);
-    return fromMesh(v, [[3, 2, 1, 0], ...wall(0, 4), ...wall(4, 8), ...wall(8, 12), ...roof(12, 16), ...legs], (i, f) => (f.length === 3 ? 'red' : i > 4 && i < 9 ? 'sky' : 'white'), 'blue');
-  } },
   { name: '花', top: true, make() {
     const v = [[0, 0, 0]], F = [], p = (a, d) => [Math.cos(a) * d, 0, -Math.sin(a) * d], T = Math.PI / 3;
     for (let i = 0; i < 6; i++) v.push(p(i * T, 1));
