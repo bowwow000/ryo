@@ -134,7 +134,7 @@ TOOLS.ktdup = () => {
         }
         if (v.out) for (const id of S.out) {
           const e = outWire(ENT(id), d), at = ktSymAt(), r = (p) => { const s = ktShape(at.get(p)), q = S.ps.has(p) ? Q(p) : PT(p); return { x: q.x, y: q.y, w: s.w / 2 * z, h: s.h / 2 * z }; }, A = r(e.a), B = r(e.b);
-          ktDraw(e, COL.preview, false, null, ktWireParts(e, ktPath(A, B, e.rt || ktAuto(A, B), e.m), z));
+          ktDraw(e, COL.preview, false, null, ktWireParts(e, ktPath(A, B, e.rt || ktAuto(A, B), e.m, 0, 0, [0, 0], e.da, e.db), z));
         }
       }
     },

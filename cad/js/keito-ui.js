@@ -38,9 +38,10 @@ function ktPaste(clip, ids) {
 }
 function ktMirror(list, refl) {
   const map = {}, ents = list.map((id) => ENT(id)).filter(isKt), pt = (p) => { const q = refl(PT(p)); return addPt(q.x, q.y, { anno: true }); };
+  const side = (s) => { const v = G.sub(refl(KT_U[s]), refl({ x: 0, y: 0 })); return Math.abs(v.x) >= Math.abs(v.y) ? (v.x < 0 ? 'l' : 'r') : v.y < 0 ? 'd' : 'u'; };   // つないだ辺も裏返す
   const put = (e, o) => { const id = nid('e'); doc.ents[id] = { ...JSON.parse(JSON.stringify(e)), id, ...o }; };
   for (const e of ents) if (e.type === 'sym') put(e, { p: map[e.p] = pt(e.p) });
-  for (const e of ents) if (e.type === 'wire' && map[e.a] && (!e.sb || map[e.b])) { const b = e.sb ? map[e.b] : pt(e.b); if (!e.sb) ktFollow(b, map[e.a]); put(e, { a: map[e.a], b, m: undefined }); }
+  for (const e of ents) if (e.type === 'wire' && map[e.a] && (!e.sb || map[e.b])) { const b = e.sb ? map[e.b] : pt(e.b); if (!e.sb) ktFollow(b, map[e.a]); put(e, { a: map[e.a], b, m: undefined, ...(e.da ? { da: side(e.da) } : {}), ...(e.db ? { db: side(e.db) } : {}) }); }
   for (const e of ents) if (e.type === 'room' && e.ps.every((p) => map[p])) put(e, { ps: e.ps.map((p) => map[p]) });
 }
 // 行き先を書いた端は、つないだ記号に付いて動く
@@ -80,6 +81,7 @@ function ktBend(st, w) {
   const e = ENT(st.eid), z = ktZ(), at = ktSymAt(), R = (p) => { const S = ktShape(at.get(p)), q = PT(p); return st.flat ? { u: q.y, v: q.x, a: S.h / 2 * z, b: S.w / 2 * z } : { u: q.x, v: q.y, a: S.w / 2 * z, b: S.h / 2 * z }; };
   const A = R(e.a), B = R(e.b), c = st.flat ? w.y : w.x, inA = Math.abs(c - A.u) < A.a, inB = Math.abs(c - B.u) < B.a, far = Math.abs(A.v - B.v) > A.b + B.b, side = st.flat ? 'h' : 'v', out = st.flat ? 'v' : 'h', g = 1.25 * z;
   delete e.m;
+  if (e.da || e.db) { const m = c - A.u; e.rt = out + out; e.m = settings.osnap ? Math.round(m / g) * g : m; return; }   // つないだ辺はそのまま
   if (inA && inB && Math.abs(A.u - B.u) < 0.02 * z && far) e.rt = side + side;
   else if (inA && !inB && Math.abs(A.u - B.u) > B.a + z && Math.abs(A.v - B.v) > A.b + z) e.rt = side + out;
   else if (inB && !inA && Math.abs(A.u - B.u) > A.a + z && Math.abs(A.v - B.v) > B.b + z) e.rt = out + side;
@@ -116,30 +118,39 @@ function ktEndHit(sx, sy) {
 }
 function ktEndMove(st, sx, sy) {
   const e = ENT(st.eid), w = toW(sx, sy), p = { x: st.at.x + w.x - st.w.x, y: st.at.y + w.y - st.w.y }, s = toS(p);
-  st.over = ktSymHit(sx, sy) || ktSymHit(s.x, s.y); st.cur = ktAlign(p, new Set(e.sb ? [] : [e.b])); st.moved = true;
+  const hit = ktSymHit(sx, sy), over = hit || ktSymHit(s.x, s.y); ktEndSide(st, over, hit ? w : p); st.over = over; st.cur = ktAlign(p, new Set(e.sb ? [] : [e.b])); st.moved = true;
   hoverKey = st.over ? 'e:' + st.over : null; snapNow = !st.over && st.cur.guides.length ? st.cur : null;
+}
+// 近づけた側の辺を st.side に。記号に入ったときに横切った辺を覚え、ふちの近くへ動かしたらその辺に変える
+function ktEndSide(st, over, w) {
+  if (!over) { st.side = null; st.out = w; return; }
+  const c = ktRect(ENT(over).p), n = (p) => ({ x: (p.x - c.x) / c.w, y: (p.y - c.y) / c.h }), of = (q) => (Math.abs(q.x) >= Math.abs(q.y) ? (q.x < 0 ? 'l' : 'r') : q.y < 0 ? 'd' : 'u'), q = n(w);
+  if (over !== st.over || !st.side) {
+    st.side = of(q);
+    if (st.out) { const o = n(st.out), t = (k) => (Math.abs(o[k]) > 1 && o[k] !== q[k] ? (Math.sign(o[k]) - o[k]) / (q[k] - o[k]) : -1); st.side = t('x') >= t('y') ? (o.x < 0 ? 'l' : 'r') : o.y < 0 ? 'd' : 'u'; if (t('x') < 0 && t('y') < 0) st.side = of(q); }
+  } else if (Math.max(Math.abs(q.x), Math.abs(q.y)) > 0.55) st.side = of(q);
 }
 const ktRect = (p) => { const s = ktSymAt().get(p), q = PT(p), S = s && ktShape(s), z = ktZ(); return { x: q.x, y: q.y, w: S ? S.w / 2 * z : 0, h: S ? S.h / 2 * z : 0 }; };
 function ktEndDraw(st) {
   if (!st.moved || !ENT(st.eid)) return; const e = ENT(st.eid), stay = ktRect(st.end === 'a' ? e.b : e.a), mv = st.over ? ktRect(ENT(st.over).p) : { x: st.cur.x, y: st.cur.y, w: 0, h: 0 }, z = ktZ();
   if (st.over && ENT(st.over).p === (st.end === 'a' ? e.b : e.a)) return;
-  const flip = st.end === 'a' && !st.over && e.sb, [A, B] = st.end === 'b' || flip ? [stay, mv] : [mv, stay], free = !(B.w > 0), rt = st.over && e.rt ? e.rt : ktAuto(A, B, free);
+  const flip = st.end === 'a' && !st.over && e.sb, [A, B] = st.end === 'b' || flip ? [stay, mv] : [mv, stay], free = !(B.w > 0), da = st.end === 'a' ? st.side || (flip ? e.db : e.da) : e.da, db = free ? undefined : st.end === 'b' ? st.side : e.db;
   if (st.over) ktDraw(ENT(st.over), COL.sel, true);
-  ktDraw({ type: 'wire' }, COL.preview, false, null, ktWireParts({ w: e.w, sb: !free, arw: e.sb ? true : e.arw, to: e.to }, ktPath(A, B, rt), z));
+  ktDraw({ type: 'wire' }, COL.preview, false, null, ktWireParts({ w: e.w, sb: !free, arw: e.sb ? true : e.arw, to: e.to }, ktPath(A, B, ktAuto(A, B, free), undefined, 0, 0, [0, 0], da, db), z));
 }
 function ktEndDrop(st) {
   hoverKey = null; snapNow = null; if (!st.moved || !ENT(st.eid)) return; const id = st.eid, e = ENT(id), stay = st.end === 'a' ? e.b : e.a, q = st.cur;
   if (st.over) {
-    const p = ENT(st.over).p; if (p === e[st.end] && (e.sb || st.end === 'a')) return;
+    const p = ENT(st.over).p, R = ktRoutes().get(id); if (p === e[st.end] && (e.sb || st.end === 'a') && R && R['s' + st.end] === st.side) return;
     if (p === stay) { toast('両方の端を同じ記号にはつなげません'); return; }
-    commit(() => { const x = ENT(id); x[st.end] = p; delete x.m; if (st.end === 'b') { x.sb = true; delete x.to; delete x.arw; } else if (!x.sb) ktFollow(x.b, p); }); return;
+    commit(() => { const x = ENT(id); x[st.end] = p; x['d' + st.end] = st.side; delete x.m; delete x.rt; if (st.end === 'b') { x.sb = true; delete x.to; delete x.arw; } else if (!x.sb) ktFollow(x.b, p); }); return;
   }
   if (!e.sb) {
     if (st.end === 'a') { toast('こちらの端は、記号の上で放してください'); return; }
     commit(() => { Object.assign(PT(ENT(id).b), { x: q.x, y: q.y }); ktFollow(ENT(id).b, ENT(id).a); }); return;
   }
   // 何もない所で放した: 残った方の記号から出る「行き先」の線にする（やめると元のまま）
-  ktToDialog({ to: ktLastTo, arw: !/^AC/i.test(ktLastTo) }, (to, arw) => { ktLastTo = to; return commit(() => { const x = ENT(id); x.a = stay; x.b = addPt(q.x, q.y, { anno: true }); delete x.sb; delete x.rt; delete x.m; if (to) x.to = to; if (arw) x.arw = true; ktFollow(x.b, stay); }); });
+  ktToDialog({ to: ktLastTo, arw: !/^AC/i.test(ktLastTo) }, (to, arw) => { ktLastTo = to; return commit(() => { const x = ENT(id); if (st.end === 'a') { if (x.db) x.da = x.db; else delete x.da; } delete x.db; x.a = stay; x.b = addPt(q.x, q.y, { anno: true }); delete x.sb; delete x.rt; delete x.m; if (to) x.to = to; if (arw) x.arw = true; ktFollow(x.b, stay); }); });
 }
 // 選んだ配線・カーソルを乗せた配線の端に、つかむ所の ○ を出す
 function ktEndMarks() {
@@ -149,7 +160,7 @@ function ktEndMarks() {
     for (const p of [R.pts[0], R.pts[R.pts.length - 1]]) { const s = toS(p); ctx.beginPath(); ctx.arc(s.x, s.y, e === one ? 5 : 4, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = COL.sel; ctx.lineWidth = 2; ctx.stroke(); }
   }
 }
-const KT_WIRE_HINT = '配線: 端（記号のふち）をつかんで別の記号の上で放すと、つなぎ直せます／線の途中をつかむと、通り道が動きます／右クリックで配線種';
+const KT_WIRE_HINT = '配線: 端（記号のふち）をつかんで別の記号の上で放すと、つなぎ直せます（近づけた側の辺につながります）／線の途中をつかむと、通り道が動きます／右クリックで配線種';
 function ktDragMove(st, dx, dy) {
   const b = st.kt && st.base[st.kt]; if (!b) return { dx, dy };
   const q = ktAlign({ x: b.x + dx, y: b.y + dy }, new Set(Object.keys(st.base))); snapNow = q.guides.length ? q : null;
@@ -253,14 +264,14 @@ function ktToDialog(v, done) {
   });
 }
 const KT_ROUTES = [['', '自動'], ['hh', '横から出て横へ'], ['vv', '縦から出て縦へ'], ['hv', '横から出て縦へ'], ['vh', '縦から出て横へ']];
-function ktSetRoute(ids, v) { return commit(() => { for (const id of ids) { const e = ENT(id); if (v) e.rt = v; else delete e.rt; delete e.m; } }); }
+function ktSetRoute(ids, v) { return commit(() => { for (const id of ids) { const e = ENT(id); if (v) e.rt = v; else delete e.rt; delete e.m; delete e.da; delete e.db; } }); }
 function ktWireDialog(id) {
   const e = ENT(id);
   ktForm(`<h3>配線</h3><div class="grid"><label>配線種</label><select name="w">${[...ktCables(), { id: '', n: '印を付けない' }].map((c) => `<option value="${c.id}"${(e.w || '') === c.id ? ' selected' : ''}>${escHtml(c.n)}</option>`).join('')}</select>
-    <label>通り方</label><select name="rt">${KT_ROUTES.map(([v, l]) => `<option value="${v}"${(e.rt || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>${e.sb ? '' : ktToFields(e)}</div>
+    <label>通り方</label><select name="rt">${e.da || e.db ? '<option value="side" selected>つないだ辺のまま</option>' : ''}${KT_ROUTES.map(([v, l]) => `<option value="${v}"${!e.da && !e.db && (e.rt || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>${e.sb ? '' : ktToFields(e)}</div>
     ${e.sb ? '' : `<label class="ck"><input type="checkbox" name="arw"${e.arw ? ' checked' : ''}> 先に矢印を付ける</label>`}`, (f) => commit(() => {
     const x = ENT(id); if (f.w.value) x.w = f.w.value; else delete x.w;
-    if ((x.rt || '') !== f.rt.value) { if (f.rt.value) x.rt = f.rt.value; else delete x.rt; delete x.m; }
+    if (f.rt.value !== 'side' && (x.da || x.db || (x.rt || '') !== f.rt.value)) { delete x.da; delete x.db; if (f.rt.value) x.rt = f.rt.value; else delete x.rt; delete x.m; }
     if (!x.sb) { const to = f.to.value.trim(); if (to) x.to = to; else delete x.to; if (f.arw.checked) x.arw = true; else delete x.arw; }
   }));
 }
@@ -325,7 +336,7 @@ function ktMenu(id, x, y) {
   const pickd = [...sel].filter((s) => s[0] === 'e' && ENT(s.slice(2))?.type === e.type).map((s) => s.slice(2)), wires = () => pickd, rows = [];
   if (e.type === 'wire') {
     rows.push({ row: '配線種', opts: [...ktCables(), { id: '', n: '印なし' }].map((c) => ({ label: c.n, on: (e.w || '') === c.id, act: () => commit(() => { for (const i of wires()) if (c.id) ENT(i).w = c.id; else delete ENT(i).w; }) })) });
-    rows.push({ row: '通り方', opts: KT_ROUTES.map(([v, l]) => ({ label: l, on: (e.rt || '') === v, act: () => ktSetRoute(wires(), v) })) });
+    rows.push({ row: '通り方', opts: KT_ROUTES.map(([v, l]) => ({ label: l, on: !e.da && !e.db && (e.rt || '') === v, act: () => ktSetRoute(wires(), v) })) });
   }
   if (e.type === 'sym') rows.push({ row: '線', opts: [[false, '― 実線'], [true, '- - 点線']].map(([v, l]) => ({ label: l, title: '点線は、既設・移設の機器などに', on: !!e.old === v, act: () => commit(() => { for (const i of pickd) if (v) ENT(i).old = true; else delete ENT(i).old; }) })) });
   if (e.type === 'sym' || e.type === 'wire') rows.push({ row: '施工区分', opts: [...ktKinds(), { id: '', n: 'なし' }].map((c) => ({ label: c.n, on: (ktKind(e.kb)?.id || '') === c.id, act: () => commit(() => ktSetKb([...sel].filter((s) => s[0] === 'e').map((s) => s.slice(2)), c.id)) })) });
