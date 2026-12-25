@@ -32,7 +32,7 @@ function ktNext(s, k) {
 }
 // 選んだものから、組に入れるもの（ids）と、外の記号へつながる配線（out）を決める
 function ktDupSet() {
-  const ids = new Set(ktSelEnts().filter((e) => e.type !== 'legend').map((e) => e.id)), all = Object.values(doc.ents).filter((e) => isKt(e) && entEditable(e)), ps = new Set(), out = [];
+  const ids = new Set(ktSelEnts().filter((e) => !ktTable(e)).map((e) => e.id)), all = Object.values(doc.ents).filter((e) => isKt(e) && entEditable(e)), ps = new Set(), out = [];
   for (const id of ids) { const e = ENT(id); if (e.type === 'room') e.ps.forEach((p) => ps.add(p)); }
   for (const e of all) if (e.type === 'sym') { if (ps.has(e.p)) ids.add(e.id); else if (ids.has(e.id)) ps.add(e.p); }
   for (const e of all) {
@@ -74,7 +74,7 @@ TOOLS.ktdup = () => {
   const warn = () => {
     const l = ks().map((k) => { const d = off(k); return { x0: box.x0 + d.x, x1: box.x1 + d.x, y0: box.y0 + d.y, y1: box.y1 + d.y }; }), t = 0.01 * z, w = [];
     if (page && l.some((b) => b.x0 < page.x0 - t || b.y0 < page.y0 - t || b.x1 > page.x1 + t || b.y1 > page.y1 + t)) w.push('用紙からはみ出します');
-    const mine = new Set(S.ids); if (Object.values(doc.ents).some((e) => { if (mine.has(e.id) || !entVisible(e) || (e.type !== 'sym' && e.type !== 'legend')) return false; const q = ktBox(e); return l.some((b) => q.x0 < b.x1 && q.x1 > b.x0 && q.y0 < b.y1 && q.y1 > b.y0); })) w.push('ほかの記号や凡例に重なります');
+    const mine = new Set(S.ids); if (Object.values(doc.ents).some((e) => { if (mine.has(e.id) || !entVisible(e) || (e.type !== 'sym' && !ktTable(e))) return false; const q = ktBox(e); return l.some((b) => q.x0 < b.x1 && q.x1 > b.x0 && q.y0 < b.y1 && q.y1 > b.y0); })) w.push('ほかの記号や凡例に重なります');
     return w.join('。');
   };
   let bar;

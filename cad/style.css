@@ -365,3 +365,10 @@ html.embed .app-title, html.embed #tabs, html.embed #sheet-edit, html.embed #st-
 #kt-bar .kt-warn { margin: 8px 0 0; color: #b45309; } #kt-bar .kt-go { display: flex; gap: 8px; margin-top: 10px; } #kt-bar .kt-go button { flex: 1; padding: 7px; font-size: 12px; } #kt-bar .kt-go .ok { flex: 2; border-color: var(--accent); background: var(--accent); color: #fff; }
 @media (max-width: 560px) { #kt-bar.dup { width: auto; max-height: 48%; } #kt-bar.dup .kt-f { grid-template-columns: 82px 1fr 82px 1fr; } }
 @media (pointer: coarse) { #kt-bar.dup input, #kt-bar.dup select, #kt-bar.dup textarea { font-size: 16px; } }
+/* 系統図: 施工区分 */
+#kt-bar .kt-k { display: grid; gap: 4px; } #kt-bar .kt-k button { display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 12px; text-align: left; } #kt-bar .kt-k i, #new-dlg .kd > i { width: 18px; height: 18px; flex: none; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); }
+#kt-bar .kt-own { margin: 6px 0; color: var(--sub); }
+#new-dlg .kt-c.kd { grid-template-columns: 18px minmax(0, 1fr) 84px 26px; }
+#new-dlg form.ktw { width: 640px; } #new-dlg .kt-c.kw { grid-template-columns: minmax(0, 1fr) repeat(var(--kn, 3), 52px) 26px 38px; } #new-dlg .kw label { display: flex; justify-content: center; } #new-dlg .kw [type=checkbox] { width: 16px; height: 16px; margin: 0; } #new-dlg .kw.hd b { text-align: center; overflow-wrap: anywhere; } #new-dlg .kw.hd b:first-child { text-align: left; }
+#new-dlg .kw .up, #new-dlg .kw .x { width: auto; height: 26px; padding: 0; border: 1px solid #dfe5eb; border-radius: 4px; background: #fff; font-size: 11px; cursor: pointer; } #new-dlg .kw.off input { opacity: .4; text-decoration: line-through; } #new-dlg .kt-wd { margin-top: 10px; } #new-dlg .kt-wd input { max-width: 90px; }
+@media (max-width: 560px) { #new-dlg .kt-c.kd { grid-template-columns: 18px minmax(0, 1fr) 84px 26px; } #new-dlg .kt-c.kw { grid-template-columns: minmax(0, 1fr) repeat(var(--kn, 3), 30px) 22px 30px; gap: 3px; } #new-dlg .kw.hd b { font-size: 9px; } #kt-bar .kt-k { grid-template-columns: 1fr 1fr; flex: none; max-height: 26vh; } #kt-bar:has(.kt-k) { max-height: 60%; } }

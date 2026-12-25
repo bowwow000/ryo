@@ -8,7 +8,8 @@
 // ---------- 出力 ----------
 function exportDXF(opts) {
   const out = [];
-  const g = (code, val) => { out.push(String(code), String(val)); };
+  let tint = 0;   // 施工区分の色（レイヤーの色と違う所だけ）
+  const g = (code, val) => { out.push(String(code), String(val)); if (code === 8 && tint) out.push('62', String(tint)); };
   const num = (v) => (Math.round(v * 1e6) / 1e6).toString();
   // レイヤー表: スケッチのレイヤー + 作図線・寸法用
   const layers = doc.layers.map((l) => ({ name: l.name, aci: l.aci || 7, on: l.visible !== false, locked: !!l.locked, lt: l.dash ? 'DASHED' : 'CONTINUOUS' }));
@@ -67,20 +68,24 @@ function exportDXF(opts) {
       continue;
     }
     if (isKt(e)) {   // 系統図は線と文字に分けて出力
-      const o = ktParts(e), l = lname(e);
-      for (const [a, b] of o.lines) line(a, b, l, o.dash && 'DASHED'); for (const [a, b] of o.dashed || []) line(a, b, l, 'DASHED');
-      marks({ lines: [], tris: o.tris, dots: o.dots }, l);
-      for (const t of o.texts) { g(0, 'TEXT'); g(8, l); g(10, num(ktTextX(t)[0])); g(20, num(t.y)); g(30, 0); g(40, num(t.h)); g(1, t.s); if (t.al !== 'l') { g(72, t.al === 'c' ? 1 : 2); g(11, num(t.x)); g(21, num(t.y)); g(31, 0); } }
-      continue;
+      const all = ktParts(e), l = lname(e);
+      for (const o of [all, ...(all.sub || [])]) {
+        tint = o.aci || ktKind(e.kb)?.aci || 0;
+        for (const [a, b] of o.lines) line(a, b, l, o.dash && 'DASHED'); for (const [a, b] of o.dashed || []) line(a, b, l, 'DASHED');
+        marks({ lines: [], tris: o.tris, dots: o.dots }, l);
+        for (const t of o.texts) { g(0, 'TEXT'); g(8, l); g(10, num(ktTextX(t)[0])); g(20, num(t.y)); g(30, 0); g(40, num(t.h)); g(1, t.s); if (t.al !== 'l') { g(72, t.al === 'c' ? 1 : 2); g(11, num(t.x)); g(21, num(t.y)); g(31, 0); } }
+      }
+      tint = 0; continue;
     }
     if (e.type === 'text') {
+      tint = ktKind(e.kb)?.aci || 0;
       textLines(e).forEach((str, i) => {
         if (!str) return;
         const p = textToWorld(e, { x: 0, y: -i * TEXT_LINE * e.h });
         g(0, 'TEXT'); g(8, lname(e)); g(10, num(p.x)); g(20, num(p.y)); g(30, 0); g(40, num(e.h)); g(1, str);
         if (e.ang) g(50, num(e.ang));
       });
-      continue;
+      tint = 0; continue;
     }
     if (e.cons && !opts.construction) continue;
     const layer = e.cons ? 'CONSTRUCTION' : lname(e);

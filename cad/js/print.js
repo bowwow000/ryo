@@ -63,6 +63,7 @@ function buildPrintSVG(L, color = {}) {
   const N = L.N, BLACK = '#000'; let ink = BLACK, dash = '';   // ink = いま描いている物の色
   // 図枠の色が初期値（灰）のままなら、表題欄が読みやすいように黒で出す
   const inkOf = (lay) => (!color.on || (lay.frame && lay.aci === 8) ? BLACK : aciHex(lay.aci));
+  const inkE = (e) => { const k = color.on && ktKind(e.kb); return k ? aciHex(k.aci) : inkOf(entLayer(e)); };   // 施工区分の色を先に
   const X = (p) => +((p.x - L.ox) / N).toFixed(3), Y = (p) => +(L.h - (p.y - L.oy) / N).toFixed(3);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const out = [];
@@ -104,14 +105,17 @@ function buildPrintSVG(L, color = {}) {
   }
   for (const e of ents) {   // 系統図
     if (!isKt(e)) continue;
-    ink = inkOf(entLayer(e)); const o = ktParts(e), DASH = ' stroke-dasharray="1.6 1"';
-    dash = o.dash ? DASH : ''; for (const [a, b] of o.lines) lineEl(a, b, 0.25); dash = DASH; for (const [a, b] of o.dashed || []) lineEl(a, b, 0.25); dash = '';
-    marks({ lines: [], tris: o.tris, dots: o.dots }, 0.25);
-    for (const t of o.texts) out.push(`<text x="${X(t)}" y="${Y(t)}" font-size="${+(t.h / N).toFixed(3)}" fill="${ink}" text-anchor="${{ l: 'start', c: 'middle', r: 'end' }[t.al]}">${esc(t.s)}</text>`);
+    const all = ktParts(e), DASH = ' stroke-dasharray="1.6 1"';
+    for (const o of [all, ...(all.sub || [])]) {
+      ink = o.aci && color.on ? aciHex(o.aci) : inkE(e);
+      dash = o.dash ? DASH : ''; for (const [a, b] of o.lines) lineEl(a, b, 0.25); dash = DASH; for (const [a, b] of o.dashed || []) lineEl(a, b, 0.25); dash = '';
+      marks({ lines: [], tris: o.tris, dots: o.dots }, 0.25);
+      for (const t of o.texts) out.push(`<text x="${X(t)}" y="${Y(t)}" font-size="${+(t.h / N).toFixed(3)}" fill="${ink}" text-anchor="${{ l: 'start', c: 'middle', r: 'end' }[t.al]}">${esc(t.s)}</text>`);
+    }
   }
   for (const e of ents) {
     if (e.type !== 'text') continue;
-    ink = inkOf(entLayer(e));
+    ink = inkE(e);
     const p = PT(e.p), fs = +(e.h / N).toFixed(3);
     const tsp = textLines(e).map((s, i) => `<tspan x="${X(p)}" dy="${i ? +(fs * TEXT_LINE).toFixed(3) : 0}">${esc(s) || ' '}</tspan>`).join('');
     out.push(`<text x="${X(p)}" y="${Y(p)}" font-size="${fs}" fill="${ink}" transform="rotate(${-(e.ang || 0)} ${X(p)} ${Y(p)})">${tsp}</text>`);
@@ -133,7 +137,7 @@ function buildPrintSVG(L, color = {}) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${L.w}mm" height="${L.h}mm" viewBox="0 0 ${L.w} ${L.h}" font-family='${TEXT_FONT}' stroke-linecap="round" stroke-linejoin="round">${out.join('')}</svg>`;
 }
 
-const printColor = () => ({ on: settings.printColor === true, dims: settings.printDims ?? settings.dimLayer === true });
+const printColor = () => ({ on: ktHasKb() ? settings.printKb !== false : settings.printColor === true, dims: settings.printDims ?? settings.dimLayer === true });
 // 印刷の前に、何を・何色で出すかを選ぶ画面（出来上がりの見本つき）。色と図枠の選び方は次も同じ。only = 「選択中の図形だけ」を選んで開く
 function printDialog(only = false) {
   closeNewDialog();
@@ -143,7 +147,7 @@ function printDialog(only = false) {
     <h3>印刷 <span class="scope"></span></h3>
     <div class="pv"></div>
     <div class="what"><label><input type="radio" name="what" value="" ${only ? '' : 'checked'}> 全部</label><label class="${pick ? '' : 'off'}"><input type="radio" name="what" value="1" ${only ? 'checked' : ''} ${pick ? '' : 'disabled'}> 選択中の図形だけ${pick ? '' : '（先に図形を選ぶ）'}</label>${hasFrame ? `<label class="frame"><input type="checkbox" name="frame" ${settings.printFrame === false ? '' : 'checked'}> 図枠も入れる</label>` : ''}</div>
-    <div class="ink"><label><input type="radio" name="ink" value="" ${now.on ? '' : 'checked'}> 黒</label><label><input type="radio" name="ink" value="1" ${now.on ? 'checked' : ''}> レイヤーの色のまま</label><label class="dims"><input type="checkbox" name="dims" ${now.dims ? 'checked' : ''}> 寸法線も</label></div>
+    <div class="ink"><label><input type="radio" name="ink" value="" ${now.on ? '' : 'checked'}> 黒</label><label><input type="radio" name="ink" value="1" ${now.on ? 'checked' : ''}> ${ktHasKb() ? '施工区分・レイヤーの色' : 'レイヤーの色のまま'}</label><label class="dims"><input type="checkbox" name="dims" ${now.dims ? 'checked' : ''}> 寸法線も</label></div>
     <p class="note">次の画面で「倍率: 100%」「余白: なし」にします。PDF にするときは、送り先を「PDF に保存」にします。<span class="col">色で出すには、プリンターの設定もカラーにします。</span></p>
     <div class="btns"><button type="button" class="cancel">キャンセル</button><button type="submit" class="ok">印刷・PDF</button></div>
   </form>`;
@@ -155,7 +159,7 @@ function printDialog(only = false) {
   dlg.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') closeNewDialog(); else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'p') { ev.preventDefault(); form.requestSubmit(); } });
   dlg.querySelector('.cancel').addEventListener('click', closeNewDialog);
   dlg.addEventListener('pointerdown', (ev) => { if (ev.target === dlg) closeNewDialog(); });
-  form.addEventListener('submit', (ev) => { ev.preventDefault(); const c = read(); settings.printColor = c.on; settings.printDims = c.dims; if (form.frame && form.what.value) settings.printFrame = form.frame.checked; const L = layout(); saveSettings(); closeNewDialog(); printDrawing(L); });
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); const c = read(); settings[ktHasKb() ? 'printKb' : 'printColor'] = c.on; settings.printDims = c.dims; if (form.frame && form.what.value) settings.printFrame = form.frame.checked; const L = layout(); saveSettings(); closeNewDialog(); printDrawing(L); });
   form.querySelector('.ok').focus();
 }
 

@@ -11,7 +11,7 @@ const saveRibPins = () => { try { localStorage.setItem(ribKey(), JSON.stringify(
 // 減らしたときに残す順（書いていない品は、並びの順でこのあと）
 const RIB_FIRST = {
   ファイル: ['save', 'open', 'tpl', 'print'], 作成: ['line', 'rect', 'circle', 'text'], 修正: ['trim', 'tidy', 'offset', 'fillet'],
-  系統図: ['ktsym', 'ktwire', 'ktdup', 'ktroom', 'ktleg', 'ktcab'],
+  系統図: ['ktsym', 'ktwire', 'ktdup', 'ktkb', 'ktroom', 'ktleg', 'ktwork', 'ktcab'],
   拘束: ['con-hv', 'con-coin', 'con-coll', 'con-fix'], 重ね合わせ: ['place', 'recommend', 'overlay', 'move'], 編集: ['undo', 'redo', 'del', 'fit'],
 };
 // 減らす順。使う回数が少ない欄から

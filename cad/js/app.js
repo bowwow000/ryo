@@ -500,7 +500,7 @@ function render() {
     if (lay.visible === false) continue;
     const isSel = sel.has(k), isHov = hoverKey === k || hl.has(k);
     ctx.globalAlpha = lay.locked ? 0.4 : 1;
-    const lcol = settings.layerColor ? aciHex(lay.aci) : null;
+    const kb = e.kb && ktKind(e.kb), lcol = kb ? aciHex(kb.aci) : settings.layerColor ? aciHex(lay.aci) : null;   // 施工区分の色を先に
     if (e.type === 'text') {
       if (textDraft && textDraft.editId === e.id) continue;
       drawText(e, isSel ? COL.sel : isHov ? COL.hover : lcol || COL.text, isSel || isHov);
@@ -2291,7 +2291,7 @@ TOOLS.mirror = () => {
           doc.curLayer = e.layer || keepCur;   // 元の図形と同じレイヤーに作る
           if (e.type === 'hatch') continue;
           if (isKt(e)) continue;   // 最後にまとめて
-          if (e.type === 'text') { const q = refl(PT(e.p)); addText(addPt(q.x, q.y, { anno: true }), e.str, e.h, e.ang); continue; }
+          if (e.type === 'text') { const q = refl(PT(e.p)); const t = addText(addPt(q.x, q.y, { anno: true }), e.str, e.h, e.ang); if (e.kb) ENT(t).kb = e.kb; continue; }
           if (e.type === 'line') emap[id] = addLine(mp(e.a), mp(e.b), e.cons);
           else if (e.type === 'circle') { const n = emap[id] = addCircle(mp(e.c), e.r, e.cons); addCon({ type: 'equal', e: id, f: n }); }
           else {
@@ -2890,6 +2890,8 @@ const SVG = {
   ktwire: '<rect x="2.5" y="13" width="7" height="7"/><rect x="14.5" y="4" width="7" height="7"/><path d="M6 13V7.5h8.5M8.5 9.5l2-4M11 9.5l2-4"/>',
   ktroom: '<rect x="3" y="5" width="7" height="7"/><rect x="14" y="5" width="7" height="7"/><path d="M2 15v4h20v-4"/>',
   ktdup: '<rect x="3" y="7" width="7" height="10"/><rect x="14" y="7" width="7" height="10" stroke-dasharray="2.5 2"/><path d="M17.5 10v4M15.5 12h4"/>',
+  ktkb: '<path d="M14.5 4.5l5 5L10 19l-5.5.5L5 14z"/><path d="M12 7l5 5M3 22h18"/>',
+  ktwork: '<rect x="3" y="4" width="18" height="16"/><path d="M3 9h18M3 14.5h18M12 4v16M16.5 4v16"/>',
   ktleg: '<rect x="3" y="4" width="5" height="5"/><rect x="3" y="15" width="5" height="5"/><path d="M11 6.5h10M11 17.5h10M3 12h18"/>',
   ktcab: '<path d="M3 7h18M3 17h18M10 9.5l2-5M13 9.5l2-5M8 19.5l2-5"/>',
   recommend: '<rect x="3" y="3" width="10" height="18" rx="1.5"/><circle cx="8" cy="8" r="2"/><circle cx="8" cy="15" r="1.5"/><path d="M15 13l2.5 2.5L22 10"/>',
@@ -2944,7 +2946,9 @@ const RIBBON = [
     { id: 'ktwire', label: '配線', icon: 'ktwire', tool: 'ktwire', tip: '記号 → 記号と押して線でつなぐ。何もない所を押すと「XA-02へ」のように行き先を書ける' },
     { id: 'ktroom', label: '部屋', icon: 'ktroom', act: () => ktRoomAct(), tip: '選んだ記号を、部屋や階の名前つきで囲む（下のカッコ・枠）。記号を動かすと囲みも変わる' },
     { id: 'ktdup', label: '組で増やす', lines: '組で<br>増やす', icon: 'ktdup', tool: 'ktdup', act: () => ktDupAct(), keepFocus: true, tip: '選んだ記号・配線・囲みを、部屋や階ごとにまとめて増やす。名前の番号も順に増える' },
-    { id: 'ktleg', label: '凡例', icon: 'ktleg', act: () => ktLegendAct(), tip: '図で使った記号と配線種の一覧を置く。記号や配線を増やすと、自動で変わる' },
+    { id: 'ktkb', label: '施工区分', lines: '施工<br>区分', icon: 'ktkb', tool: 'ktkb', tip: '記号・配線・文字を、建築・電気・システムなどの施工区分ごとに色分けする' },
+    { id: 'ktwork', label: '区分表', icon: 'ktwork', act: () => ktTableAct('work'), tip: '施工区分の表（施工内容と 〇 印）を置く。図の色分けから自動で作り、行は足したり直したりできる' },
+    { id: 'ktleg', label: '凡例', icon: 'ktleg', act: () => ktTableAct('legend'), tip: '図で使った記号と配線種の一覧を置く。記号や配線を増やすと、自動で変わる' },
     { id: 'ktcab', label: '配線種', icon: 'ktcab', act: () => ktCableDialog(), tip: '配線種の名前・斜線の数・線に付ける文字を決める' },
   ] },
   { group: '編集', items: [

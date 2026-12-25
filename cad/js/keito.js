@@ -6,10 +6,13 @@
 //     wire  : { a, b, sa, sb(記号につないだ端), w(配線種の id), rt(通り方 hh/vv/hv/vh。なし = 自動), m(折れる位置。a からの mm), to(行き先の文字), arw(先の矢印) }
 //     legend: { p(左上), wd(幅。紙の mm) }  中身は、図にある記号と配線種から自動で作る
 //     room  : 部屋・階の囲み { ps(中の記号の点), n(名前), fr(枠で囲む) }  大きさは中の記号に合わせて毎回決める
+//     work  : 施工区分の表 { p(左上), wd(幅), rows: [{ src(図から作る行の名前), s(直した文字), off(出さない) } | { s, k: [区分の id] }] }
+//     sym・wire・文字の kb = 施工区分の id。レイヤーの色より優先して、その区分の色で描く
+//   doc.ktk = 施工区分 [{ id, n(名前), aci(色) }]（なければ KT_KINDS）
 //   doc.ktc = 配線種 [{ id, n(名前), sl(斜線の数), tx(線に付ける文字), note }]（なければ KT_CABLES）
 //   大きさは紙の上の mm。図枠の縮尺が 1/N なら N 倍で描く
 // ============================================================
-const KT_TYPES = new Set(['sym', 'wire', 'legend', 'room']);
+const KT_TYPES = new Set(['sym', 'wire', 'legend', 'room', 'work']);
 const isKt = (e) => !!e && KT_TYPES.has(e.type);
 const ktZ = () => (doc.sheet && doc.sheet.scale > 0 ? doc.sheet.scale : 1);
 
@@ -18,6 +21,11 @@ const KT_CABLES = [
   { id: 'c4', n: 'HP1.2-2C', sl: 0, tx: 'HP' }, { id: 'c5', n: 'CAT5e相当', sl: 1, tx: '' },
 ];
 const ktCables = () => (Array.isArray(doc.ktc) ? doc.ktc : KT_CABLES);
+const KT_KINDS = [{ id: 'k1', n: '建築', aci: 30 }, { id: 'k2', n: '電気', aci: 5 }, { id: 'k3', n: 'システム', aci: 3 }];
+const ktKinds = () => (Array.isArray(doc.ktk) ? doc.ktk : KT_KINDS);
+const ktKind = (id) => (id ? ktKinds().find((k) => k.id === id) || null : null);
+const ktHasKb = () => Object.values(doc.ents).some((e) => ktKind(e.kb));
+const ktTable = (e) => e.type === 'legend' || e.type === 'work';   // 図から自動で作る一覧
 const ktCable = (id) => ktCables().find((c) => c.id === id) || null;
 
 // 形: w × h と中の線（中心から。紙の mm）。num = 文字の場所 [x, y, そろえ]
@@ -36,8 +44,8 @@ const KT_SHAPES = {
 const KT_SYMS = [
   { group: '盤・装置', items: [['v', '1', '電気錠制御盤'], ['s', '02', '出入管理装置'], ['x', '', '集中管理装置'], ['sv', '', 'KHB'], ['a', '', 'センサー制御装置'], ['sa', '', 'その他の制御装置'], ['h', '', 'ホストコンピュータ'], ['hub', '', 'HUB'], ['pc', '', 'パソコン']] },
   { group: '扉まわり', items: [['box', 'E', '電気錠'], ['box', 'A', '自動扉'], ['box', 'S', '操作表示器'], ['box', 'B', '操作子器'], ['box', 'PS', 'センサー'], ['box', 'IP', 'インターホン']] },
-  { group: 'リーダー', items: [['box', 'CR', 'カードリーダー'], ['box', 'R', 'テンキーカードリーダー'], ['box', 'T', 'テンキーリーダー'], ['box', 'TC', 'テンキーコントローラー'], ['box', 'C', '磁気カードリーダー'], ['box', 'CT', 'テンキー付き磁気カードリーダー'], ['box', 'X', '非接触カードリーダー'], ['box', 'XT', 'テンキー付き非接触カードリーダー'], ['box', 'M', 'マイフェアカードリーダー'], ['box', 'MT', 'テンキー付きマイフェアカードリーダー'], ['box', 'F', '指紋リーダー'], ['box', 'FT', 'テンキー付き指紋リーダー'], ['box', 'N', 'ノンタッチリーダー'], ['box', '3', 'スリーキー'], ['box', 'T3', 'T-3820']] },
-  { group: 'その他', items: [['box', 'ELV', 'エレベーター'], ['box', 'TB', '宅配ボックス'], ['box', 'TB/IF', '宅配ボックス（IF）'], ['box', 'P', 'プリンター'], ['box', 'KS', 'コンバーター'], ['box', '?', '（自由に決める）']] },
+  { group: 'リーダー', items: [['box', 'CR', 'カードリーダー'], ['box', 'R', 'テンキーカードリーダー'], ['box', 'QR', 'QRリーダー'], ['box', 'T', 'テンキーリーダー'], ['box', 'TC', 'テンキーコントローラー'], ['box', 'C', '磁気カードリーダー'], ['box', 'CT', 'テンキー付き磁気カードリーダー'], ['box', 'X', '非接触カードリーダー'], ['box', 'XT', 'テンキー付き非接触カードリーダー'], ['box', 'M', 'マイフェアカードリーダー'], ['box', 'MT', 'テンキー付きマイフェアカードリーダー'], ['box', 'F', '指紋リーダー'], ['box', 'FT', 'テンキー付き指紋リーダー'], ['box', 'N', 'ノンタッチリーダー'], ['box', '3', 'スリーキー'], ['box', 'T3', 'T-3820']] },
+  { group: 'その他', items: [['box', 'ELV', 'エレベーター'], ['box', 'TB', '宅配ボックス'], ['box', 'TB/IF', '宅配ボックス（IF）'], ['box', '火', '火災報知器'], ['box', 'P', 'プリンター'], ['box', 'KS', 'コンバーター'], ['box', '?', '（自由に決める）']] },
 ].map((g) => ({ ...g, items: g.items.map(([k, t, n]) => ({ k, t, n, m: '', ...(k === 'hub' || k === 'pc' ? { nl: true } : {}) })) }));   // HUB とパソコンは見れば分かるので、凡例には出さない
 const ktShape = (e) => KT_SHAPES[e.k] || KT_SHAPES.box;
 const ktAt = (e) => e.at || (e.k === 'box' ? 'd' : 'u');   // 図に出す文字の位置。四角は上に配線が出ることが多いので下
@@ -152,7 +160,7 @@ function ktLegendParts(e, p, z) {
     if (!cells.length) return;
     o.texts.push({ ...P(1, y + 5), s: title, h: 3 * z, al: 'l' }); let x = 6, n = 0; y += 7;
     for (const c of cells) {
-      const cw = Math.max(c.w, ...c.l.map((s) => textWidth(s) * T)) + 6;
+      const cw = Math.max(c.w, c.min || 0, ...c.l.map((s) => textWidth(s) * T)) + 6;
       if (x > 6 && x + cw > W) { y += c.h + 2 + n * R + 3; x = 6; n = 0; }
       c.put(P(x + cw / 2, y + c.h / 2)); c.l.forEach((s, i) => o.texts.push({ ...P(x + cw / 2, y + c.h + 3.6 + i * R), s, h: T * z, al: 'c' }));
       n = Math.max(n, c.l.length); x += cw; o.wide = Math.max(o.wide || 0, x);
@@ -162,9 +170,44 @@ function ktLegendParts(e, p, z) {
   const dashed = [];
   row('【凡例】', syms.map((s) => ({ w: ktShape(s).w, h: 13, l: [s.n, ...ktLines(s.m)].filter(Boolean), put: (c) => { const q = ktSymParts({ ...s, lb: '' }, c, z); (s.old ? dashed : o.lines).push(...q.lines); o.texts.push(...q.texts); } })));
   row('【配線種】', cables.map((c) => ({ w: 20, h: 7, l: [c.n, c.note].filter(Boolean), put: (q) => { const a = { x: q.x - 10 * z, y: q.y - 1 * z }, b = { x: q.x + 10 * z, y: q.y - 1 * z }; o.lines.push([a, b]); ktMark(o, a, b, c, z); } })));
+  const kinds = ktKinds().filter((k) => Object.values(doc.ents).some((x) => x.kb === k.id && entVisible(x)));
+  o.sub = kinds.map((k) => ({ ...ktEmpty(), aci: k.aci }));
+  row('【施工区分】', kinds.map((k, i) => ({ w: 14, h: 4, l: [], put: (c) => { const q = o.sub[i]; q.lines.push([{ x: c.x - 7 * z, y: c.y }, { x: c.x + 7 * z, y: c.y }]); q.texts.push({ x: c.x, y: c.y - 4.6 * z, s: k.n, h: T * z, al: 'c' }); }, min: textWidth(k.n) * T })));
   if (!y) { o.texts.push({ ...P(2, 7), s: '凡例（記号や配線を置くと、ここに出ます）', h: 3 * z, al: 'l' }); y = 11; }
   o.lines.push([P(0, 0), P(Math.max(W, o.wide || 0), 0)]); o.dashed = dashed; o.box = { x0: p.x, x1: p.x + Math.max(W, o.wide || 0) * z, y1: p.y, y0: p.y - y * z };
   return o;
+}
+// ---------- 施工区分の表 ----------
+const KT_WORK_W = 170, KT_JOB = '　手配・取付・結線・調整';
+// 図の色分けから作る行 { 行の名前: { s, k: 区分の id の集まり } }
+function ktWorkAuto() {
+  const m = new Map(), put = (src, s, kb) => { if (!m.has(src)) m.set(src, { s, k: new Set() }); m.get(src).k.add(kb); }, l = Object.values(doc.ents).filter((e) => entVisible(e) && ktKind(e.kb));
+  for (const e of l) if (e.type === 'sym') { const n = ktLines(e.n)[0] || e.t; if (n) put(n, n + KT_JOB, e.kb); }
+  for (const e of l) if (e.type === 'wire') { if (/^AC/i.test(e.to || '')) put('#ac', `電源（${ktLines(e.to)[0]}）　手配・設置`, e.kb); else put('#wire', '各種配管・配線工事', e.kb); }
+  return m;
+}
+// 表の行。auto = 図から作った行（印は図の色分けで決まる）
+function ktWorkRows(e) {
+  const m = ktWorkAuto(), out = [];
+  for (const r of e.rows || []) { if (!r.src) { out.push({ s: r.s, k: new Set(r.k) }); continue; } const a = m.get(r.src); m.delete(r.src); if (a) out.push({ src: r.src, def: a.s, s: r.s ?? a.s, k: a.k, auto: true, off: !!r.off }); }
+  for (const [src, a] of m) out.push({ src, def: a.s, s: a.s, k: a.k, auto: true });
+  return out;
+}
+function ktWrap(s, w) { const out = []; for (const l of String(s).split('\n')) { let c = ''; for (const ch of l) { if (c && textWidth(c + ch) > w) { out.push(c); c = ''; } c += ch; } out.push(c); } return out; }
+function ktWorkParts(e, p, z) {
+  const o = ktEmpty(), P = (x, y) => ({ x: p.x + x * z, y: p.y - y * z }), T = 3, LH = 4.3, PAD = 1.3, kinds = ktKinds(), cw = kinds.map((k) => Math.max(15, textWidth(k.n) * T + 4)), all = cw.reduce((a, b) => a + b, 0);
+  const W = Math.max(e.wd > 0 ? e.wd : KT_WORK_W, all + 50), left = W - all, cx = kinds.map((_, i) => left + cw.slice(0, i).reduce((a, b) => a + b, 0)), ys = [0];
+  o.sub = kinds.map((k) => ({ ...ktEmpty(), aci: k.aci }));
+  let y = LH + PAD * 2; const base = (y0, i) => y0 + PAD + (i + 0.5) * LH + T * 0.37;
+  o.texts.push({ ...P(left / 2, base(0, 0)), s: '施工内容', h: T * z, al: 'c' }); kinds.forEach((k, i) => o.sub[i].texts.push({ ...P(cx[i] + cw[i] / 2, base(0, 0)), s: k.n, h: T * z, al: 'c' })); ys.push(y);
+  const rows = ktWorkRows(e).filter((r) => !r.off);
+  for (const r of rows.length ? rows : [{ s: '（記号や配線に施工区分を付けると、ここに行ができます）', k: new Set() }]) {
+    const l = ktWrap(r.s, (left - 4) / T); l.forEach((s, i) => o.texts.push({ ...P(2, base(y, i)), s, h: T * z, al: 'l' }));
+    kinds.forEach((k, i) => { if (r.k.has(k.id)) o.sub[i].texts.push({ ...P(cx[i] + cw[i] / 2, base(y, (l.length - 1) / 2)), s: '〇', h: T * z, al: 'c' }); });
+    y += l.length * LH + PAD * 2; ys.push(y);
+  }
+  for (const q of ys) o.lines.push([P(0, q), P(W, q)]); for (const x of [0, ...cx, W]) o.lines.push([P(x, 0), P(x, y)]);
+  o.box = { x0: p.x, x1: p.x + W * z, y1: p.y, y0: p.y - y * z }; return o;
 }
 // 部屋・階の囲み。P(点の id) = 位置
 const ktUnion = (l) => l.reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
@@ -200,6 +243,7 @@ function ktParts(e, at) {
   const z = ktZ();
   if (e.type === 'sym') return ktSymParts(e, at || PT(e.p), z);
   if (e.type === 'legend') return ktLegendParts(e, at || PT(e.p), z);
+  if (e.type === 'work') return ktWorkParts(e, at || PT(e.p), z);
   if (e.type === 'room') return ktRoomParts(e, at || PT, z);
   const R = ktRoutes().get(e.id); return R ? ktWireParts(e, R, z) : ktEmpty();
 }
@@ -216,7 +260,7 @@ const ktCorners = (e) => { const b = ktBox(e); return [{ x: b.x0, y: b.y0 }, { x
 function ktSamples(e) { if (e.type === 'wire') { const R = ktRoutes().get(e.id); return R ? R.pts : [PT(e.a), PT(e.b)]; } const c = ktCorners(e); return [...c, c[0]]; }
 function ktNearest(e, p) {
   const inBox = (b) => { const q = { x: Math.max(b.x0, Math.min(b.x1, p.x)), y: Math.max(b.y0, Math.min(b.y1, p.y)) }; return { p: q, d: G.dist(p, q), t: 0 }; };
-  if (e.type === 'legend') { const r = inBox(ktBox(e)); return r.d ? r : { ...r, d: 5.5 / view.s }; }   // 凡例の上に重なった図形を先に選ぶ
+  if (ktTable(e)) { const r = inBox(ktBox(e)); return r.d ? r : { ...r, d: 5.5 / view.s }; }   // 凡例の上に重なった図形を先に選ぶ
   let best = { p, d: Infinity, t: 0 }; const o = ktParts(e), z = ktZ();
   if (e.type === 'sym') { const c = PT(e.p), S = ktShape(e); best = inBox({ x0: c.x - S.w / 2 * z, x1: c.x + S.w / 2 * z, y0: c.y - S.h / 2 * z, y1: c.y + S.h / 2 * z }); }
   else for (const [a, b] of o.lines) { const r = G.segNearest(p, a, b), d = G.dist(p, r.p); if (d < best.d) best = { p: r.p, d, t: r.t }; }
@@ -228,7 +272,7 @@ function ktNearest(e, p) {
 function ktDraw(e, color, hi, at, parts) {
   const o = parts || ktParts(e, at), path = (l) => { ctx.beginPath(); for (const [a, b] of l) { const p = toS(a), q = toS(b); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); } };
   ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash([]);
-  if (hi && e.type === 'legend') { const a = toS({ x: o.box.x0, y: o.box.y1 }), b = toS({ x: o.box.x1, y: o.box.y0 }); ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.strokeStyle = color; ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.setLineDash([]); }
+  if (hi && ktTable(e)) { const a = toS({ x: o.box.x0, y: o.box.y1 }), b = toS({ x: o.box.x1, y: o.box.y0 }); ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.strokeStyle = color; ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.setLineDash([]); }
   else if (hi) { path(o.lines); ctx.strokeStyle = 'rgba(0,162,255,.22)'; ctx.lineWidth = 7; ctx.stroke(); }
   const dl = [5, 3].map((v) => Math.max(1.5, v * Math.min(1, ktZ() * view.s / 3)));
   ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = hi ? 2 : 1.5;
@@ -242,4 +286,5 @@ function ktDraw(e, color, hi, at, parts) {
     ctx.font = `${fs}px ${TEXT_FONT}`; ctx.textAlign = { l: 'left', c: 'center', r: 'right' }[t.al]; ctx.fillText(t.s, s.x, s.y);
   }
   ctx.restore();
+  for (const q of o.sub || []) ktDraw({ type: 'sub', layer: e.layer }, hi || color === COL.preview ? color : aciHex(q.aci), false, null, q);   // 区分ごとの色の所
 }

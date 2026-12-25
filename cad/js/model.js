@@ -4,7 +4,7 @@
 //   pts : { id: {id, x, y, fixed?, user?, bk?, row?} }      原点は 'O'
 //         bk = まとまり（形は変えず、左右に一緒に動く点の組）/ row = 上下に一緒に動く組（まとまりをまたぐ）
 //   ents: { id: {id, type:'line', a, b, cons} | {type:'circle', c, r} | {type:'arc', c, a, b}
-//          | {type:'text', p, str, h, ang} | 系統図の sym・wire・legend・room（keito.js） }
+//          | {type:'text', p, str, h, ang} | 系統図の sym・wire・legend・room・work（keito.js） }
 //         円弧は中心 c から a → b へ反時計回り
 //   cons: { id: {id, type, p?, q?, e?, f?, g?, v?, pos?, ...} }
 //         p,q = 点の参照 / e,f,g = 図形の参照 / v = 寸法値
@@ -125,7 +125,7 @@ const DIM_TYPES = new Set(['dist', 'hdist', 'vdist', 'pldist', 'rad', 'dia', 'an
 const isDim = (c) => DIM_TYPES.has(c.type);
 const isCirc = (e) => e && (e.type === 'circle' || e.type === 'arc');
 
-function entPts(e) { return e.type === 'line' ? [e.a, e.b] : e.type === 'circle' ? [e.c] : e.type === 'text' || e.type === 'sym' || e.type === 'legend' ? [e.p] : e.type === 'wire' ? [e.a, e.b] : e.type === 'room' ? e.ps : e.type === 'hatch' ? [] : [e.c, e.a, e.b]; }
+function entPts(e) { return e.type === 'line' ? [e.a, e.b] : e.type === 'circle' ? [e.c] : e.type === 'text' || e.type === 'sym' || e.type === 'legend' || e.type === 'work' ? [e.p] : e.type === 'wire' ? [e.a, e.b] : e.type === 'room' ? e.ps : e.type === 'hatch' ? [] : [e.c, e.a, e.b]; }
 const isGeo = (e) => e && e.type !== 'text' && e.type !== 'hatch' && !isKt(e);
 const hatchEnts = (h) => h.loops.flat().map((x) => x.e);
 
@@ -347,8 +347,7 @@ function extract(entIds, loose = []) {
     if (conEnts(c).every((e) => ents[e]) && conPts(c).every((p) => pts[p]) && (conEnts(c).length || conPts(c).length)) cons[id] = JSON.parse(JSON.stringify(c));
   }
   for (const id in pts) { delete pts[id].fixed; if (id === 'O') pts[id].id = 'O'; }
-  const ktc = ktExtract(ents, pts);
-  return { pts, ents, cons, ...(ktc ? { ktc } : {}) };
+  return { ...ktExtract(ents, pts), pts, ents, cons };
 }
 // after = レイヤーごとのコピーのとき、どのレイヤーの下に入れるか（省略でいちばん下）
 function insertClip(clip, dx, dy, after) {
