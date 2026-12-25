@@ -23,16 +23,16 @@ export function geometry(type) {
       for (const [t, o] of [[-k, 0], [-k, cut], [k, cut], [k, 0], [e, 0]]) sh.lineTo(...at(s, t, o));
       sh.quadraticCurveTo(c.x, c.y, ...at(nx, -e, 0));
     });
-    const g = new TH.ExtrudeGeometry(sh, { depth: 1.9, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 3, curveSegments: 8 }); g.translate(0, 0, -0.95); list.push(g);
+    const g = new TH.ExtrudeGeometry(sh, { depth: 1.1, bevelEnabled: true, bevelThickness: 0.3, bevelSize: b, bevelSegments: 3, curveSegments: 8 }); g.translate(0, 0, -0.55); list.push(g);
     const r = n === 4 ? 2.5 : 1.45;
-    for (const s of [1, -1]) { const c = new TH.CylinderGeometry(r * 0.86, r, 0.45, 40); c.rotateX((s * Math.PI) / 2); c.translate(0, 0, s * 1.5); list.push(c); }
+    for (const s of [1, -1]) { const c = new TH.CylinderGeometry(r * 0.86, r, 0.3, 40); c.rotateX((s * Math.PI) / 2); c.translate(0, 0, s * 0.95); list.push(c); }
   } else {
     d.deg.forEach((a) => {
-      for (const [len, w, h, x] of [[d.len, 7.8, 1.7, 0], [1.25, 3.2, 1.5, d.len - 0.25]]) {
+      for (const [len, w, h, x] of [[d.len, 7.8, 1.1, 0], [1.25, 3.2, 0.95, d.len - 0.25]]) {
         const g = new TH.RoundedBoxGeometry(len, h, w, 2, 0.3); g.translate(x + len / 2, 0, 0); g.rotateZ((a * Math.PI) / 180); list.push(g);
       }
     });
-    if (type !== 4) { const c = new TH.CylinderGeometry(1.15, 1.15, 8, 28); c.rotateX(Math.PI / 2); list.push(c); }
+    if (type !== 4) { const c = new TH.CylinderGeometry(0.8, 0.8, 8, 28); c.rotateX(Math.PI / 2); list.push(c); }
   }
   return (geo[type] = TH.mergeGeometries(list.map((g) => { const f = g.index ? g.toNonIndexed() : g; f.deleteAttribute('uv'); return f; })));
 }

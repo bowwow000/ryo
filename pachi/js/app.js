@@ -59,9 +59,9 @@ function sync(jump) {
   $('b-undo').disabled = !undo.length; $('b-redo').disabled = !redo.length; dirty = true;
 }
 function bounds() {
-  const c = new TH.Vector3(), lo = new TH.Vector3(1e9, 1e9, 1e9), hi = lo.clone().negate(); if (!model.parts.size) return { c, r: 12, y: -1.6 };
+  const c = new TH.Vector3(), lo = new TH.Vector3(1e9, 1e9, 1e9), hi = lo.clone().negate(); if (!model.parts.size) return { c, r: 12, y: -1.1 };
   let y = 1e9;
-  for (const x of model.parts.values()) { lo.min(x.p); hi.max(x.p); DEF[x.type].slots.forEach((_, i) => { const s = slotW(x, i); y = Math.min(y, s.p.y - 1.4 * Math.abs(s.n.y) - 4.8 * Math.abs(s.t.y)); }); }
+  for (const x of model.parts.values()) { lo.min(x.p); hi.max(x.p); DEF[x.type].slots.forEach((_, i) => { const s = slotW(x, i); y = Math.min(y, s.p.y - 1.1 * Math.abs(s.n.y) - 4.8 * Math.abs(s.t.y)); }); }
   c.addVectors(lo, hi).multiplyScalar(0.5); return { c, r: hi.distanceTo(lo) / 2 + 7, y };
 }
 let floorY = 0;
@@ -124,7 +124,7 @@ function refresh() {
     return say(c.opt.bad ? 'ほかの板とぶつかる' + (c.n > 1 ? '。R で向きを変える' : '') : c.n > 1 ? '押すとつながる。R で向きを変える' : '押すとつながる');
   }
   if (x) return say(idle());
-  aim(e); const p = new TH.Vector3(), y = model.parts.size ? floorY + 1.7 : 0;
+  aim(e); const p = new TH.Vector3(), y = model.parts.size ? floorY + 1.1 : 0;
   if (ray.ray.intersectPlane(new TH.Plane(new TH.Vector3(0, 1, 0), -y), p) && p.distanceTo(ctl.target) < 400) {
     const one = { type, p, q: flat.clone() }; if (model.hits([one])) return say(idle());
     okMat.color.set(COLORS[color][1]); show([one], okMat); hover = { free: one }; say('ここに新しく置く');
