@@ -223,6 +223,18 @@ button { font: inherit; color: inherit; }
 #pop-menu .row > span { width: 58px; flex: none; color: var(--sub); font-size: 11px; }
 #pop-menu .row button.chip { width: auto; padding: 3px 7px; border: 1px solid #d5dce3; border-radius: 4px; background: #fff; white-space: nowrap; }
 #pop-menu .row button.chip.on { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+#pop-menu { max-height: calc(100vh - 12px); overflow-y: auto; box-sizing: border-box; }
+#pop-menu .ic, #pop-menu .ic svg { width: 17px; height: 17px; flex: none; } #pop-menu kbd { margin-left: auto; padding-left: 18px; font: inherit; font-size: 11px; color: #8a96a3; }
+#new-dlg form.ctx { width: 600px; max-width: calc(100vw - 24px); max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; }
+#new-dlg .ctx-b { display: grid; grid-template-columns: 1fr 1.25fr; gap: 14px; } #new-dlg .ctx h4 { margin: 0 0 6px; font-size: 12px; color: var(--sub); }
+#new-dlg .ctx-l, #new-dlg .ctx-r { height: 46vh; overflow-y: auto; border: 1px solid #e3e8ee; border-radius: 4px; }
+#new-dlg .ctx-l .note { margin: 10px; } #new-dlg .ctx-r { padding: 4px 8px 8px; box-sizing: border-box; } #new-dlg .ctx-l { box-sizing: border-box; }
+#new-dlg .ctx-i { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 8px; font-size: 13px; border-bottom: 1px solid #f0f3f6; } #new-dlg .ctx-i svg { width: 18px; height: 18px; flex: none; } #new-dlg .ctx-i span { flex: 1; }
+#new-dlg .ctx-i button { width: 26px; height: 26px; padding: 0; border: 1px solid #dfe5eb; border-radius: 4px; background: #fff; color: #4a5560; font-size: 11px; cursor: pointer; } #new-dlg .ctx-i button:disabled { opacity: .3; cursor: default; }
+#new-dlg .ctx-g { margin: 8px 0 4px; font-size: 11px; color: var(--sub); } #new-dlg .ctx-c { display: flex; flex-wrap: wrap; gap: 5px; }
+#new-dlg .ctx-c button { padding: 4px 9px; border: 1px solid #d5dce3; border-radius: 4px; background: #fff; font: inherit; font-size: 12px; cursor: pointer; } #new-dlg .ctx-c button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+#new-dlg .ctx .first { margin-right: auto; }
+@media (max-width: 560px) { #new-dlg .ctx-b { grid-template-columns: 1fr; } #new-dlg .ctx-l, #new-dlg .ctx-r { height: 27vh; } }
 #pop-menu hr { border: 0; border-top: 1px solid #edf0f3; margin: 3px 0; }
 #st-layer { color: var(--text); }
 

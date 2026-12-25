@@ -1141,7 +1141,7 @@ function setTool(name, arg) {
 TOOLS.select = () => {
   let st = null;
   const T = {
-    hint: 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法: ダブルクリックで値を変更・右クリックで表示（端末・文字の向き・内側外側・角度）／線: 右クリックで矢印',
+    hint: 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法: ダブルクリックで値を変更・右クリックで表示（端末・文字の向き・内側外側・角度）／線: 右クリックで矢印／右ボタンを押したままドラッグ: 画面を動かす・何もない所で短く押す: メニュー',
     down(ev, sx, sy) {
       if (ev.button !== 0) return;
       let k = pick(sx, sy);
@@ -2808,14 +2808,15 @@ function popMenu(anchor, items) {
     const b = document.createElement('button');
     b.className = it.danger ? 'danger' : it.main ? 'main' : '';
     b.disabled = !!it.disabled;
-    b.innerHTML = (it.swatch ? `<i style="background:${it.swatch}"></i>` : '') + escHtml(it.label);
+    b.innerHTML = (it.swatch ? `<i style="background:${it.swatch}"></i>` : it.svg ? `<span class="ic">${it.svg}</span>` : '') + escHtml(it.label) + (it.key ? `<kbd>${escHtml(it.key)}</kbd>` : '');
     b.addEventListener('click', () => { closeMenu(); it.act(); });
     m.appendChild(b);
   }
+  m.addEventListener('contextmenu', (ev) => ev.preventDefault());
   document.body.appendChild(m);
   const r = anchor.getBoundingClientRect();
   m.style.left = Math.min(window.innerWidth - m.offsetWidth - 6, r.left) + 'px';
-  m.style.top = Math.min(window.innerHeight - m.offsetHeight - 6, r.bottom + 2) + 'px';
+  m.style.top = Math.max(6, Math.min(window.innerHeight - m.offsetHeight - 6, r.bottom + 2)) + 'px';
   setTimeout(() => document.addEventListener('pointerdown', onMenuOutside, true), 0);
 }
 function onMenuOutside(ev) { if (!ev.target.closest('#pop-menu')) closeMenu(); }
@@ -2993,6 +2994,8 @@ function pointerDown(ev) {
     cv.setPointerCapture(ev.pointerId); cv.style.cursor = 'grabbing';
     return;
   }
+  if (ev.button === 2) { rightDown(ev); return; }
+  rightSeen = false;
   try { cv.setPointerCapture(ev.pointerId); } catch {}
   // 指ではマウスのように「動かしてから押す」がないので、押した所へ動かしたことにしてから押す
   if (ev.pointerType !== 'mouse' && tool && tool.move) tool.move(sx, sy, ev);
@@ -3086,6 +3089,7 @@ cv.addEventListener('pointermove', (ev) => {
   mouse.sx = sx; mouse.sy = sy; mouse.inside = true; mouse.shift = ev.shiftKey;
   const w = toW(sx, sy);
   $('#st-xy').textContent = `X ${fmtNum(w.x, 2)}  Y ${fmtNum(w.y, 2)}`;
+  rightMove(sx, sy);
   if (pan) {
     view.cx = pan.cx - (sx - pan.sx) / view.s; view.cy = pan.cy + (sy - pan.sy) / view.s;
     redraw(); return;
@@ -3132,7 +3136,7 @@ window.addEventListener('blur', () => { stopEdgeScroll(); spaceDown = false; });
 document.addEventListener('visibilitychange', stopEdgeScroll);
 // 途中で操作を取り上げられたとき（着信・通知・システムの操作など）: 動かしかけた分は元に戻す
 cv.addEventListener('pointercancel', (ev) => {
-  stopEdgeScroll();
+  stopEdgeScroll(); rightCancel();
   if (pan) { pan = null; cv.style.cursor = ''; }
   if (ev.pointerType === 'touch') {
     touches.delete(ev.pointerId);
@@ -3145,8 +3149,9 @@ cv.addEventListener('pointercancel', (ev) => {
 cv.addEventListener('pointerup', (ev) => {
   if (ev.pointerType === 'touch' && touchUp(ev)) return;
   stopEdgeScroll();
-  const { sx, sy } = evPos(ev);
-  if (pan) { pan = null; cv.style.cursor = ''; return; }
+  const { sx, sy } = evPos(ev), panned = !!pan;
+  if (rightUp()) { if (panned && tool.move) tool.move(sx, sy, ev); return; }
+  if (pan) { pan = null; cv.style.cursor = ''; if (tool && tool.move) tool.move(sx, sy, ev); return; }   // 数字の欄や引きかけの線を、今のカーソルの所へ
   if (tool && tool.up) tool.up(ev, sx, sy);
 });
 // Shift を押した・離した瞬間に、引いている線へ反映する
@@ -3156,16 +3161,13 @@ addEventListener('keyup', (ev) => { if (ev.key === 'Shift') setShift(false); }, 
 addEventListener('blur', () => setShift(false));
 cv.addEventListener('pointerleave', () => { mouse.inside = false; });
 cv.addEventListener('dblclick', (ev) => { if (dimEdit) return; const { sx, sy } = evPos(ev); if (tool && tool.dbl) tool.dbl(sx, sy); });
+// 右ボタンは押した時間で動きが変わるので、離したときに処理する（ctx-menu.js）。ここに来るのは Mac の Ctrl+クリック・メニューキー・指の長押し
 cv.addEventListener('contextmenu', (ev) => {
   ev.preventDefault();
-  if (!tool || tool.name !== 'select') return;
+  if (rightSeen) { rightSeen = false; return; }
+  if (!tool || tool.name !== 'select' || textDraft) return;
   const { sx, sy } = evPos(ev);
-  const k = pick(sx, sy, { pts: false, ents: false, glyphs: false });
-  if (k && isDim(doc.cons[k.slice(2)])) { dimMenu(k.slice(2), ev.clientX, ev.clientY); return; }
-  const kp = nearPt(sx, sy, 10);
-  if (kp) { pointMenu(kp, ev.clientX, ev.clientY); return; }
-  const ke = pick(sx, sy, { pts: false, glyphs: false, dims: false });
-  if (ke && ke[0] === 'e' && isGeo(ENT(ke.slice(2)))) lineMenu(ke.slice(2), ev.clientX, ev.clientY);
+  if (!shapeMenu(sx, sy, ev.clientX, ev.clientY) && lastPointerType !== 'touch') { if (tool.abort) tool.abort(); quickMenu(ev.clientX, ev.clientY); }
 });
 cv.addEventListener('wheel', (ev) => {
   ev.preventDefault();
@@ -3173,6 +3175,7 @@ cv.addEventListener('wheel', (ev) => {
   let dy = ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1);
   if (ev.ctrlKey) dy *= 4;   // トラックパッドのピンチ
   zoomAt(sx, sy, Math.exp(-dy * 0.0015));
+  if (pan) pan = { sx, sy, cx: view.cx, cy: view.cy };   // つかんだまま拡大しても、図面が飛ばないように
   if (tool && tool.move) tool.move(sx, sy);
 }, { passive: false });
 
