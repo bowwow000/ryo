@@ -46,23 +46,36 @@ export function mate(w, type, i, flip) {
 }
 // 同じことを、辺を軸に b（ラジアン）だけ曲げて行う。回す軸はいつも板の辺
 export const BEND = 0.27;
+const TOUCH = 0.15;   // これより深い食い込みを「重なり」とする
 function seatPose(w, type, i, f, b = 0) {
   const m = mate(w, type, i, f); if (!b) return m;
   const plateSide = DEF[type].plate, ax = plateSide ? DEF[type].slots[i].t.clone().applyQuaternion(m.q) : w.t, dq = new Quaternion().setFromAxisAngle(ax, plateSide ? b : -b);
   return { p: m.p.sub(w.p).applyQuaternion(dq).add(w.p), q: dq.multiply(m.q) };
 }
 export const bendPose = seatPose;
-const corners = (part, k) => DEF[part.type].poly.map((v) => v.clone().multiplyScalar(k).applyQuaternion(part.q).add(part.p));
-function crosses(a, b) {   // a の辺が b の面を突き抜けるか（どちらも少し縮めて、角の触れ合いは許す）
-  const A = corners(a, 0.72), B = corners(b, 0.72), n = Z.clone().applyQuaternion(b.q);
-  for (let i = 0; i < A.length; i++) {
-    const p = A[i], d = A[(i + 1) % A.length].clone().sub(p), den = d.dot(n);
-    if (Math.abs(den) < 1e-6) continue;
-    const k = b.p.clone().sub(p).dot(n) / den; if (k < 0 || k > 1) continue;
-    const x = p.clone().addScaledVector(d, k);
-    if (B.every((v, j) => B[(j + 1) % B.length].clone().sub(v).cross(x.clone().sub(v)).dot(n) >= 0)) return true;
+// ---------- 重なり ----------
+// 部品を角柱（板は角を落とした多角形、つなぎ部品は軸の芯）とみなし、食い込みの深さを求める（分離軸）
+const solids = {};
+function solid(type) {
+  if (solids[type]) return solids[type];
+  const d = DEF[type]; let ring, h, r;
+  if (d.plate) { const e = S / 2 - (d.slots.length === 3 ? 1.1 : 0.9); ring = d.slots.flatMap((s) => [s.p.clone().addScaledVector(s.t, -e), s.p.clone().addScaledVector(s.t, e)]); h = 0.85; r = 8; }
+  else { ring = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => new Vector3(x * 0.7, y * 0.7, 0)); h = 4; r = 4.2; }
+  const edges = ring.map((v, i) => ring[(i + 1) % ring.length].clone().sub(v).normalize());
+  return (solids[type] = { pts: ring.flatMap((v) => [v.clone().setZ(h), v.clone().setZ(-h)]), edges: [...edges.filter((e, i) => !edges.slice(0, i).some((u) => Math.abs(u.dot(e)) > 0.999)), Z.clone()], faces: [...edges.map((e) => e.clone().cross(Z)), Z.clone()], r });
+}
+export function depth(a, b) {
+  const A = solid(a.type), C = solid(b.type); if (a.p.distanceTo(b.p) > A.r + C.r) return 0;
+  const go = (l, x) => l.map((v) => v.clone().applyQuaternion(x.q)), pa = go(A.pts, a), pb = go(C.pts, b), ea = go(A.edges, a), eb = go(C.edges, b), gap = b.p.clone().sub(a.p);
+  const axes = [...go(A.faces, a), ...go(C.faces, b)]; for (const u of ea) for (const v of eb) { const c = u.clone().cross(v); if (c.lengthSq() > 1e-4) axes.push(c.normalize()); }
+  let min = Infinity;
+  for (const n of axes) {
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const v of pa) { const k = v.dot(n); if (k < a0) a0 = k; if (k > a1) a1 = k; }
+    const g = gap.dot(n); for (const v of pb) { const k = v.dot(n) + g; if (k < b0) b0 = k; if (k > b1) b1 = k; }
+    const o = Math.min(a1 - b0, b1 - a0); if (o <= 0) return 0; if (o < min) min = o;
   }
-  return false;
+  return min;
 }
 
 export class Model {
@@ -91,7 +104,7 @@ export class Model {
     if (!Array.isArray(data)) throw new Error('形式がちがいます');
     for (const [id, type, color, p, q, links] of data) {
       if (!Number.isInteger(id) || id < 1 || m.parts.has(id) || !Object.hasOwn(DEF, type) || typeof color !== 'string' || !num(p, 3) || !num(q, 4) || !Array.isArray(links)) throw new Error('形式がちがいます');
-      m.parts.set(id, { id, type, color, p: new Vector3(...p), q: new Quaternion(...q).normalize(), links: DEF[type].slots.map((_, i) => (links[i] ? { id: links[i][0], slot: links[i][1], f: !!links[i][2], b: Math.abs(links[i][3]) <= BEND ? links[i][3] : 0 } : null)) });
+      m.parts.set(id, { id, type, color, p: new Vector3(...p), q: new Quaternion(...q).normalize(), links: DEF[type].slots.map((_, i) => (links[i] ? { id: links[i][0], slot: links[i][1], f: !!links[i][2], b: Math.abs(links[i][3]) <= 3.01 * BEND ? links[i][3] : 0 } : null)) });
       m.next = Math.max(m.next, id + 1);
     }
     for (const x of m.parts.values()) x.links.forEach((l, i) => {
@@ -106,11 +119,11 @@ export class Model {
     const ang = (c) => (Math.acos(Math.min(1, Math.max(-1, c))) * 180) / Math.PI;
     return { d: u.p.distanceTo(v.p), a: Math.max(ang(-u.o.dot(v.o)), ang(u.n.dot(v.n) * k)) };
   }
-  strain(ids) { let d = 0, a = 0; for (const id of ids) { const x = this.get(id); x.links.forEach((l, i) => { if (l && l.id > id) { const g = this.gap(x, i); d = Math.max(d, g.d); a = Math.max(a, g.a); } }); } return { d, a }; }
+  strain(ids) { let d = 0, a = 0; for (const id of ids) { const x = this.get(id); x.links.forEach((l, i) => { if (l && l.id > id) { const g = this.gap(x, i); d = Math.max(d, g.d); if (!l.b) a = Math.max(a, g.a); } }); } return { d, a }; }
   // ---------- しなり ----------
   // 輪になった所は、ぴったりの角度では閉じないことが多い。ずれを全部の口に少しずつ分ける
   relax(ids) {
-    const st = this.strain(ids); if (st.d < 1e-3 && st.a < 0.05) return st;
+    const st = this.strain(ids); if (st.d < 1e-3 && st.a < 0.05) return st;   // わざと開いてある所（b）は、ずれに数えない
     const deg = new Map(), out = [], gone = new Set();
     for (const id of ids) deg.set(id, this.get(id).links.filter(Boolean).length);
     const q = [...ids].filter((id) => deg.get(id) <= 1);
@@ -158,7 +171,16 @@ export class Model {
   }
   freeSlots(ids, want) { const r = []; for (const id of ids) { const x = this.get(id); if (want !== undefined && isPlate(x.type) !== want) continue; x.links.forEach((l, i) => { if (!l) r.push({ x, i, w: slotW(x, i) }); }); } return r; }
   // 近くで向き合っている口をつなぐ。少しのずれは全体をしならせて閉じる（無理なら戻す）
-  weld(ids, ms = 400) {
+  // 途中で一瞬重なっても、全部閉じれば消えることがある。まず最後まで閉じてみて、重なりが残ったら戻し、重ならない所だけを閉じる
+  weld(ids, ms = 400, made = null) {
+    const list = [...this.parts.values()].map((x) => [x, x.p.clone(), x.q.clone(), x.links.map((l) => l && { ...l })]), was = this.overlaps(); if (made) for (const k of [...was]) if (k.split('-').some((v) => made.has(+v))) was.delete(k);
+    const n = this.weldBy(ids, ms, made, false); if (!n) return 0;
+    const touched = new Set([...ids].flatMap((id) => [...this.lump(id)])); this.part(touched, was);
+    if (![...this.overlaps(touched)].some((k) => !was.has(k))) return n;
+    for (const [x, p, q, l] of list) { x.p.copy(p); x.q.copy(q); x.links = l; }
+    return this.weldBy(ids, ms, made, true);
+  }
+  weldBy(ids, ms, made, strict) {
     const failed = new Set(), end = performance.now() + ms, late = () => tries > 24 || performance.now() > end; let n = 0, tries = 0;
     for (;;) {
       const mine = this.freeSlots([...ids].filter((id) => this.get(id))), all = this.freeSlots(this.parts.keys()), cand = [], wide = [];
@@ -167,51 +189,110 @@ export class Model {
         if (isPlate(a.x.type) === isPlate(b.x.type) || a.w.p.distanceToSquared(b.w.p) > WIDE * WIDE) continue;
         const key = `${a.x.id}.${a.i}-${b.x.id}.${b.i}`; if (failed.has(key) || a.x.links.some((l) => l?.id === b.x.id)) continue;
         const d = near(a.w, b.w), same = lumpOf(a.x.id) === lumpOf(b.x.id);
-        if (d < Infinity) { if (d <= 0.3 || same) cand.push({ a, b, d, key }); } else if (same && reach(a.w, b.w)) wide.push({ a, b, d: a.w.p.distanceTo(b.w.p), key });
+        if (d <= 0.3) cand.push({ a, b, d, key }); else if (same && (d < Infinity || reach(a.w, b.w))) wide.push({ a, b, d: a.w.p.distanceTo(b.w.p), key, max: d < Infinity ? 17 : 10.5 });
       }
       cand.sort((x, y) => x.d - y.d); wide.sort((x, y) => x.d - y.d);
       const keep = new Map(), save = (c) => { for (const id of [...lumpOf(c.a.x.id), ...lumpOf(c.b.x.id)]) if (!keep.has(id)) { const x = this.get(id); keep.set(id, [x, x.p.clone(), x.q.clone(), x.links.map((l) => l?.b)]); } };
       const back = () => { for (const [x, p, q, bs] of keep.values()) { x.p.copy(p); x.q.copy(q); x.links.forEach((l, i) => { if (l) l.b = bs[i]; }); } };
       const attempt = (c, max) => {   // つないで全体をしならせてみる。だめなら元に戻して null
-        save(c); this.link(c.a.x, c.a.i, c.b.x, c.b.i, c.a.w.n.dot(c.b.w.n) < 0);
+        save(c); const was = this.overlaps(new Set([...lumpOf(c.a.x.id), ...lumpOf(c.b.x.id)])); if (made) for (const k of [...was]) if (k.split('-').some((v) => made.has(+v))) was.delete(k); this.link(c.a.x, c.a.i, c.b.x, c.b.i, c.a.w.n.dot(c.b.w.n) < 0);
         const ids2 = this.lump(c.a.x.id), st = this.relax(ids2); tries++;
-        if (st.d <= 1.6 && st.a <= max && !(c.d > 0.3 && this.tangled(ids2))) return st.a;
+        if (st.d <= 1.6 && st.a <= max && (c.d <= 0.3 || !strict || this.part(ids2, was))) return st.a;
         this.unlink(c.a.x, c.a.i); back(); failed.add(c.key); return null;
       };
-      if (cand.length) { if (cand[0].d > 0.3 && late()) return n; if (attempt(cand[0], 17) !== null) n++; continue; }
+      if (cand.length) { if (attempt(cand[0], 17) !== null) n++; continue; }
       // 少し遠い口は、ためしに閉じてみて、いちばん無理のないものを選ぶ
       let best = null;
       for (const c of wide) {
-        if (late()) break; const a = attempt(c, 10.5); if (a === null) continue;
+        if (late()) break; const a = attempt(c, c.max); if (a === null) continue;
         this.unlink(c.a.x, c.a.i); back(); if (!best || a < best.a - 0.05) best = { c, a };
       }
       if (!best) return n;
-      if (attempt(best.c, 10.5) !== null) n++;
+      if (attempt(best.c, best.c.max) !== null) n++; else return n;
     }
   }
-  tangled(ids) {   // 輪になって固まった板どうしが突き抜けていないか（ぶらぶらの板は、あとで動けるので見ない）
-    const deg = new Map([...ids].map((id) => [id, this.get(id).links.filter(Boolean).length])), q = [...ids].filter((id) => deg.get(id) <= 1), gone = new Set();
-    for (const id of q) { if (gone.has(id)) continue; gone.add(id); for (const l of this.get(id).links) if (l && !gone.has(l.id)) { deg.set(l.id, deg.get(l.id) - 1); if (deg.get(l.id) <= 1) q.push(l.id); } }
-    const P = [...ids].filter((id) => !gone.has(id)).map((id) => this.get(id)).filter((x) => isPlate(x.type));
-    return P.some((a, i) => P.some((b, j) => j > i && a.p.distanceTo(b.p) < S * 1.5 && (a.p.distanceTo(b.p) < S * 0.4 || crosses(a, b) || crosses(b, a))));
+  // 重なっている部品の組。以前の作品にもとからある重なりと区別できるよう、組の名前で返す
+  overlaps(ids = this.parts.keys()) {
+    const out = new Set(), mine = [...ids].map((id) => this.get(id)).filter(Boolean);
+    for (const a of mine) for (const b of this.parts.values()) {
+      if (a === b || a.links.some((l) => l?.id === b.id)) continue;
+      if (depth(a, b) > TOUCH) out.add([Math.min(a.id, b.id), Math.max(a.id, b.id)].join('-'));
+    }
+    return out;
+  }
+  // 全体が動いたせいで、まだ閉じていない板が重なったら、その板を開いてよける。よけきれなければ false
+  part(ids, before, ms = 60) {
+    const end = performance.now() + ms;
+    const look = (only) => {   // 重なりの深さの合計と、いちばん深い組
+      let sum = 0, top = 0, pair = null; const L = [...ids].map((id) => this.get(id));
+      for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+        const a = L[i], b = L[j]; if (only && only.has(a.id) === only.has(b.id)) continue;
+        if (a.links.some((l) => l?.id === b.id) || before.has([Math.min(a.id, b.id), Math.max(a.id, b.id)].join('-'))) continue;
+        const d = depth(a, b); if (d > TOUCH) { sum += d; if (d > top) { top = d; pair = [a.id, b.id]; } }
+      }
+      return { sum, pair };
+    };
+    for (let turn = 0; turn < 10; turn++) {
+      const now = look(); if (!now.pair) return true; if (performance.now() > end) return false;
+      let best = null;
+      for (const id of now.pair) for (const h of this.hinges(id)) {
+        const base = this.limb(h), saved = [...base].map((k) => { const y = this.get(k); return [y, y.p.clone(), y.q.clone()]; }), was = look(base).sum;
+        const { x, i } = h, l = x.links[i], from = this.get(l.id), old = { p: x.p.clone(), q: x.q.clone() };
+        for (const k of [0, 0.33, -0.33, 0.66, -0.66, 1, -1, 1.5, -1.5, 2, -2, 2.5, -2.5, 3, -3]) {
+          if (performance.now() > end) break;
+          const to = seatPose(slotW(from, l.slot), x.type, i, l.f, k * BEND), dq = to.q.clone().multiply(old.q.clone().invert());
+          for (const [y, p, q] of saved) { y.p.copy(p).sub(old.p).applyQuaternion(dq).add(to.p); y.q.copy(dq).multiply(q); }
+          const gain = was - look(base).sum - Math.abs(k) * 1e-3; if (gain > (best ? best.gain : 0.02)) best = { gain, h, b: k * BEND };
+        }
+        for (const [y, p, q] of saved) { y.p.copy(p); y.q.copy(q); }
+      }
+      if (!best) return false;
+      const { x, i } = best.h, l = x.links[i], base = this.limb(best.h), old = { p: x.p.clone(), q: x.q.clone() }, to = seatPose(slotW(this.get(l.id), l.slot), x.type, i, l.f, best.b), dq = to.q.clone().multiply(old.q.clone().invert());
+      for (const k of base) { const y = this.get(k); y.p.sub(old.p).applyQuaternion(dq).add(to.p); y.q.premultiply(dq).normalize(); }
+      l.b = this.get(l.id).links[l.slot].b = best.b;
+    }
+    return !look().pair;
+  }
+  // 部品 id を動かせるつなぎ目（切ると 2 つに分かれる所。輪の中のつなぎ目は動かせない）を、近い順に 4 つまで
+  hinges(id) {
+    const half = this.lump(id).size / 2;
+    const out = [], seen = new Set([id]), q = [id];
+    for (const k of q) { const x = this.get(k); x.links.forEach((l, i) => {
+      if (!l || seen.has(l.id) || out.length >= 4) return; seen.add(l.id); q.push(l.id);
+      const h = { x, i }, L = this.limb(h); if (!L.has(l.id) && L.size <= half) out.push(h);
+    }); }
+    return out;
+  }
+  limb({ x, i }) { const s = new Set([x.id]); for (const k of s) this.get(k).links.forEach((l, j) => { if (l && !(k === x.id && j === i)) s.add(l.id); }); return s; }
+  // 部品を外す（alone なら、外して残す）。残りは元の角度に戻るが、重なるなら今の角度のまま止める
+  take(id, alone = false) {
+    const was = this.overlaps(), near = this.get(id).links.filter(Boolean).map((l) => l.id); if (alone) this.isolate(id); else this.remove(id);
+    const ids = new Set(near.flatMap((k) => [...this.lump(k)])), keep = [...ids].map((k) => { const x = this.get(k); return [x, x.p.clone(), x.q.clone()]; });
+    this.settle(near); this.part(ids, was);
+    if (![...this.overlaps(ids)].some((k) => !was.has(k))) return;
+    for (const [x, p, q] of keep) { x.p.copy(p); x.q.copy(q); }
+    for (const [x] of keep) if (isPlate(x.type)) x.links.forEach((l, i) => {
+      if (!l) return; const j = this.get(l.id), w = slotW(j, l.slot), o = mate(w, x.type, i, l.f), s = DEF[x.type].slots[i], ax = s.t.clone().applyQuaternion(o.q), u = s.o.clone().applyQuaternion(o.q), v = s.o.clone().applyQuaternion(x.q);
+      l.b = j.links[l.slot].b = Math.max(-3 * BEND, Math.min(3 * BEND, Math.atan2(u.clone().cross(v).dot(ax), u.dot(v))));
+    });
   }
   // かたまり ids を、口 a が口 b にはまる位置へ動かした形。ぶつかるときは少し曲げてよける。だめなら null
   dock(ids, a, b, f) {
     const c = a.x.p.clone(), inv = a.x.q.clone().invert();
-    for (const k of [0, 0.33, -0.33, 0.66, -0.66, 1, -1]) {
+    for (const soft of [false, true]) for (const k of [0, 0.33, -0.33, 0.66, -0.66, 1, -1, 1.5, -1.5, 2, -2, 2.5, -2.5, 3, -3]) {
       const to = seatPose(b.w, a.x.type, a.i, f, k * BEND), dq = to.q.clone().multiply(inv);
       const moved = [...ids].map((id) => { const y = this.get(id); return { type: y.type, y, p: y.p.clone().sub(c).applyQuaternion(dq).add(to.p), q: dq.clone().multiply(y.q) }; });
-      if (!this.hits(moved, ids)) return { moved, b: k * BEND };
+      if (!this.hits(moved, ids, soft)) return { moved, b: k * BEND };
     }
     return null;
   }
   settle(ids) { const done = new Set(); for (const id of ids) if (this.get(id) && !done.has(id)) { const l = this.lump(id); for (const k of l) done.add(k); this.relax(l); } }
-  hits(list, skip = new Set()) {   // 置こうとしている部品が、もうある部品と重なるか
+  // soft = 板とつなぎ部品の当たりは見のがす（あとで動いて消えることがあるので、つないだ結果で判定する）
+  hits(list, skip = new Set(), soft = false) {   // 置こうとしている部品が、もうある部品と重なるか
     for (const a of list) for (const b of this.parts.values()) {
-      if (skip.has(b.id) || isPlate(a.type) !== isPlate(b.type)) continue;
+      if (skip.has(b.id) || (soft && !(isPlate(a.type) && isPlate(b.type)))) continue;
       const d = a.p.distanceTo(b.p);
-      if (d < (isPlate(a.type) ? S * 0.4 : 1.2)) return true;
-      if (isPlate(a.type) && d < S * 1.5 && (crosses(a, b) || crosses(b, a))) return true;
+      if (d < 1.2 || depth(a, b) > TOUCH) return true;
     }
     return false;
   }
@@ -230,7 +311,7 @@ export class Model {
         for (const f of free) if (isPlate(f.x.type) !== isPlate(p.type)) m = Math.max(m, 1 - near(u, f.w) / LOOSE);
         score += m;
       }));
-      list.push({ parts, bad: this.hits(parts) && !this.dodge(w, parts), score });
+      list.push({ parts, bad: this.hits(parts) && !this.dodge(w, parts) && !this.dodge(w, parts, true) && this.jammed(parts), score });
     };
     const both = isPlate(type) && isPlate(x.type), first = both ? jointType : type;
     if (isPlate(first) === isPlate(x.type)) return list;
@@ -246,30 +327,35 @@ export class Model {
     return ids.length > 1 ? list.map((o) => [out(o), o]).sort((u, v) => u[0] - v[0]).map((r) => r[1]) : list;
   }
   // ほかの板とぶつかるときは、つなぎ目を少し曲げてよける（屋根のように、あとで閉じると角度が合う所）
-  dodge(w, parts) {
+  // 同じ所にもう板があるなら、よけようがない。それ以外は、まわりの板が開けば置けるかもしれないので closing() で決める
+  jammed(parts) { return parts.some((a) => [...this.parts.values()].some((b) => isPlate(a.type) === isPlate(b.type) && a.p.distanceTo(b.p) < (isPlate(a.type) ? 2 : 1))); }
+  dodge(w, parts, soft) {
     if (!isPlate(parts[parts.length - 1].type)) return false;
     const two = parts.length === 2;
-    for (const k of [0.33, 0.66, 1]) for (const u of [1, -1]) for (const v of two ? [1, -1] : [0]) {
+    for (const k of two ? [0.33, 0.66, 1] : [0.33, 0.66, 1, 1.5, 2, 2.5, 3]) for (const u of [1, -1]) for (const v of two ? [1, -1] : [0]) {
       const t = parts.map((p) => ({ ...p })); Object.assign(t[0], seatPose(w, t[0].type, t[0].by, t[0].f, k * u * BEND), { b: k * u * BEND });
       if (two) Object.assign(t[1], seatPose(slotW(t[0], t[1].at), t[1].type, t[1].by, t[1].f, k * v * BEND), { b: k * v * BEND });
-      if (!this.hits(t)) { t.forEach((p, i) => Object.assign(parts[i], p)); return true; }
+      if (!this.hits(t, undefined, soft)) { t.forEach((p, i) => Object.assign(parts[i], p)); return true; }
     }
     return false;
   }
   near(p, r) { return this.freeSlots([...this.parts.values()].filter((x) => x.p.distanceTo(p) < r).map((x) => x.id)); }
+  // 付け方を決める前に必ず通す: 重なりが残る付け方に bad を付ける。
   // どの付け方なら、ほかの口まで閉じるか。写しの上でためして、いちばん多くつながるものを返す（なければ -1）
   closing(id, slot, opts) {
-    const data = this.dump(); let best = -1, top = 0;
+    const data = this.dump(), was = this.overlaps(); let best = -1, top = 0;
     opts.forEach((o, i) => {
-      if (o.bad) return; const m = Model.load(data), made = m.place(id, slot, o, 'red', 90), used = made.reduce((n, x) => n + x.links.filter(Boolean).length, 0) - (made.length === 2 ? 3 : 1);
+      if (o.bad) return; const m = Model.load(data), made = m.place(id, slot, o, 'red', 90); if ([...m.overlaps()].some((k) => !was.has(k))) { o.bad = true; return; }   // 閉じたあとで重なる付け方も NG
+      const used = made.reduce((n, x) => n + x.links.filter(Boolean).length, 0) - (made.length === 2 ? 3 : 1);
       if (used <= 0) return; const v = used - m.strain(m.lump(id)).a / 100; if (v > top) { top = v; best = i; }
     });
     return best;
   }
   place(id, slot, opt, color, ms) {
-    const made = [];
+    const made = [], was = this.overlaps();
     for (const o of opt.parts) { const x = this.add(o.type, color, o.p, o.q); made.push(x); if (o.on === undefined) this.link(this.get(id), slot, x, o.by, o.f, o.b); else this.link(made[o.on], o.at, x, o.by, o.f, o.b); }
-    this.weld(new Set(made.map((x) => x.id)), ms);
+    const n = new Set(made.map((x) => x.id)); this.weld(n, ms, n);
+    this.part(this.lump(id), was);   // 閉じなかったつなぎ部品も、まわりに当たるなら少し開く
     return made;
   }
   // ---------- つなぎ部品の取りかえ・折り返し ----------
@@ -298,9 +384,9 @@ export class Model {
     return { list, L, now: type === x.type ? list.findIndex((c) => c.key === now) : -1 };
   }
   swap(id, type) {
-    const { list, L, now } = this.seats(id, type), same = this.get(id).type === type, keep = this.dump();
+    const { list, L, now } = this.seats(id, type), same = this.get(id).type === type, keep = this.dump(), was = this.overlaps();
     for (let n = 1; n <= list.length - (same ? 1 : 0); n++) {
-      if (this.seat(id, type, L, list[(now + n) % list.length])) return true;
+      if (this.seat(id, type, L, list[(now + n) % list.length]) && ![...this.overlaps()].some((k) => !was.has(k))) return true;
       this.restore(keep);
     }
     return false;
@@ -329,7 +415,7 @@ export class Model {
 }
 const LOOSE = 5.5;   // これより離れた口は引き寄せない
 const WIDE = 12;
-const reach = (u, v) => u.o.dot(v.o) < 0.1 && Math.abs(u.t.dot(v.t)) > 0.5;
+const reach = (u, v) => u.o.dot(v.o) < 0.35 && Math.abs(u.t.dot(v.t)) > 0.5;
 function near(u, v) {   // 2 つの口がどれだけ近いか（向き合っていなければ無限大）
   const d = u.p.distanceTo(v.p);
   return d <= LOOSE && u.o.dot(v.o) < -0.7 && Math.abs(u.t.dot(v.t)) > 0.87 ? d : Infinity;

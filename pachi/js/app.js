@@ -34,8 +34,9 @@ const flat = new TH.Quaternion().setFromAxisAngle(new TH.Vector3(1, 0, 0), -Math
 const links = (m) => { let n = 0; for (const x of m.parts.values()) for (const l of x.links) if (l) n++; return n / 2; };
 let last = null, saved = 0;
 
-function commit(act, extraSnap) {   // act で形を変え、つながりが増えた数だけ音を鳴らす
-  const before = model.dump(), n = links(model); if (act() === false) return false;
+function commit(act, extraSnap) {   // act で形を変え、つながりが増えた数だけ音を鳴らす。部品が重なる結果は取り消す
+  const before = model.dump(), n = links(model), was = model.overlaps(); if (act() === false) return false;
+  if ([...model.overlaps()].some((k) => !was.has(k))) { model.restore(before); sync(); hover = null; refresh(); say('ほかの部品と重なるので置けない'); return false; }
   undo.push(before); if (undo.length > 200) undo.shift(); redo.length = 0;
   const d = links(model) - n + (extraSnap || 0); if (d > 0) snap(d); else if (d < 0) pop();
   changed(); return true;
@@ -100,7 +101,7 @@ function target(e, type) {
 let rev = 0, tried = {};   // 同じ所を指している間は、ためした結果を使い回す
 function choose(id, slot, type) {
   const o = model.options(id, slot, type, jointT); if (!o.length) return null;
-  const key = [id, slot, type, jointT, rev].join(); if (tried.key !== key) tried = { key, i: o.length > 1 || o[0].score > 0 ? model.closing(id, slot, o) : -1 };
+  const key = [id, slot, type, jointT, rev].join(); if (tried.key !== key) tried = { key, o, i: model.closing(id, slot, o) }; else o.forEach((c, k) => { c.bad = tried.o[k].bad; });
   let i = tried.i; const auto = i >= 0; i = auto ? i + extra : pref + extra; i %= o.length;
   if (!auto && !extra && o[i].bad) { const k = o.findIndex((c) => !c.bad); if (k >= 0) i = k; }
   return { opt: o[i], n: o.length };
@@ -125,7 +126,7 @@ function refresh() {
     if (!last || last.id !== t.x.id || last.i !== t.i) { extra = 0; last = { id: t.x.id, i: t.i }; }
     const c = choose(t.x.id, t.i, type); if (!c) return say(idle());
     okMat.color.set(COLORS[color][1]); show(c.opt.parts, c.opt.bad ? ngMat : okMat); hover = { t, ...c };
-    return say(c.opt.bad ? 'ほかの板とぶつかる' + (c.n > 1 ? '。R で向きを変える' : '') : c.n > 1 ? '押すとつながる。R で向きを変える' : '押すとつながる');
+    return say(c.opt.bad ? 'ほかの部品と重なるので置けない' + (c.n > 1 ? '。R で向きを変える' : '') : c.n > 1 ? '押すとつながる。R で向きを変える' : '押すとつながる');
   }
   if (x) return say(idle());
   aim(e); const p = new TH.Vector3(), y = model.parts.size ? floorY + 1.1 : 0;
@@ -138,7 +139,7 @@ function act() {
   const h = hover; if (!h) return;
   if (h.part) {
     const id = h.part.id;
-    if (tool === 'erase') commit(() => { model.settle(model.remove(id)); });
+    if (tool === 'erase') commit(() => { model.take(id); });
     if (tool === 'paint' && h.part.color !== color) commit(() => { h.part.color = color; });
     return;
   }
@@ -146,9 +147,11 @@ function act() {
   if (h.free) return commit(() => { const x = model.add(h.free.type, color, h.free.p, h.free.q); model.weld(new Set([x.id])); });
   if (h.opt.bad) return;
   commit(() => {
-    const { x, i } = h.t; let k = model.options(x.id, i, +tool, jointT).findIndex((o) => sameOpt(o, h.opt));
+    let { x, i } = h.t; const k = model.options(x.id, i, +tool, jointT).findIndex((o) => sameOpt(o, h.opt));
     model.place(x.id, i, h.opt, color);
-    if (shift && isPlate(x.type)) x.links.forEach((l, j) => { if (l || x.links[j]) return; const o = model.options(x.id, j, +tool, jointT)[Math.max(0, k)]; if (o && !o.bad) model.place(x.id, j, o, color); });
+    if (shift && isPlate(x.type)) [...x.links.keys()].forEach((j) => { if (x.links[j]) return; const o = model.options(x.id, j, +tool, jointT)[Math.max(0, k)]; if (!o || o.bad) return;
+      const keep = model.dump(), was = model.overlaps(); model.place(x.id, j, o, color); if ([...model.overlaps()].some((q) => !was.has(q))) { model.restore(keep); x = model.get(x.id); }   // 重なる所だけ付けない
+    });
   });
 }
 const sameOpt = (a, b) => a.parts.every((p, i) => p.p.distanceTo(b.parts[i].p) < 1e-3 && Math.abs(p.q.dot(b.parts[i].q)) > 0.9999);
@@ -157,7 +160,7 @@ function turn() { if (drag?.on) { drag.flip = !drag.flip; dragTo(); return; } if
 // ---------- つかんで動かす ----------
 function grab(e, x) {
   const alone = shift && x.links.some(Boolean), before = model.dump(), n = links(model);
-  if (alone) { const near = x.links.filter(Boolean).map((l) => l.id); model.isolate(x.id); model.settle(near); pop(); }
+  if (alone) { model.take(x.id, true); pop(); }
   const ids = model.lump(x.id), nrm = cam.getWorldDirection(new TH.Vector3());
   aim(e); const at = ray.intersectObject(meshes.get(x.id), false)[0]?.point || x.p.clone();
   drag = { x, ids, before, n, alone, at: at.clone(), plane: new TH.Plane().setFromNormalAndCoplanarPoint(nrm, at), rot: new TH.Quaternion(), home: new Map([...ids].map((id) => { const y = model.get(id); return [id, { p: y.p.clone(), q: y.q.clone() }]; })), flip: false, on: alone, e };
@@ -181,7 +184,8 @@ function drop() {
   const d = drag; drag = null; ctl.enabled = true;
   if (d.on) {
     if (d.join) { const { a, b, f, bend } = d.join; model.link(a.x, a.i, b.x, b.i, f, bend); }
-    model.weld(d.ids); undo.push(d.before); redo.length = 0; const n = links(model) - (d.alone ? d.n - DEFlinks(d) : d.n); if (n > 0) snap(n); changed();
+    model.weld(d.ids); const was = Model.load(d.before).overlaps(); if ([...model.overlaps()].some((k) => !was.has(k))) { model = Model.load(d.before); changed(); return say('ほかの部品と重なるので、元の場所に戻した'); }
+    undo.push(d.before); redo.length = 0; const n = links(model) - (d.alone ? d.n - DEFlinks(d) : d.n); if (n > 0) snap(n); changed();
   } else refresh();
 }
 const DEFlinks = (d) => { const row = d.before.find((r) => r[0] === d.x.id); return row[5].filter(Boolean).length; };
@@ -205,7 +209,7 @@ let moved = false; setInterval(() => { if (moved && !drag) { moved = false; refr
 const release = (e) => {
   fingers.delete(e.pointerId); const d = down; down = null; mouse = pos(e); shift = e.shiftKey;
   if (drag) return drop(); if (!d || d.moved || e.type === 'pointercancel') { if (e.pointerType === 'touch') mouse = null; return refresh(); }
-  if (d.b === 2) { const x = hitPart(mouse); if (x) commit(() => { model.settle(model.remove(x.id)); }); return; }
+  if (d.b === 2) { const x = hitPart(mouse); if (x) commit(() => { model.take(x.id); }); return; }
   if (d.b) return; refresh(); act(); if (e.pointerType === 'touch') { mouse = null; refresh(); }
 };
 cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release);
