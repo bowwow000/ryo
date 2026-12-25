@@ -65,6 +65,7 @@ button { font: inherit; color: inherit; }
   background: rgba(34, 39, 46, .82); color: #fff; font-size: 12px; pointer-events: none;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+@media (max-width: 700px) { #hint { width: max-content; max-width: calc(100% - 16px); box-sizing: border-box; padding: 0 5px; border: 5px solid transparent; font-size: 11px; line-height: 1.4; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } #hint.gone { opacity: 0; } }
 #hint:empty { display: none; }
 #hint { transition: opacity .15s; }
 #hint.away { opacity: 0; pointer-events: none; }

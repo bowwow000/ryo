@@ -130,6 +130,15 @@ function ktEndSide(st, over, w) {
     if (st.out) { const o = n(st.out), t = (k) => (Math.abs(o[k]) > 1 && o[k] !== q[k] ? (Math.sign(o[k]) - o[k]) / (q[k] - o[k]) : -1); st.side = t('x') >= t('y') ? (o.x < 0 ? 'l' : 'r') : o.y < 0 ? 'd' : 'u'; if (t('x') < 0 && t('y') < 0) st.side = of(q); }
   } else if (Math.max(Math.abs(q.x), Math.abs(q.y)) > 0.55) st.side = of(q);
 }
+// ふちの近くを指していれば、その辺（まん中なら null = 自動）
+function ktSideAt(id, w) { const c = ktRect(ENT(id).p), x = (w.x - c.x) / c.w, y = (w.y - c.y) / c.h; return Math.max(Math.abs(x), Math.abs(y)) <= 0.55 ? null : Math.abs(x) >= Math.abs(y) ? (x < 0 ? 'l' : 'r') : y < 0 ? 'd' : 'u'; }
+// つなぐ点の印: 上下左右の 4 か所に小さい ○、つながる所（on = 辺か点の並び）は塗った ●
+function ktDots(id, on) {
+  const c = ktRect(ENT(id).p), r = Math.max(2, Math.min(5, Math.min(c.w, c.h) * view.s * 0.3));
+  const dot = (p, fill, r) => { const s = toS(p); ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2); ctx.fillStyle = fill ? COL.sel : '#fff'; ctx.fill(); ctx.strokeStyle = fill ? '#fff' : COL.sel; ctx.lineWidth = 1.5; ctx.stroke(); };
+  ctx.setLineDash([]); for (const k in KT_U) if (k !== on) dot({ x: c.x + KT_U[k].x * c.w, y: c.y + KT_U[k].y * c.h }, false, r);
+  if (on) dot({ x: c.x + KT_U[on].x * c.w, y: c.y + KT_U[on].y * c.h }, true, r * 1.6);
+}
 const ktRect = (p) => { const s = ktSymAt().get(p), q = PT(p), S = s && ktShape(s), z = ktZ(); return { x: q.x, y: q.y, w: S ? S.w / 2 * z : 0, h: S ? S.h / 2 * z : 0 }; };
 function ktEndDraw(st) {
   if (!st.moved || !ENT(st.eid)) return; const e = ENT(st.eid), stay = ktRect(st.end === 'a' ? e.b : e.a), mv = st.over ? ktRect(ENT(st.over).p) : { x: st.cur.x, y: st.cur.y, w: 0, h: 0 }, z = ktZ();
@@ -137,6 +146,7 @@ function ktEndDraw(st) {
   const flip = st.end === 'a' && !st.over && e.sb, [A, B] = st.end === 'b' || flip ? [stay, mv] : [mv, stay], free = !(B.w > 0), da = st.end === 'a' ? st.side || (flip ? e.db : e.da) : e.da, db = free ? undefined : st.end === 'b' ? st.side : e.db;
   if (st.over) ktDraw(ENT(st.over), COL.sel, true);
   ktDraw({ type: 'wire' }, COL.preview, false, null, ktWireParts({ w: e.w, sb: !free, arw: e.sb ? true : e.arw, to: e.to }, ktPath(A, B, ktAuto(A, B, free), undefined, 0, 0, [0, 0], da, db), z));
+  if (st.over) ktDots(st.over, st.side);
 }
 function ktEndDrop(st) {
   hoverKey = null; snapNow = null; if (!st.moved || !ENT(st.eid)) return; const id = st.eid, e = ENT(id), stay = st.end === 'a' ? e.b : e.a, q = st.cur;
@@ -220,34 +230,37 @@ function ktSymDialog(id) {
 
 // ---------- 配線 ----------
 TOOLS.ktwire = () => {
-  let a = null, cur = null, over = null, press = null;
+  let a = null, cur = null, over = null, press = null, sa = null, to = {};   // sa = 元の記号から出る辺、to = { over, side, out } つなぐ先と、つく辺
   const bar = () => {
     if (ktCab && !ktCable(ktCab)) ktCab = ktCables()[0]?.id || '';
     const d = ktBar(`<h4>配線種を選ぶ</h4><div class="kt-l kt-w">${[...ktCables(), { id: '', n: '印を付けない' }].map((c) => `<button type="button" data-c="${c.id}" aria-pressed="${c.id === ktCab}">${ktCabSvg(c.id ? c : null)}<span>${escHtml(c.n)}</span></button>`).join('')}</div><button type="button" class="kt-ed">配線種を足す・直す…</button>`);
     d.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; if (b.className === 'kt-ed') { ktCableDialog(); return; } ktCab = b.dataset.c; bar(); cv.focus(); });
   };
   const T = {
-    get hint() { return a ? 'つなぐ先の記号をクリック／何もない所をクリックすると、行き先（「XA-02へ」など）を書けます／Esc でやめる' : 'つなぐ元の記号をクリック（そのまま先の記号までドラッグしてもつながります）／Esc で終わり'; },
+    get hint() { return a ? 'つなぐ先の記号をクリック（● の所につきます。近づけた側に変わります）／何もない所をクリックすると、行き先（「XA-02へ」など）を書けます／Esc でやめる' : 'つなぐ元の記号をクリック（ふちを押すと、その ● から出ます。まん中なら自動）／そのまま先の記号までドラッグしてもつながります／Esc で終わり'; },
     start: bar, stop: ktBarOff, reset() { if (a && !ENT(a)) a = null; bar(); setHint(T.hint); },
-    move(sx, sy) { over = ktSymHit(sx, sy); hoverKey = over ? 'e:' + over : null; cur = ktAlign(toW(sx, sy)); snapNow = a && !over ? cur : null; redraw(); },
+    move(sx, sy) { over = ktSymHit(sx, sy); hoverKey = over ? 'e:' + over : null; const w = toW(sx, sy), t = over && over !== a ? over : null; if (a && (press || lastPointerType !== 'touch')) { ktEndSide(to, t, w); to.over = t; } else { to = { over, side: over && ktSideAt(over, w) }; } cur = ktAlign(toW(sx, sy)); snapNow = a && !over ? cur : null; redraw(); },
     down(ev, sx, sy) {
       if (ev.button !== 0) return; const s = ktSymHit(sx, sy);
-      if (!a) { if (!s) { toast(Object.values(doc.ents).some((e) => e.type === 'sym') ? 'まず、つなぐ元の記号を押してください' : '先に「記号」で記号を置いてください'); return; } a = s; press = { sx, sy }; setHint(T.hint); T.move(sx, sy); return; }
-      if (s === a) return;
-      const from = ENT(a).p, w = ktCab, add = (b, o) => { const id = nid('e'); doc.ents[id] = { id, type: 'wire', a: from, b, sa: true, ...(w ? { w } : {}), ...o, layer: doc.curLayer }; return id; };
-      const done = () => { a = null; snapNow = null; setHint(T.hint); redraw(); return true; };
-      if (s) { if (commit(() => { add(ENT(s).p, { sb: true }); })) done(); return; }
+      if (!a) { if (!s) { toast(Object.values(doc.ents).some((e) => e.type === 'sym') ? 'まず、つなぐ元の記号を押してください' : '先に「記号」で記号を置いてください'); return; } sa = ktSideAt(s, toW(sx, sy)); a = s; to = {}; press = { sx, sy }; setHint(T.hint); T.move(sx, sy); return; }
+      if (s === a) return; if (s && lastPointerType === 'touch' && !press) to = { over: s, side: ktSideAt(s, toW(sx, sy)) };   // 指で軽く押したとき
+      const db = s && to.over === s ? to.side : null;
+      const from = ENT(a).p, w = ktCab, add = (b, o) => { const id = nid('e'); doc.ents[id] = { id, type: 'wire', a: from, b, sa: true, ...(w ? { w } : {}), ...(sa ? { da: sa } : {}), ...o, layer: doc.curLayer }; return id; };
+      const done = () => { a = null; to = {}; snapNow = null; setHint(T.hint); redraw(); return true; };
+      if (s) { if (commit(() => { add(ENT(s).p, { sb: true, ...(db ? { db } : {}) }); })) done(); return; }
       const q = ktAlign(toW(sx, sy));
       ktToDialog({ to: ktLastTo, arw: !/^AC/i.test(ktLastTo) }, (to, arw) => { ktLastTo = to; return commit(() => { const b = addPt(q.x, q.y, { anno: true }); const wid = add(b, { ...(to ? { to } : {}), ...(arw ? { arw: true } : {}) }); if (/^AC/i.test(to)) delete ENT(wid).w; ktFollow(b, from); }) && done(); });
     },
     // 記号を押したまま、つなぐ先まで動かして放してもよい
-    up(ev, sx, sy) { const p = press; press = null; if (p && a && Math.hypot(sx - p.sx, sy - p.sy) > 10 && ktSymHit(sx, sy) !== a) T.down({ button: 0 }, sx, sy); },
+    up(ev, sx, sy) { const p = press; if (p && a && Math.hypot(sx - p.sx, sy - p.sy) > 10 && ktSymHit(sx, sy) !== a) T.down({ button: 0 }, sx, sy); press = null; },
     abort() { press = null; },
     esc() { press = null; if (!a) return false; a = null; snapNow = null; setHint(T.hint); redraw(); return true; },
     draw() {
+      if (!a && over && ENT(over)) ktDots(over, to.side);
       if (!a || !ENT(a) || !cur) return; const z = ktZ(), R = (id) => { const e = ENT(id), S = ktShape(e), p = PT(e.p); return { x: p.x, y: p.y, w: S.w / 2 * z, h: S.h / 2 * z }; };
-      const A = R(a), B = over && over !== a ? R(over) : { x: cur.x, y: cur.y, w: 0, h: 0 }, r = ktPath(A, B, ktAuto(A, B, !B.w));
-      ktDraw(ENT(a), COL.sel, true); if (over === a) return; ktDraw({ type: 'wire' }, COL.preview, false, null, ktWireParts({ w: ktCab, sb: !!B.w, arw: !B.w }, r, z));
+      const A = R(a), B = over && over !== a ? R(over) : { x: cur.x, y: cur.y, w: 0, h: 0 }, t = to.over && ENT(to.over) ? to.over : null, r = ktPath(A, B, ktAuto(A, B, !B.w), undefined, 0, 0, [0, 0], sa, t ? to.side : null);
+      ktDraw(ENT(a), COL.sel, true); if (over === a) { ktDots(a, sa); return; } ktDraw({ type: 'wire' }, COL.preview, false, null, ktWireParts({ w: ktCab, sb: !!B.w, arw: !B.w }, r, z));
+      ktDots(a, r.sa); if (t) ktDots(t, r.sb);
     },
   };
   return T;

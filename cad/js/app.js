@@ -2847,7 +2847,8 @@ function toast(msg) {
   const el = $('#toast'); el.textContent = msg; el.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), Math.max(2600, String(msg).length * 80));   // 長い文は長めに出す
 }
-function setHint(t) { $('#hint').textContent = t || ''; }
+let hintGone = 0;
+function setHint(t) { const h = $('#hint'); h.textContent = t || ''; h.classList.remove('gone'); clearTimeout(hintGone); hintGone = setTimeout(() => h.classList.add('gone'), 6000); }   // gone はスマホの幅だけ: 数秒で消して、図をふさがない
 function updateStatus() {
   renderLayers();
   const n = Object.keys(doc.ents).length;
