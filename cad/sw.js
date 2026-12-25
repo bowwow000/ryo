@@ -6,7 +6,7 @@ const SHELL = [
   './', './index.html', './notes.html', './style.css', './ribbon.css', './logo.svg', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './js/geom.js', './js/model.js', './js/hatch.js', './js/sheet.js', './js/solver.js', './js/dxf.js', './js/print.js',
-  './js/app.js', './js/tidy.js', './js/esc-data.js', './js/strike-data.js', './js/case-tpl.js', './js/case-trim.js', './js/templates.js', './js/compare.js', './js/recommend.js', './js/place.js', './js/place-side.js', './js/keito.js', './js/keito-ui.js', './js/keito-dup.js', './js/keito-work.js', './js/group.js', './js/ribbon.js', './js/ctx-menu.js', './js/layer-sel.js', './js/file-save.js', './js/esc-own.js', './js/embed.js',
+  './js/app.js', './js/tidy.js', './js/esc-data.js', './js/strike-data.js', './js/case-tpl.js', './js/case-trim.js', './js/templates.js', './js/compare.js', './js/recommend.js', './js/place.js', './js/place-side.js', './js/keito.js', './js/keito-ui.js', './js/keito-wire.js', './js/keito-dup.js', './js/keito-work.js', './js/group.js', './js/ribbon.js', './js/ctx-menu.js', './js/layer-sel.js', './js/file-save.js', './js/esc-own.js', './js/embed.js',
 ];
 
 self.addEventListener('install', (e) => {

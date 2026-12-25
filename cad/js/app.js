@@ -129,6 +129,7 @@ function followAnno(lock) {
     if (lock && lock.has(id)) { p.fx = p.x - a.x; p.fy = p.y - a.y; }
     else { p.x = a.x + (p.fx || 0); p.y = a.y + (p.fy || 0); }
   }
+  ktSync();
 }
 // 自動拘束: 冗長になるものは付けない
 function addAutoCon(o) {
@@ -1253,7 +1254,7 @@ function beginDrag(st) {
       for (const x of e.type === 'hatch' ? hatchEnts(e) : [kid]) if (doc.ents[x]) entPts(doc.ents[x]).forEach((p) => pts.add(p));
     }
   }
-  for (const p of [...pts]) if (doc.pts[p].fixed) pts.delete(p);
+  ktJoinPts(pts); for (const p of [...pts]) if (doc.pts[p].fixed) pts.delete(p);
   if (!pts.size && keys.every((k) => ENT(k.slice(2))?.type === 'wire')) { st.mode = 'none'; return; }
   if (!pts.size) { st.mode = 'none'; toast('固定されているため動かせません'); return; }
   st.kind = 'move';
@@ -1266,7 +1267,8 @@ function beginDrag(st) {
 function dragTo(st, sx, sy) {
   const w = toW(sx, sy);
   if (st.kind === 'dim') { setDimLabel(doc.cons[st.cid], w); return; }
-  if (st.kind === 'ktbend') { ktBend(st, w); return; }
+  if (st.kind === 'ktbend' || st.kind === 'move') ktJoinsBack(st);
+  if (st.kind === 'ktbend') { ktBend(st, w); followAnno(); return; }
   if (st.kind === 'ktend') { ktEndMove(st, sx, sy); return; }
   const prev = savePositions();
   if (st.kind === 'radius') {
