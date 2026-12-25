@@ -371,7 +371,7 @@ function insertClip(clip, dx, dy, after) {
     const nidv = nid('e'); e.id = nidv; e.layer = lay(e.layer); doc.ents[nidv] = e; emap[id] = nidv; newIds.push(nidv);
   }
   for (const id of newIds) { const e = doc.ents[id]; if (e.type === 'hatch') e.loops = e.loops.map((l) => l.map((x) => ({ e: emap[x.e], r: x.r }))); }
-  ktPaste(clip, newIds);
+  ktPaste(clip, newIds, emap);
   for (const id in clip.cons) {
     const c = JSON.parse(JSON.stringify(clip.cons[id])); delete c.id;
     for (const k of PT_FIELDS) if (c[k]) c[k] = map[c[k]];

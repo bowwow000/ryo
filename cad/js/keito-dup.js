@@ -35,11 +35,17 @@ function ktDupSet() {
   const ids = new Set(ktSelEnts().filter((e) => !ktTable(e)).map((e) => e.id)), all = Object.values(doc.ents).filter((e) => isKt(e) && entEditable(e)), ps = new Set(), out = [];
   for (const id of ids) { const e = ENT(id); if (e.type === 'room') e.ps.forEach((p) => ps.add(p)); }
   for (const e of all) if (e.type === 'sym') { if (ps.has(e.p)) ids.add(e.id); else if (ids.has(e.id)) ps.add(e.p); }
-  for (const e of all) {
+  for (const e of all) {   // 線の途中につく端は、元の線が組に入るなら中、入らないなら外
+    if (e.type === 'wire' && (e.ja || e.jb)) continue;
     if (e.type === 'room') { if (e.ps.every((p) => ps.has(p))) ids.add(e.id); else ids.delete(e.id); }
     if (e.type !== 'wire') continue;
     const a = ps.has(e.a), b = e.sb && ps.has(e.b);
     if (a && (b || !e.sb)) ids.add(e.id); else { ids.delete(e.id); if (a || b) out.push(e.id); }
+  }
+  const rest = new Set(all.filter((e) => e.type === 'wire' && (e.ja || e.jb))); for (const e of rest) ids.delete(e.id);
+  for (let n = -1; n !== rest.size;) {
+    n = rest.size;
+    for (const e of rest) { if (rest.has(ENT(e.ja)) || rest.has(ENT(e.jb))) continue; rest.delete(e); const a = e.ja ? ids.has(e.ja) : ps.has(e.a), b = e.jb ? ids.has(e.jb) : e.sb ? ps.has(e.b) : a; if (a && b) ids.add(e.id); else if (a || b) out.push(e.id); }
   }
   return { ids: [...ids], out, ps };
 }
@@ -70,7 +76,7 @@ TOOLS.ktdup = () => {
   };
   const ks = () => Array.from({ length: v.n }, (_, i) => i + 1);
   // 外の記号への配線: となりの組を横切らないよう、縦に並べるなら横から、横に並べるなら縦から出す。決めてある折れる所は、元の線にそろえる
-  const outWire = (e, d) => { const m = { ...e, ...(e.rt ? {} : { rt: KT_DIRS[v.dir][1] ? 'vv' : 'hh' }) }; if (S.ps.has(e.a) && Number.isFinite(e.m)) m.m = e.m - (e.rt === 'vv' ? d.y : d.x); return m; };
+  const outWire = (e, d) => { if (e.ja || e.jb) return { ...e }; const m = { ...e, ...(e.rt ? {} : { rt: KT_DIRS[v.dir][1] ? 'vv' : 'hh' }) }; if (S.ps.has(e.a) && Number.isFinite(e.m)) m.m = e.m - (e.rt === 'vv' ? d.y : d.x); return m; };
   const warn = () => {
     const l = ks().map((k) => { const d = off(k); return { x0: box.x0 + d.x, x1: box.x1 + d.x, y0: box.y0 + d.y, y1: box.y1 + d.y }; }), t = 0.01 * z, w = [];
     if (page && l.some((b) => b.x0 < page.x0 - t || b.y0 < page.y0 - t || b.x1 > page.x1 + t || b.y1 > page.y1 + t)) w.push('用紙からはみ出します');
@@ -87,12 +93,12 @@ TOOLS.ktdup = () => {
     const ok = commit(() => {
       const clip = extract(S.ids), old = Object.keys(clip.ents);
       for (const k of ks()) {
-        const d = off(k), ids = insertClip(clip, d.x, d.y), at = {};
+        const d = off(k), ids = insertClip(clip, d.x, d.y), at = {}, wm = Object.fromEntries(old.map((o, i) => [o, ids[i]]));
         old.forEach((o, i) => {
           const s = clip.ents[o], e = ENT(ids[i]), f = ktDupText[e.type]; e.layer = s.layer; if (s.type === 'sym') at[s.p] = e.p;   // 今のレイヤーではなく、元と同じレイヤーに
           if (f) { const t = swap(s, k)[f]; if (t?.trim()) e[f] = t; else if (e.type === 'text') delete doc.ents[e.id]; else delete e[f]; }
         });
-        if (v.out) for (const o of S.out) { const e = outWire(ENT(o), d), id = nid('e'); if (e.m === undefined) delete e.m; doc.ents[id] = { ...e, id, a: at[e.a] || e.a, b: at[e.b] || e.b }; ids.push(id); }
+        if (v.out) for (const o of S.out) { const e = outWire(ENT(o), d), id = nid('e'); if (e.m === undefined) delete e.m; const x = doc.ents[id] = { ...e, id, a: at[e.a] || e.a, b: at[e.b] || e.b }; for (const [j, q] of [['ja', 'a'], ['jb', 'b']]) if (e[j]) { x[j] = wm[e[j]] || e[j]; x[q] = addPt(PT(e[q]).x + d.x, PT(e[q]).y + d.y, { anno: true }); } wm[o] = id; ids.push(id); }
         made.push(...ids);
       }
     });
@@ -133,8 +139,8 @@ TOOLS.ktdup = () => {
           else if (e.type === 'arc') { const c = Q(e.c), a = Q(e.a), b = Q(e.b); strokePreview({ type: 'arc', c, r: G.dist(a, c), a0: G.ang(G.sub(a, c)), a1: G.ang(G.sub(b, c)) }); }
         }
         if (v.out) for (const id of S.out) {
-          const e = outWire(ENT(id), d), at = ktSymAt(), r = (p) => { const s = ktShape(at.get(p)), q = S.ps.has(p) ? Q(p) : PT(p); return { x: q.x, y: q.y, w: s.w / 2 * z, h: s.h / 2 * z }; }, A = r(e.a), B = r(e.b);
-          ktDraw(e, COL.preview, false, null, ktWireParts(e, ktPath(A, B, e.rt || ktAuto(A, B), e.m, 0, 0, [0, 0], e.da, e.db), z));
+          const e = outWire(ENT(id), d), at = ktSymAt(), r = (p) => { const s = ktShape(at.get(p)), q = S.ps.has(p) ? Q(p) : PT(p); return { x: q.x, y: q.y, w: s.w / 2 * z, h: s.h / 2 * z }; }, dd = { a: e.da, b: e.db }, j = (q) => { const w = e['j' + q]; if (!w) return r(e[q]); const own = S.ids.includes(w) || S.out.includes(w), U = R.get(w); if (own) { dd[q] = ktOnPath(U.pts, PT(e[q])).flat ? 'ud' : 'lr'; return { ...Q(e[q]), w: 0, h: 0 }; } const n = ktOnPath(U.pts, Q(e[q])); dd[q] = n.flat ? 'ud' : 'lr'; return { ...n.p, w: 0, h: 0 }; }, A = j('a'), B = j('b');
+          ktDraw(e, COL.preview, false, null, ktWireParts(e, ktPath(A, B, e.rt || ktAuto(A, B), e.m, 0, 0, [0, 0], dd.a, dd.b, e.pa, e.pb), z));
         }
       }
     },

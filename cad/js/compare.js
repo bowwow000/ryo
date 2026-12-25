@@ -158,7 +158,7 @@ function selMovePts() {
   const frozen = frozenPts();
   for (const id of ids) for (const p of doc.ents[id].type === 'wire' ? ktFreeEnds(doc.ents[id]) : entPts(doc.ents[id])) if (doc.pts[p] && !doc.pts[p].fixed && !frozen.has(p)) pts.add(p);
   for (const k of sel) if (k[0] === 'p' && doc.pts[k.slice(2)] && !doc.pts[k.slice(2)].fixed) pts.add(k.slice(2));
-  return { ids, pts };
+  ktJoinPts(pts); return { ids, pts };
 }
 // Shift を押している間: 横だけ・縦だけに動かす
 let shiftHeld = false;

@@ -55,8 +55,8 @@ const ktLines = (s) => String(s || '').split('\n').filter((x) => x.trim());
 // ---------- 配線の通り道 ----------
 const ktFlip = (p) => ({ x: p.y, y: p.x });
 // A・B = { x, y, w, h（半分の大きさ） }。oa・ob = 出口のずれ、sh = [A 側, B 側] 自動のときに折れる位置をずらす量。戻り値 { pts, sa, sb（出る辺） }
-function ktPath(A, B, rt, m, oa = 0, ob = 0, sh = [0, 0], da, db) {
-  if (da || db) return ktSidePath(A, B, da, db, rt, m, oa, ob, sh);
+function ktPath(A, B, rt, m, oa = 0, ob = 0, sh = [0, 0], da, db, pa, pb) {
+  if (da || db) return ktSidePath(A, B, da, db, rt, m, oa, ob, sh, pa, pb);
   if (rt === 'vv' || rt === 'vh') {
     const f = (r) => ({ x: r.y, y: r.x, w: r.h, h: r.w }), r = ktPath(f(A), f(B), rt === 'vv' ? 'hh' : 'hv', m, oa, ob, sh), S = { l: 'd', r: 'u', d: 'l', u: 'r' };
     return { pts: r.pts.map(ktFlip), sa: S[r.sa], sb: S[r.sb], bend: r.bend };
@@ -73,11 +73,11 @@ function ktPath(A, B, rt, m, oa = 0, ob = 0, sh = [0, 0], da, db) {
   const ra = X >= A.x, rb = X >= B.x, ya = A.y + oa, yb = B.y + ob;
   return { pts: [out(A, ra, ya), { x: X, y: ya }, { x: X, y: yb }, out(B, rb, yb)], sa: ra ? 'r' : 'l', sb: rb ? 'r' : 'l', bend: true };
 }
-// つなぐ辺（l r u d）を決めた配線の道。da・db の片方だけなら、もう片方は一番すっきりする辺。m = 横線（vv）・縦線（hh）を通す位置
+// つなぐ辺（l r u d。「ud」のように書くとどちらか）を決めた配線の道。pa・pb = 辺の中心からずらす量（紙の mm）。da・db の片方だけなら、もう片方は一番すっきりする辺。m = 横線（vv）・縦線（hh）を通す位置
 const KT_U = { l: { x: -1, y: 0 }, r: { x: 1, y: 0 }, u: { x: 0, y: 1 }, d: { x: 0, y: -1 } };
-function ktSidePath(A, B, da, db, rt, m, oa, ob, sh) {
-  const z = ktZ(), g = 4 * z, free = !(B.w > 0), eps = 0.02 * z; let best = null;
-  const edge = (R, s, o) => { const u = KT_U[s]; return { x: R.x + u.x * R.w + Math.abs(u.y) * o, y: R.y + u.y * R.h + Math.abs(u.x) * o }; };
+function ktSidePath(A, B, da, db, rt, m, oa, ob, sh, pa, pb) {
+  const z = ktZ(), g = 4 * z, free = !(B.w > 0) && !db, fa = pa !== undefined || !(A.w > 0), fb = pb !== undefined || !(B.w > 0), eps = 0.02 * z; let best = null;
+  const edge = (R, s, o, q) => { const u = KT_U[s], h = Math.max(0, (u.x ? R.h : R.w) - 0.3 * z); if (q !== undefined) o = Math.max(-h, Math.min(h, q * z)); return { x: R.x + u.x * R.w + Math.abs(u.y) * o, y: R.y + u.y * R.h + Math.abs(u.x) * o }; };
   const tidy = (l) => {   // 重なった点・まっすぐ続く点を除く。来た道を戻る形は使わない
     const o = [];
     for (const p of l) {
@@ -93,11 +93,14 @@ function ktSidePath(A, B, da, db, rt, m, oa, ob, sh) {
     let s = plus + (p.length - 2) * 8 * z; for (let i = 0; i + 1 < p.length; i++) { s += G.dist(p[i], p[i + 1]); for (const R of [A, B]) if (hits(p[i], p[i + 1], R)) s += 1000 * z; }
     if (!best || s < best.s - 1e-6 * z) best = { s, pts: p, sa, sb };
   };
-  for (const sa of da ? [da] : ['r', 'l', 'u', 'd']) for (const sb of free ? [''] : db ? [db] : ['l', 'r', 'd', 'u']) {
-    const ua = KT_U[sa], ub = sb ? KT_U[sb] : null, P = edge(A, sa, oa), Q = sb ? edge(B, sb, ob) : { x: B.x, y: B.y }, P1 = G.add(P, G.mul(ua, g + sh[0])), Q1 = sb ? G.add(Q, G.mul(ub, g + sh[1])) : Q, fix = Number.isFinite(m) && (rt === 'hh' || rt === 'vv');
+  for (const sa of da || 'rlud') for (const sb of free ? [''] : db || 'lrdu') {
+    const ua = KT_U[sa], ub = sb ? KT_U[sb] : null, P = edge(A, sa, oa, pa), Q = sb ? edge(B, sb, ob, pb) : { x: B.x, y: B.y }, P1 = G.add(P, G.mul(ua, g + sh[0])), Q1 = sb ? G.add(Q, G.mul(ub, g + sh[1])) : Q, fix = Number.isFinite(m) && (rt === 'hh' || rt === 'vv');
     for (const [k, j, R] of [['x', 'y', 'w'], ['y', 'x', 'h']]) {   // k = 途中の線の位置を決める向き
       const facing = sb && ua[k] && ub[k] === -ua[k] && (Q[k] - P[k]) * ua[k] > 0;
-      if (facing && !fix && Math.abs(A[j] - B[j]) < eps) { put(sa, sb, [P, { [k]: Q[k], [j]: P[j] }]); continue; }
+      if (facing && !fix) {   // まっすぐ。片方だけ位置が決まっていれば、もう片方をそれに合わせる
+        const J = { x: 'w', y: 'h' }[j], v = fb && !fa ? Q[j] : P[j];
+        if (Math.abs(P[j] - Q[j]) < eps || (Math.abs(A[j] - B[j]) < (fa !== fb && !(A.w > 0 && B.w > 0) ? z : eps) && !(fa && fb) && [A, B].every((r) => !(r.w > 0) || Math.abs(v - r[j]) < r[J]))) { put(sa, sb, [{ [k]: P[k], [j]: v }, { [k]: Q[k], [j]: v }]); continue; }
+      }
       const lo = Math.max(ua[k] > 0 ? P[k] + 2 * z : -Infinity, ub?.[k] > 0 ? Q[k] + 2 * z : -Infinity), hi = Math.min(ua[k] < 0 ? P[k] - 2 * z : Infinity, ub?.[k] < 0 ? Q[k] - 2 * z : Infinity);
       const via = (v, plus) => { const at = (h) => ({ [k]: v, [j]: h }), p = ua[k] ? P : P1, q = !ub || ub[k] ? Q : Q1; put(sa, sb, [P, p, at(p[j]), at(q[j]), q, Q], plus); };
       if (fix) { if ((rt === 'hh') === (k === 'x') && lo <= hi) { const v = A[k] + m, c = Math.max(lo, Math.min(hi, v)); via(c, Math.abs(c - v) * 50); } continue; }
@@ -107,7 +110,7 @@ function ktSidePath(A, B, da, db, rt, m, oa, ob, sh) {
       if (ua[k] && (!ub || ub[j])) put(sa, sb, [P, { [k]: Q[k], [j]: P[j] }, Q]);   // 1 回だけ曲がる
     }
   }
-  if (!best) return Number.isFinite(m) ? ktSidePath(A, B, da, db, '', undefined, oa, ob, sh) : { ...ktPath(A, B, ktAuto(A, B, free), undefined, oa, ob, sh) };
+  if (!best) return Number.isFinite(m) ? ktSidePath(A, B, da, db, '', undefined, oa, ob, sh, pa, pb) : { ...ktPath(A, B, ktAuto(A, B, free), undefined, oa, ob, sh) };
   return { pts: best.pts, sa: best.sa, sb: best.sb, bend: best.pts.length > 3 };
 }
 function ktAuto(A, B, free) {
@@ -117,29 +120,65 @@ function ktAuto(A, B, free) {
 }
 let _kt = { sig: '', map: new Map() };
 const ktSymAt = () => { const m = new Map(); for (const id in doc.ents) { const e = doc.ents[id]; if (e.type === 'sym') m.set(e.p, e); } return m; };
+// 線の上で p にいちばん近い所 { p, flat（横の線か）, d }
+function ktOnPath(pts, p) {
+  let b = { p: pts[0], flat: true, d: Infinity };
+  for (let i = 0; i + 1 < pts.length; i++) { const q = G.segNearest(p, pts[i], pts[i + 1]).p, d = G.dist(p, q); if (d < b.d - 1e-9) b = { p: q, flat: Math.abs(pts[i].y - pts[i + 1].y) <= Math.abs(pts[i].x - pts[i + 1].x), d }; }
+  return b;
+}
+const ktTied = (e) => !!(e.sb || e.jb);   // b の端が、記号かほかの配線についている（行き先の線ではない）
+// 辺の上の空いている位置（紙の mm。中心 = 0）。lim = 中心からの限り、used = もう使っている位置
+function ktSlots(lim, used) {
+  for (let st = Math.min(3, lim), i = 0; i < 4 && st > 0; i++, st /= 2) { const l = []; for (let k = -Math.floor(lim / st + 1e-6); k * st <= lim + 1e-6; k++) if (used.every((u) => Math.abs(u - k * st) >= st * 0.6)) l.push(k * st); if (l.length) return l; }
+  return [0];
+}
 // 全部の配線の通り道 { 配線の id: { pts, rt, ... } }。同じ辺から出る線は少しずつ離す
+// 端が ja・jb（ほかの配線の id）のときは、その線の途中から直角に分かれる
 function ktRoutes() {
   const z = ktZ(), wires = [], at = ktSymAt(); let sig = z + '|';
   for (const [p, s] of at) { const q = doc.pts[p]; if (q) sig += p + s.k + q.x + ',' + q.y + ';'; }
-  for (const id in doc.ents) { const e = doc.ents[id]; if (e.type !== 'wire' || !doc.pts[e.a] || !doc.pts[e.b]) continue; wires.push(e); const b = doc.pts[e.b]; sig += `${id}:${e.a}>${e.b},${e.sb ? '' : b.x + ',' + b.y},${e.rt || ''},${e.m ?? ''},${e.da || ''}${e.db ? '>' + e.db : ''};`; }
+  for (const id in doc.ents) { const e = doc.ents[id]; if (e.type !== 'wire' || !doc.pts[e.a] || !doc.pts[e.b]) continue; wires.push(e); const a = doc.pts[e.a], b = doc.pts[e.b]; sig += `${id}:${e.a}>${e.b},${e.sb ? '' : b.x + ',' + b.y},${e.rt || ''},${e.m ?? ''},${e.da || ''}${e.pa ?? ''}>${e.db || ''}${e.pb ?? ''}${e.ja ? `${e.ja}@${a.x},${a.y}` : ''}/${e.jb || ''};`; }
   if (sig === _kt.sig) return _kt.map;
   const rect = (p) => { const s = at.get(p), q = doc.pts[p], S = s && ktShape(s); return { x: q.x, y: q.y, w: S ? S.w / 2 * z : 0, h: S ? S.h / 2 * z : 0 }; };
-  const L = wires.map((e) => { const A = rect(e.a), B = rect(e.b), rt = e.rt || ktAuto(A, B, !e.sb); return { e, A, B, rt, ...ktPath(A, B, rt, e.m, 0, 0, [0, 0], e.da, e.db) }; });
+  const L = wires.map((e) => ({ e, A: rect(e.a), B: rect(e.b) })), of = new Map(L.map((r) => [r.e.id, r]));
+  // 分かれる元の線を先に決めてから、その線の道を決める
+  const run = (path) => {
+    const done = new Map(), go = (r) => {
+      const e = r.e; if (done.has(e.id)) return done.get(e.id); done.set(e.id, null); const dirs = {};
+      for (const [j, R] of [['ja', 'A'], ['jb', 'B']]) { const up = e[j] && of.get(e[j]), q = up && go(up); if (!q) continue; const n = ktOnPath(q.pts, doc.pts[j === 'ja' ? e.a : e.b]); r[R] = { ...n.p, w: 0, h: 0 }; dirs[j] = n.flat ? 'ud' : 'lr'; }
+      const fix = e.rt && !Number.isFinite(e.m); r.rt = e.rt || ktAuto(r.A, r.B, !ktTied(e));
+      const o = path(r, (!fix && dirs.ja) || e.da, (!fix && dirs.jb) || e.db); done.set(e.id, o); return o;
+    };
+    L.forEach(go); return done;
+  };
+  run((r, da, db) => Object.assign(r, ktPath(r.A, r.B, r.rt, r.e.m, 0, 0, [0, 0], da, db, r.e.pa, r.e.pb)));
   const side = new Map(), add = (p, s, r, end) => { const k = p + s; if (!side.has(k)) side.set(k, []); side.get(k).push({ r, end }); };
-  for (const r of L) { add(r.e.a, r.sa, r, 'a'); if (r.e.sb) add(r.e.b, r.sb, r, 'b'); }
+  for (const r of L) { if (!r.e.ja) add(r.e.a, r.sa, r, 'a'); if (r.e.sb) add(r.e.b, r.sb, r, 'b'); }
   for (const [k, l] of side) {
     if (l.length < 2) continue;
     const s = k.slice(-1), lr = s === 'l' || s === 'r', far = (o) => { const R = o.end === 'a' ? o.r.B : o.r.A; return lr ? R.y : R.x; }, me = l[0].end === 'a' ? l[0].r.A : l[0].r.B, c = lr ? me.y : me.x;
     const straight = (o) => o.r.pts.length === 2, back = (o) => o.r.bend && o.r.sa === o.r.sb, v = (o) => (straight(o) ? c : back(o) ? 2 * c - far(o) : far(o));   // 折り返す線は、遠くへ行くほど外側
     l.sort((p, q) => v(p) - v(q) || (p.r.e.id < q.r.e.id ? -1 : 1));
-    const st = l.map((o, i) => (straight(o) ? i : -1)).filter((i) => i >= 0), mid = st.length ? (st[0] + st[st.length - 1]) / 2 : (l.length - 1) / 2;
-    const half = (lr ? me.h : me.w) - z, reach = Math.max(mid, l.length - 1 - mid), g = Math.min(3 * z, half / Math.max(reach, 0.5));
-    l.forEach((o, i) => { const f = (i - mid) * g; if (o.end === 'a' || !straight(o)) o.r[o.end === 'a' ? 'oa' : 'ob'] = f; });
+    const own = l.filter((o) => o.r.e['p' + o.end] !== undefined).map((o) => o.r.e['p' + o.end]), a = l.filter((o) => o.r.e['p' + o.end] === undefined);   // own = 位置を決めてある線
+    const st = a.map((o, i) => (straight(o) ? i : -1)).filter((i) => i >= 0), mid = st.length ? (st[0] + st[st.length - 1]) / 2 : (a.length - 1) / 2;
+    const half = (lr ? me.h : me.w) - z, reach = Math.max(mid, a.length - 1 - mid), g = Math.min(3 * z, half / Math.max(reach, 0.5)), put = a.map((_, i) => (i - mid) * g);
+    a.forEach((o, i) => {
+      if (own.some((u) => Math.abs(u * z - put[i]) < 0.7 * z)) { const f = ktSlots(half / z, [...own, ...put.filter((_, n) => n !== i).map((n) => n / z)]); put[i] = z * f.reduce((p, q) => (Math.abs(q * z - put[i]) < Math.abs(p * z - put[i]) ? q : p)); }
+      if (o.end === 'a' || !straight(o)) o.r[o.end === 'a' ? 'oa' : 'ob'] = put[i];
+    });
     for (const up of [true, false]) l.filter((o) => !straight(o) && far(o) > c === up).sort((p, q) => Math.abs(far(p) - c) - Math.abs(far(q) - c)).forEach((o, i) => { (o.r.sh ||= [0, 0])[o.end === 'a' ? 0 : 1] = i * 3 * z; });
   }
-  const map = new Map();
-  for (const r of L) map.set(r.e.id, { ...ktPath(r.A, r.B, r.rt, r.e.m, r.oa || 0, r.ob || 0, r.sh, ...(r.e.da || r.e.db ? [r.sa, r.sb] : [])), rt: r.rt, A: r.A });
+  const map = run((r, da, db) => { const keep = da || db; return { ...ktPath(r.A, r.B, r.rt, r.e.m, r.oa || 0, r.ob || 0, r.sh, keep ? (r.e.ja ? da : r.sa) : undefined, keep ? (r.e.jb ? db : ktTied(r.e) ? r.sb : undefined) : undefined, r.e.pa, r.e.pb), rt: r.rt, A: r.A }; });
   _kt = { sig, map }; return map;
+}
+// 線の途中につく端の点を、今の線の上へ（followAnno から）
+function ktSync() {
+  const l = Object.values(doc.ents).filter((e) => e.type === 'wire' && (e.ja || e.jb)); if (!l.length) return;
+  for (let i = 0; i < 5; i++) {
+    const m = ktRoutes(); let mv = 0; const to = (p, q) => { const o = doc.pts[p]; if (!o || !q) return; mv = Math.max(mv, G.dist(o, q)); o.x = q.x; o.y = q.y; };
+    for (const e of l) { const R = m.get(e.id); if (!R) continue; if (e.ja) to(e.a, R.pts[0]); if (e.jb) to(e.b, R.pts[R.pts.length - 1]); else if (!e.sb) { const b = doc.pts[e.b], a = doc.pts[e.a]; if (b.follow === e.a) to(e.b, { x: a.x + b.fx, y: a.y + b.fy }); } }
+    if (mv < 1e-9) return;
+  }
 }
 
 // ---------- 描く部品（図面の座標）{ lines: [[a, b]], tris, dots, dash, texts: [{ x, y(文字の下), s, h, al: l/c/r }] } ----------
@@ -171,7 +210,8 @@ function ktWireParts(e, R, z) {
   const o = ktEmpty(), p = R.pts; let best = 0, bl = -1;
   for (let i = 0; i + 1 < p.length; i++) { const d = G.dist(p[i], p[i + 1]); if (d > 1e-9) o.lines.push([p[i], p[i + 1]]); if (d > bl + 1e-6) { bl = d; best = i; } }
   if (bl > 0) ktMark(o, p[best], p[best + 1], ktCable(e.w), z);
-  if (!e.sb) {
+  for (const [j, q] of [['ja', p[0]], ['jb', p[p.length - 1]]]) if (e[j]) o.dots.push({ c: q, r: 0.75 * z });   // 分かれる所の ●
+  if (!ktTied(e)) {
     let i = p.length - 2; while (i > 0 && G.dist(p[i], p[i + 1]) < 1e-9) i--;
     const E = p[p.length - 1], u = G.norm(G.sub(E, p[i])), l = ktLines(e.to), H = 3, flat = Math.abs(u.x) >= Math.abs(u.y);
     if (e.arw) { const m = endMarks(E, u, 'arrow', 2.6 * z); o.lines.push(...m.lines); o.tris.push(...m.tris); o.dots.push(...m.dots); }
@@ -261,7 +301,7 @@ function ktRoomParts(e, P, z) {
   for (const id in doc.ents) {
     const x = doc.ents[id];
     if (x.type === 'room' && x.id !== e.id && x.ps.length < e.ps.length && x.ps.every((p) => own.has(p))) l.push(ktPartsBox(ktRoomParts(x, P, z)));
-    else if (e.fr && x.type === 'wire' && !x.sb && own.has(x.a)) { const R = ktRoutes().get(id); if (R) { const a = PT(x.a), b = P(x.a); l.push(ktPartsBox(ktShift(ktWireParts(x, R, z), b.x - a.x, b.y - a.y))); } }
+    else if (e.fr && x.type === 'wire' && !ktTied(x) && own.has(x.a)) { const R = ktRoutes().get(id); if (R) { const a = PT(x.a), b = P(x.a); l.push(ktPartsBox(ktShift(ktWireParts(x, R, z), b.x - a.x, b.y - a.y))); } }
   }
   const b = ktUnion(l), n = ktLines(e.n), H = 3, m = 4 * z, x0 = b.x0 - m, x1 = b.x1 + m, line = (...a) => o.lines.push([{ x: a[0], y: a[1] }, { x: a[2], y: a[3] }]);
   if (e.fr) {
@@ -318,6 +358,7 @@ function ktDraw(e, color, hi, at, parts) {
   if (o.dashed?.length) { ctx.setLineDash(dl); path(o.dashed); ctx.stroke(); }
   ctx.setLineDash([]);
   for (const t of o.tris) { ctx.beginPath(); t.forEach((p, i) => { const s = toS(p); if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); }); ctx.closePath(); ctx.fill(); }
+  for (const d of o.dots) { const s = toS(d.c); ctx.beginPath(); ctx.arc(s.x, s.y, Math.max(2, d.r * view.s), 0, TAU); ctx.fill(); }
   ctx.textBaseline = 'alphabetic';
   for (const t of o.texts) {
     const s = toS(t), fs = t.h * view.s; if (fs < 1.5) continue;
