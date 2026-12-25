@@ -588,16 +588,17 @@ function templateDialog() {
   const render = () => {
     const w = words(), q = w.length;
     const hit = TEMPLATES.filter((t) => tplMakerHit(t) && w.every((x) => hay(t).includes(x)));
-    if (cur && !hit.some((t) => t.id === cur)) { cur = null; show(null); }   // 見えていないものを入れないように
+    for (const b of dlg.querySelectorAll('.new, .ok')) b.disabled = tplEdit;
+    if (cur && (tplEdit || !hit.some((t) => t.id === cur && tplShown(t)))) { cur = null; show(null); }   // 見えていないものを入れないように
     list.innerHTML = tplGroups(hit, (t) => `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${rowName(t)}</span>${t.lock ? '' : `<b>${size(t)}</b>`}${t.memo ? `<i title="${escHtml(t.memo)}">※</i>` : ''}</label>`, !!q) || '<p class="note">見つかりません</p>';
     relabel();
-    list.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => { cur = r.value; useBs(); render(); show(cur); }));
+    list.querySelectorAll('input[name=t]').forEach((r) => r.addEventListener('change', () => { cur = r.value; useBs(); render(); show(cur); }));
     list.querySelectorAll('button[data-bs]').forEach((b) => b.addEventListener('click', (ev) => { ev.preventDefault(); cur = b.closest('label').querySelector('input').value; if (b.classList.contains('on')) return; tplBs.set(cur, +b.dataset.bs); render(); show(cur); }));   // 選んだ値をもう一度押したときは描き直さない（描き直すと dblclick が届かない）
     list.querySelectorAll('label').forEach((l) => l.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse') show(l.querySelector('input').value); }));
   };
   let before = null, tap = null;   // 1 つ前と今回に押したもの。見出し → 品 と続けて押したときを、品のダブルクリックと間違えない
   list.addEventListener('click', (ev) => { if (ev.target.tagName === 'INPUT' && ev.detail === 0) return; before = tap; tap = ev.target.closest('label')?.querySelector('input').value || null; }, true);
-  list.addEventListener('dblclick', (ev) => { const v = ev.target.closest('label')?.querySelector('input').value; if (v && v === before && v === tap) { cur = v; insertTemplate(pick(cur), false); } });
+  list.addEventListener('dblclick', (ev) => { if (tplEdit) return; const v = ev.target.closest('label')?.querySelector('input').value; if (v && v === before && v === tap) { cur = v; insertTemplate(pick(cur), false); } });
   form.bs.addEventListener('change', () => { tplBs.set(cur, +form.bs.value); render(); show(cur); });
   form.trim.addEventListener('change', () => { trimPick = form.trim.value; show(cur); });
   form.q.addEventListener('input', () => { useBs(); render(); if (cur) show(cur); });
