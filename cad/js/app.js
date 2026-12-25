@@ -506,7 +506,7 @@ function render() {
       drawText(e, isSel ? COL.sel : isHov ? COL.hover : lcol || COL.text, isSel || isHov);
       continue;
     }
-    if (isKt(e)) { ktDraw(e, isSel ? COL.sel : isHov ? COL.hover : lcol || COL.text, isSel || isHov); continue; }
+    if (isKt(e)) { if (tool?.grab === e.id) continue; ktDraw(e, isSel ? COL.sel : isHov ? COL.hover : lcol || COL.text, isSel || isHov); continue; }
     if (e.type === 'hatch') {
       drawHatch(hatchPolys(e), e, isSel ? COL.sel : isHov ? COL.hover : lcol || COL.hatch, isSel || isHov);
       continue;
@@ -1143,17 +1143,20 @@ TOOLS.select = () => {
   let st = null;
   const T = {
     hint: 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法: ダブルクリックで値を変更・右クリックで表示（端末・文字の向き・内側外側・角度）／線: 右クリックで矢印／右ボタンを押したままドラッグ: 画面を動かす・何もない所で短く押す: メニュー',
+    edge(k, sx, sy) { return !k || (k[0] === 'e' && ['sym', 'wire'].includes(ENT(k.slice(2)).type)) ? window.ktEdgeHit?.(sx, sy) || null : null; },
     down(ev, sx, sy) {
       if (ev.button !== 0) return;
-      let k = pick(sx, sy);
+      const add = ev.shiftKey || ev.ctrlKey || ev.metaKey, end = add ? null : ktEndHit(sx, sy);
+      if (end) { st = { mode: 'press', k: 'e:' + end.id, end: end.end, sx, sy, w: toW(sx, sy) }; redraw(); return; }   // 配線の端の ○
+      let k = pick(sx, sy); const edge = add ? null : T.edge(k, sx, sy); if (edge) k = 'e:' + edge.id;   // 記号のふち → 線の端
       const g = k && keyGroup(k), ks = g ? groupKeys(g) : [k];   // グループは全体を選ぶ
       if (g && !ks.includes(k)) k = ks.find((x) => x[0] === 'e') || k;
-      const add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
       if (k) {
         if (add) { const on = !sel.has(k); for (const x of ks) if (on) sel.add(x); else sel.delete(x); }
         else if (!sel.has(k)) { sel.clear(); for (const x of ks) sel.add(x); }
-        st = { mode: 'press', k, sx, sy, w: toW(sx, sy), add };
+        st = { mode: 'press', k, sx, sy, w: toW(sx, sy), add, ...(edge ? { end: edge.end } : {}) };
         followLayer(k);   // 触った図形のレイヤーを作図するレイヤーに
+        setHint(ktOneWire() ? KT_WIRE_HINT : T.hint);
       } else {
         if (!add) sel.clear();
         st = { mode: 'box', sx, sy, ex: sx, ey: sy, w0: toW(sx, sy) };   // 始点は図面の位置で覚える（自動スクロールしてもずれない）
@@ -1161,7 +1164,7 @@ TOOLS.select = () => {
       redraw();
     },
     move(sx, sy) {
-      if (!st) { hoverKey = pick(sx, sy); redraw(); return; }
+      if (!st) { const k = pick(sx, sy), edge = T.edge(k, sx, sy); hoverKey = edge ? 'e:' + edge.id : k; redraw(); return; }
       if (st.mode === 'press' && Math.hypot(sx - st.sx, sy - st.sy) > 4) beginDrag(st);
       if (st.mode === 'drag') dragTo(st, sx, sy);
       if (st.mode === 'box') { const s0 = toS(st.w0); st.sx = s0.x; st.sy = s0.y; st.ex = sx; st.ey = sy; }
@@ -1185,10 +1188,12 @@ TOOLS.select = () => {
     reset() { st = null; },
     abort() {   // 指 2 本の操作になったとき: 1 本目で動かしかけた分を戻す
       if (st && st.mode === 'drag' && st.before) { restore(st.before); reanalyze(); }
-      st = null; redraw();
+      st = null; hoverKey = snapNow = null; redraw();
     },
+    esc() { if (st?.kind !== 'ktend') return false; st = null; hoverKey = snapNow = null; redraw(); return true; },   // つなぎ直しをやめる
+    get grab() { return st?.kind === 'ktend' && st.moved ? st.eid : null; },   // つなぎ直している配線（元の線は描かない）
     draw() {
-      drawGroups();
+      drawGroups(); if (st?.kind === 'ktend') ktEndDraw(st); else if (!st || st.mode === 'press') window.ktEndMarks?.();
       if (!st || st.mode !== 'box') return;
       const x0 = Math.min(st.sx, st.ex), y0 = Math.min(st.sy, st.ey);
       const w = Math.abs(st.ex - st.sx), h = Math.abs(st.ey - st.sy);
@@ -1262,6 +1267,7 @@ function dragTo(st, sx, sy) {
   const w = toW(sx, sy);
   if (st.kind === 'dim') { setDimLabel(doc.cons[st.cid], w); return; }
   if (st.kind === 'ktbend') { ktBend(st, w); return; }
+  if (st.kind === 'ktend') { ktEndMove(st, sx, sy); return; }
   const prev = savePositions();
   if (st.kind === 'radius') {
     ENT(st.eid).r = Math.max(G.dist(w, PT(ENT(st.eid).c)), px(2));
@@ -1276,6 +1282,7 @@ function dragTo(st, sx, sy) {
   restorePositions(prev);
 }
 function endDrag(st) {
+  if (st.kind === 'ktend') { ktEndDrop(st); return; }
   snapNow = null;
   if (st.kind !== 'dim') { solveAll(); reanalyze(); }
   pushUndo(st.before);
