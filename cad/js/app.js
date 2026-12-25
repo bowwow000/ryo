@@ -506,6 +506,7 @@ function render() {
       drawText(e, isSel ? COL.sel : isHov ? COL.hover : lcol || COL.text, isSel || isHov);
       continue;
     }
+    if (isKt(e)) { ktDraw(e, isSel ? COL.sel : isHov ? COL.hover : lcol || COL.text, isSel || isHov); continue; }
     if (e.type === 'hatch') {
       drawHatch(hatchPolys(e), e, isSel ? COL.sel : isHov ? COL.hover : lcol || COL.hatch, isSel || isHov);
       continue;
@@ -1177,6 +1178,7 @@ TOOLS.select = () => {
       const [t, id] = splitKey(k);
       if (t === 'k' && isDim(doc.cons[id])) openDim(id);
       else if (t === 'e' && ENT(id).type === 'text') openTextEditor(PT(ENT(id).p), id);
+      else if (t === 'e' && isKt(ENT(id))) ktEdit(id);
       else if (t === 'e' && ENT(id).type === 'hatch') setTool('hatch', id);
       else if (t === 'e' && !entGrpId(id)) { for (const e of connectedEnts(id)) sel.add('e:' + e); redraw(); }
     },
@@ -1227,6 +1229,7 @@ function restorePositions(s) {
 function beginDrag(st) {
   const [t, id] = splitKey(st.k);
   st.mode = 'drag'; st.before = snapshot(); st.lock = new Set(); st.base = {};
+  if (t === 'e' && ktBeginDrag(st, id)) return;
   if (t === 'k') {
     if (isDim(doc.cons[id])) { st.kind = 'dim'; st.cid = id; } else st.mode = 'none';
     return;
@@ -1241,10 +1244,12 @@ function beginDrag(st) {
     if (kt === 'p') pts.add(kid);
     else if (kt === 'e' && doc.ents[kid]) {
       const e = doc.ents[kid];
+      if (e.type === 'wire') { ktFreeEnds(e).forEach((p) => pts.add(p)); continue; }   // 記号につないだ端は、記号が動いたときだけ動く
       for (const x of e.type === 'hatch' ? hatchEnts(e) : [kid]) if (doc.ents[x]) entPts(doc.ents[x]).forEach((p) => pts.add(p));
     }
   }
   for (const p of [...pts]) if (doc.pts[p].fixed) pts.delete(p);
+  if (!pts.size && keys.every((k) => ENT(k.slice(2))?.type === 'wire')) { st.mode = 'none'; return; }
   if (!pts.size) { st.mode = 'none'; toast('固定されているため動かせません'); return; }
   st.kind = 'move';
   const mv = blockMove(pts);
@@ -1256,11 +1261,12 @@ function beginDrag(st) {
 function dragTo(st, sx, sy) {
   const w = toW(sx, sy);
   if (st.kind === 'dim') { setDimLabel(doc.cons[st.cid], w); return; }
+  if (st.kind === 'ktbend') { ktBend(st, w); return; }
   const prev = savePositions();
   if (st.kind === 'radius') {
     ENT(st.eid).r = Math.max(G.dist(w, PT(ENT(st.eid).c)), px(2));
   } else {
-    const dx = w.x - st.w.x, dy = w.y - st.w.y;
+    const { dx, dy } = ktDragMove(st, w.x - st.w.x, w.y - st.w.y);
     for (const p in st.base) { const b = st.base[p]; PT(p).x = b.x + (b.mx ? dx : 0); PT(p).y = b.y + (b.my ? dy : 0); }
   }
   if (!st.slide && solveAll({ lock: st.lock, maxIt: 25 })) return;
@@ -1270,6 +1276,7 @@ function dragTo(st, sx, sy) {
   restorePositions(prev);
 }
 function endDrag(st) {
+  snapNow = null;
   if (st.kind !== 'dim') { solveAll(); reanalyze(); }
   pushUndo(st.before);
 }
@@ -2283,6 +2290,7 @@ TOOLS.mirror = () => {
           const e = ENT(id);
           doc.curLayer = e.layer || keepCur;   // 元の図形と同じレイヤーに作る
           if (e.type === 'hatch') continue;
+          if (isKt(e)) continue;   // 最後にまとめて
           if (e.type === 'text') { const q = refl(PT(e.p)); addText(addPt(q.x, q.y, { anno: true }), e.str, e.h, e.ang); continue; }
           if (e.type === 'line') emap[id] = addLine(mp(e.a), mp(e.b), e.cons);
           else if (e.type === 'circle') { const n = emap[id] = addCircle(mp(e.c), e.r, e.cons); addCon({ type: 'equal', e: id, f: n }); }
@@ -2293,6 +2301,7 @@ TOOLS.mirror = () => {
             emap[id] = addArc(mp(e.c), mp(e.b), mp(e.a), e.cons);
           }
         }
+        ktMirror(list, refl);
         // ハッチングは境界ごと選ばれていればミラー（円弧は向きが逆になる）
         for (const id of list) {
           const e = ENT(id);
@@ -2333,6 +2342,7 @@ TOOLS.paste = (after) => {
         const e = clipboard.ents[id]; const P = (pid) => ({ x: clipboard.pts[pid].x + off.x, y: clipboard.pts[pid].y + off.y });
         if (e.type === 'line') strokePreview({ type: 'line', a: P(e.a), b: P(e.b) });
         else if (e.type === 'text') drawText(e, COL.preview, false, P(e.p));
+        else if (isKt(e)) { ktGhost(e, P); continue; }
         else if (e.type === 'hatch') continue;
         else if (e.type === 'circle') strokePreview({ type: 'circle', c: P(e.c), r: e.r });
         else { const c = P(e.c), a = P(e.a), b = P(e.b); strokePreview({ type: 'arc', c, r: G.dist(a, c), a0: G.ang(G.sub(a, c)), a1: G.ang(G.sub(b, c)) }); }
@@ -2876,6 +2886,10 @@ const SVG = {
   measure: '<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',
   compare: '<path d="M4 6h7v12H4z"/><path d="M13 6h7v12h-7z" stroke-dasharray="3 2"/><path d="M12 3v18"/>',
   place: '<rect x="3" y="8" width="11" height="13" rx="1.5"/><path d="M10 8V4.5A1.5 1.5 0 0 1 11.5 3h8A1.5 1.5 0 0 1 21 4.5v10a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M8.5 11v7M6 15.5L8.5 18l2.5-2.5"/>',
+  ktsym: '<rect x="3" y="6" width="18" height="12"/><path d="M10 9v6M10 9h4M10 12h3M10 15h4"/>',
+  ktwire: '<rect x="2.5" y="13" width="7" height="7"/><rect x="14.5" y="4" width="7" height="7"/><path d="M6 13V7.5h8.5M8.5 9.5l2-4M11 9.5l2-4"/>',
+  ktleg: '<rect x="3" y="4" width="5" height="5"/><rect x="3" y="15" width="5" height="5"/><path d="M11 6.5h10M11 17.5h10M3 12h18"/>',
+  ktcab: '<path d="M3 7h18M3 17h18M10 9.5l2-5M13 9.5l2-5M8 19.5l2-5"/>',
   recommend: '<rect x="3" y="3" width="10" height="18" rx="1.5"/><circle cx="8" cy="8" r="2"/><circle cx="8" cy="15" r="1.5"/><path d="M15 13l2.5 2.5L22 10"/>',
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${SVG[k] || `<path d="${GLYPH[k]}"/>`}</svg>`;
@@ -2922,6 +2936,12 @@ const RIBBON = [
     { id: 'compare', label: '比較', icon: 'compare', tool: 'compare', tip: '重ねた2つの図面の、片方にしかない線を色分け' },
     { id: 'place', label: 'おすすめ配置', lines: 'おすすめ<br>配置', icon: 'place', tool: 'place', tip: '離れている2つの錠ケースを、扉の先端と高さ（レバー・シリンダーなど）を合わせて重ねる。前のストライクの元穴が見えるかも分かり、上下にずらせる' },
     { id: 'recommend', label: 'おすすめエスカ', lines: 'おすすめ<br>エスカ', icon: 'recommend', tool: 'recommend', tip: '重ねた2つの錠ケースから、前の穴が隠れるエスカッションを選ぶ・自作する（LA→AU・AU→LA の向きを選べる）' },
+  ] },
+  { group: '系統図', items: [
+    { id: 'ktsym', label: '記号', icon: 'ktsym', tool: 'ktsym', tip: '電気錠・リーダー・制御盤などの記号を選んで置く（ダブルクリックで文字や名前を変更）' },
+    { id: 'ktwire', label: '配線', icon: 'ktwire', tool: 'ktwire', tip: '記号 → 記号と押して線でつなぐ。何もない所を押すと「XA-02へ」のように行き先を書ける' },
+    { id: 'ktleg', label: '凡例', icon: 'ktleg', act: () => ktLegendAct(), tip: '図で使った記号と配線種の一覧を置く。記号や配線を増やすと、自動で変わる' },
+    { id: 'ktcab', label: '配線種', icon: 'ktcab', act: () => ktCableDialog(), tip: '配線種の名前・斜線の数・線に付ける文字を決める' },
   ] },
   { group: '編集', items: [
     { id: 'undo', label: '元に戻す', lines: '元に<br>戻す', icon: 'undo', act: undo, key: 'Ctrl+Z' },

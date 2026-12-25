@@ -37,6 +37,7 @@ function shapeMenu(sx, sy, x, y) {
   if (k && isDim(doc.cons[k.slice(2)])) { dimMenu(k.slice(2), x, y); return true; }
   const kp = nearPt(sx, sy, 10); if (kp) { pointMenu(kp, x, y); return true; }
   const ke = pick(sx, sy, { pts: false, glyphs: false, dims: false });
+  if (ke && isKt(ENT(ke.slice(2)))) { ktMenu(ke.slice(2), x, y); return true; }
   if (ke && ke[0] === 'e' && isGeo(ENT(ke.slice(2)))) { lineMenu(ke.slice(2), x, y); return true; }
   return false;
 }
@@ -50,7 +51,7 @@ const CTX_MORE = [
 ];
 // 登録できるもの: 上のメニューの全部のボタン + コピーなど。3D 版の中のスケッチでは使えないものを除く
 const ctxGroups = () => [...RIBBON.map((g) => ({ group: g.group, items: g.group === '編集' ? [...g.items, ...CTX_MORE] : g.items }))]
-  .filter((g) => !EMBED || !['ファイル', '重ね合わせ'].includes(g.group)).map((g) => ({ ...g, items: g.items.filter((it) => !EMBED || it.id !== 'hatch') }));
+  .filter((g) => !EMBED || !['ファイル', '重ね合わせ', '系統図'].includes(g.group)).map((g) => ({ ...g, items: g.items.filter((it) => !EMBED || it.id !== 'hatch') }));
 const ctxLoad = () => { const v = safeJSON(localStorage.getItem(ctxKey())); return Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string'))] : [...CTX_FIRST]; };
 const ctxSave = (l) => { try { if (l.join() === CTX_FIRST.join()) localStorage.removeItem(ctxKey()); else localStorage.setItem(ctxKey(), JSON.stringify(l)); } catch { toast('メニューの中身を保存できませんでした'); } };
 // 今は押しても何も起きないものは薄くする

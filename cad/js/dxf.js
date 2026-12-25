@@ -35,7 +35,7 @@ function exportDXF(opts) {
   g(0, 'ENDSEC');
 
   g(0, 'SECTION'); g(2, 'ENTITIES');
-  const line = (a, b, layer) => { g(0, 'LINE'); g(8, layer); g(10, num(a.x)); g(20, num(a.y)); g(30, 0); g(11, num(b.x)); g(21, num(b.y)); g(31, 0); };
+  const line = (a, b, layer, lt) => { g(0, 'LINE'); g(8, layer); if (lt) g(6, lt); g(10, num(a.x)); g(20, num(a.y)); g(30, 0); g(11, num(b.x)); g(21, num(b.y)); g(31, 0); };
   // 端の印（矢印・斜線・黒丸）
   const marks = (m, layer) => {
     for (const [a, b] of m.lines) line(a, b, layer);
@@ -64,6 +64,13 @@ function exportDXF(opts) {
           g(12, num(r.x)); g(22, num(r.y)); g(32, 0); g(13, num(r.x)); g(23, num(r.y)); g(33, 0);
         }
       } else for (const [p, q] of hatchLines(e, 20000)) line(p, q, lname(e));
+      continue;
+    }
+    if (isKt(e)) {   // 系統図は線と文字に分けて出力
+      const o = ktParts(e), l = lname(e);
+      for (const [a, b] of o.lines) line(a, b, l, o.dash && 'DASHED'); for (const [a, b] of o.dashed || []) line(a, b, l, 'DASHED');
+      marks({ lines: [], tris: o.tris, dots: o.dots }, l);
+      for (const t of o.texts) { g(0, 'TEXT'); g(8, l); g(10, num(ktTextX(t)[0])); g(20, num(t.y)); g(30, 0); g(40, num(t.h)); g(1, t.s); if (t.al !== 'l') { g(72, t.al === 'c' ? 1 : 2); g(11, num(t.x)); g(21, num(t.y)); g(31, 0); } }
       continue;
     }
     if (e.type === 'text') {

@@ -11,10 +11,11 @@ const saveRibPins = () => { try { localStorage.setItem(ribKey(), JSON.stringify(
 // 減らしたときに残す順（書いていない品は、並びの順でこのあと）
 const RIB_FIRST = {
   ファイル: ['save', 'open', 'tpl', 'print'], 作成: ['line', 'rect', 'circle', 'text'], 修正: ['trim', 'tidy', 'offset', 'fillet'],
+  系統図: ['ktsym', 'ktwire', 'ktleg', 'ktcab'],
   拘束: ['con-hv', 'con-coin', 'con-coll', 'con-fix'], 重ね合わせ: ['place', 'recommend', 'overlay', 'move'], 編集: ['undo', 'redo', 'del', 'fit'],
 };
 // 減らす順。使う回数が少ない欄から
-const RIB_SHRINK = ['拘束', '重ね合わせ', 'ファイル', '検査', '鍵屋', '修正', '作成', '選択', '編集'];   // 検査・鍵屋は 3D 版の欄
+const RIB_SHRINK = ['系統図', '拘束', '重ね合わせ', 'ファイル', '検査', '鍵屋', '修正', '作成', '選択', '編集'];   // 検査・鍵屋は 3D 版の欄
 
 // カーソルを乗せると、ボタンの下にすぐ出る注釈（タッチでは出さない）
 function ribbonTip(b, it) {
@@ -32,7 +33,7 @@ function ribbonTip(b, it) {
 function buildRibbon() {
   const root = $('#ribbon-groups');
   for (const g of RIBBON) {
-    if (EMBED && ['ファイル', '重ね合わせ'].includes(g.group)) continue;
+    if (EMBED && ['ファイル', '重ね合わせ', '系統図'].includes(g.group)) continue;
     const gEl = document.createElement('div'); gEl.className = 'rgroup';
     const items = document.createElement('div'); items.className = 'ritems';
     for (const it of g.items) {
@@ -65,7 +66,7 @@ function fitRibbon() {
   // 固定した欄は減らさない。固定しすぎて入りきらない分は、横に送って見る
   shrink: for (const max of [8, 6, 4, 3, 2, 1]) for (const n of RIB_SHRINK) {
     if (!over()) break shrink;
-    const g = by(n); if (g && !ribPins.groups.includes(n)) ribbonShow(g, max);
+    const g = by(n); if (g && !ribPins.groups.includes(n)) ribbonShow(g, n === '系統図' && max < 5 ? Math.max(1, max - 1) : max);   // 系統図は先に減らして、ほかの欄を残す
   }
   ribbonActive();
 }

@@ -20,7 +20,7 @@ function pickBox(pick, N) {
   const xs = [], ys = [], put = (x, y) => { xs.push(x); ys.push(y); }, th = settings.textH * N, vis = ptStates().vis;
   for (const id of pick.ents) {
     const e = ENT(id); if (e.type === 'circle') { const c = PT(e.c); put(c.x - e.r, c.y - e.r); put(c.x + e.r, c.y + e.r); }
-    else if (e.type === 'hatch') hatchPolys(e).flat().forEach((p) => put(p.x, p.y)); else for (const p of entSamples(e, 16)) put(p.x, p.y);
+    else if (e.type === 'hatch') hatchPolys(e).flat().forEach((p) => put(p.x, p.y)); else for (const p of isKt(e) ? ktCorners(e) : entSamples(e, 16)) put(p.x, p.y);
   }
   for (const id of pick.dims) {
     const c = doc.cons[id], g = c.noPrint || !conVisible(c, vis) ? null : dimGeom(c, th / 3); if (!g) continue;
@@ -101,6 +101,13 @@ function buildPrintSVG(L, color = {}) {
       const { c, r, a0, sweep } = arcInfo(e); arcEl(c, r, a0, e.type === 'circle' ? TAU : sweep, lw);
     }
     dash = '';
+  }
+  for (const e of ents) {   // 系統図
+    if (!isKt(e)) continue;
+    ink = inkOf(entLayer(e)); const o = ktParts(e), DASH = ' stroke-dasharray="1.6 1"';
+    dash = o.dash ? DASH : ''; for (const [a, b] of o.lines) lineEl(a, b, 0.25); dash = DASH; for (const [a, b] of o.dashed || []) lineEl(a, b, 0.25); dash = '';
+    marks({ lines: [], tris: o.tris, dots: o.dots }, 0.25);
+    for (const t of o.texts) out.push(`<text x="${X(t)}" y="${Y(t)}" font-size="${+(t.h / N).toFixed(3)}" fill="${ink}" text-anchor="${{ l: 'start', c: 'middle', r: 'end' }[t.al]}">${esc(t.s)}</text>`);
   }
   for (const e of ents) {
     if (e.type !== 'text') continue;

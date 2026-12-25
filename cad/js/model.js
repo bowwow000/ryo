@@ -4,7 +4,7 @@
 //   pts : { id: {id, x, y, fixed?, user?, bk?, row?} }      原点は 'O'
 //         bk = まとまり（形は変えず、左右に一緒に動く点の組）/ row = 上下に一緒に動く組（まとまりをまたぐ）
 //   ents: { id: {id, type:'line', a, b, cons} | {type:'circle', c, r} | {type:'arc', c, a, b}
-//          | {type:'text', p, str, h, ang} }
+//          | {type:'text', p, str, h, ang} | 系統図の sym・wire・legend（keito.js） }
 //         円弧は中心 c から a → b へ反時計回り
 //   cons: { id: {id, type, p?, q?, e?, f?, g?, v?, pos?, ...} }
 //         p,q = 点の参照 / e,f,g = 図形の参照 / v = 寸法値
@@ -125,8 +125,8 @@ const DIM_TYPES = new Set(['dist', 'hdist', 'vdist', 'pldist', 'rad', 'dia', 'an
 const isDim = (c) => DIM_TYPES.has(c.type);
 const isCirc = (e) => e && (e.type === 'circle' || e.type === 'arc');
 
-function entPts(e) { return e.type === 'line' ? [e.a, e.b] : e.type === 'circle' ? [e.c] : e.type === 'text' ? [e.p] : e.type === 'hatch' ? [] : [e.c, e.a, e.b]; }
-const isGeo = (e) => e && e.type !== 'text' && e.type !== 'hatch';
+function entPts(e) { return e.type === 'line' ? [e.a, e.b] : e.type === 'circle' ? [e.c] : e.type === 'text' || e.type === 'sym' || e.type === 'legend' ? [e.p] : e.type === 'wire' ? [e.a, e.b] : e.type === 'hatch' ? [] : [e.c, e.a, e.b]; }
+const isGeo = (e) => e && e.type !== 'text' && e.type !== 'hatch' && !isKt(e);
 const hatchEnts = (h) => h.loops.flat().map((x) => x.e);
 
 // ---------- 文字の大きさ ----------
@@ -168,6 +168,7 @@ function conEnts(c) { const r = []; for (const k of ENT_FIELDS) if (c[k]) r.push
 
 // ---------- 図形上の最近点・交点 ----------
 function nearestOnEnt(e, p) {
+  if (isKt(e)) return ktNearest(e, p);
   if (e.type === 'hatch') {
     const polys = hatchPolys(e);
     if (!polys.length) return { p, d: Infinity };
@@ -226,6 +227,7 @@ function entIntersections(e1, e2) {
 
 // 図形上のサンプル点（範囲選択・描画用）
 function entSamples(e, n = 32) {
+  if (isKt(e)) return ktSamples(e);
   if (e.type === 'line') return [PT(e.a), PT(e.b)];
   if (e.type === 'text') { const c = textCorners(e); return [...c, c[0]]; }
   if (e.type === 'hatch') { const ps = hatchPolys(e); return ps.length ? [...ps[0], ps[0][0]] : []; }
@@ -236,6 +238,7 @@ function entSamples(e, n = 32) {
 }
 // ---------- 整理（不要な点・壊れた拘束を消す） ----------
 function cleanup() {
+  ktCleanup();
   for (const id in doc.ents) {
     const e = doc.ents[id];
     if (entPts(e).some((p) => !doc.pts[p])) { delete doc.ents[id]; continue; }
@@ -344,7 +347,8 @@ function extract(entIds, loose = []) {
     if (conEnts(c).every((e) => ents[e]) && conPts(c).every((p) => pts[p]) && (conEnts(c).length || conPts(c).length)) cons[id] = JSON.parse(JSON.stringify(c));
   }
   for (const id in pts) { delete pts[id].fixed; if (id === 'O') pts[id].id = 'O'; }
-  return { pts, ents, cons };
+  const ktc = ktExtract(ents, pts);
+  return { pts, ents, cons, ...(ktc ? { ktc } : {}) };
 }
 // after = レイヤーごとのコピーのとき、どのレイヤーの下に入れるか（省略でいちばん下）
 function insertClip(clip, dx, dy, after) {
@@ -367,6 +371,7 @@ function insertClip(clip, dx, dy, after) {
     const nidv = nid('e'); e.id = nidv; e.layer = lay(e.layer); doc.ents[nidv] = e; emap[id] = nidv; newIds.push(nidv);
   }
   for (const id of newIds) { const e = doc.ents[id]; if (e.type === 'hatch') e.loops = e.loops.map((l) => l.map((x) => ({ e: emap[x.e], r: x.r }))); }
+  ktPaste(clip, newIds);
   for (const id in clip.cons) {
     const c = JSON.parse(JSON.stringify(clip.cons[id])); delete c.id;
     for (const k of PT_FIELDS) if (c[k]) c[k] = map[c[k]];
@@ -383,7 +388,7 @@ function docBBox(includeOrigin = true) {
     const e = doc.ents[id];
     if (!entVisible(e)) continue;
     if (e.type === 'circle') { const c = PT(e.c); addP({ x: c.x - e.r, y: c.y - e.r }); addP({ x: c.x + e.r, y: c.y + e.r }); }
-    else for (const p of entSamples(e, 16)) addP(p);
+    else for (const p of isKt(e) ? ktCorners(e) : entSamples(e, 16)) addP(p);
   }
   const pl = userPtLayers();
   for (const id in doc.pts) if ((doc.pts[id].user && layerById(pl.get(id)).visible !== false) || (includeOrigin && id === 'O')) addP(doc.pts[id]);

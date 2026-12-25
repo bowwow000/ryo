@@ -156,7 +156,7 @@ function selMovePts() {
   const ids = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2)).filter((id) => doc.ents[id]);
   const pts = new Set();
   const frozen = frozenPts();
-  for (const id of ids) for (const p of entPts(doc.ents[id])) if (doc.pts[p] && !doc.pts[p].fixed && !frozen.has(p)) pts.add(p);
+  for (const id of ids) for (const p of doc.ents[id].type === 'wire' ? ktFreeEnds(doc.ents[id]) : entPts(doc.ents[id])) if (doc.pts[p] && !doc.pts[p].fixed && !frozen.has(p)) pts.add(p);
   for (const k of sel) if (k[0] === 'p' && doc.pts[k.slice(2)] && !doc.pts[k.slice(2)].fixed) pts.add(k.slice(2));
   return { ids, pts };
 }
@@ -212,6 +212,7 @@ TOOLS.move = () => {
           else if (e.type === 'circle') strokePreview({ type: 'circle', c: P(e.c), r: e.r });
           else if (e.type === 'arc') { const c = P(e.c), a = P(e.a), b = P(e.b); strokePreview({ type: 'arc', c, r: G.dist(a, c), a0: G.ang(G.sub(a, c)), a1: G.ang(G.sub(b, c)) }); }
           else if (e.type === 'text') drawText(e, COL.preview, false, P(e.p));
+          else if (isKt(e)) ktGhost(e, P);
         }
         strokePreview({ type: 'line', a: base, b: cur }, '#ff8a00', [5, 4]);
         dotS(base, '#ff8a00');

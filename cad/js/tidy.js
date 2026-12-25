@@ -27,7 +27,7 @@ function tidyAnalyze(ids) {
   for (const id in doc.cons) for (const e of conEnts(doc.cons[id])) prot.add(e);
   for (const id in doc.ents) { const e = doc.ents[id]; if (e.type === 'hatch') for (const x of hatchEnts(e)) prot.add(x); }
   const scope = (ids || Object.keys(doc.ents)).map((id) => doc.ents[id])
-    .filter((e) => e && !e.cons && !prot.has(e.id) && entEditable(e) && !entLayer(e).frame && e.type !== 'hatch');
+    .filter((e) => e && !e.cons && !prot.has(e.id) && entEditable(e) && !entLayer(e).frame && e.type !== 'hatch' && !isKt(e));
   if (!scope.length) return res;
   const geoAll = Object.values(doc.ents).filter((e) => !e.cons && entVisible(e) && (e.type === 'line' || e.type === 'arc' || e.type === 'circle'));
 
@@ -326,7 +326,7 @@ const TIDY_ROW_H = 50, TIDY_HOLE_GAP = 18;
 function tidyBlocks(res, ids) {
   const skip = new Set(['text', 'aux', 'center', 'hatch', 'table', 'dup'].flatMap((k) => res[k]));
   const held = new Set(); for (const id in doc.cons) { const c = doc.cons[id]; for (const p of conPts(c)) held.add(p); for (const x of conEnts(c)) for (const p of entPts(doc.ents[x])) held.add(p); }
-  const mine = (ids || Object.keys(doc.ents)).map((id) => doc.ents[id]).filter((e) => e && e.type !== 'hatch' && !e.cons && !entLayer(e).frame && !entLayer(e).locked && entPts(e).every((p) => p !== 'O' && !doc.pts[p].bk && !doc.pts[p].fixed && !held.has(p)));
+  const mine = (ids || Object.keys(doc.ents)).map((id) => doc.ents[id]).filter((e) => e && e.type !== 'hatch' && !isKt(e) && !e.cons && !entLayer(e).frame && !entLayer(e).locked && entPts(e).every((p) => p !== 'O' && !doc.pts[p].bk && !doc.pts[p].fixed && !held.has(p)));
   const pre = (e) => { const n = entLayer(e).name, i = n.indexOf(':'); return i > 0 ? n.slice(0, i) : ''; };
   const out = [];
   for (const key of new Set(mine.map(pre))) {   // 重ねた図面（「AU:…」のレイヤー）は図面ごと
