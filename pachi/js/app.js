@@ -2,7 +2,7 @@
 // 画面と操作。つながりの計算は core.js、部品の見た目は parts.js
 // ============================================================
 import * as TH from '#three';
-import { Model, DEF, S, isPlate, slotW, mate } from '#core';
+import { Model, DEF, S, isPlate, slotW } from '#core';
 import { COLORS, NAMES, geometry, material } from '#parts';
 import { SAMPLES } from '#samples';
 import { sound, snap, pop } from './sound.js';
@@ -41,7 +41,7 @@ function commit(act, extraSnap) {   // act で形を変え、つながりが増�
   changed(); return true;
 }
 function swapTo(from, to) { if (!from.length) return; to.push(model.dump()); model = Model.load(from.pop()); pop(); changed(); }
-function changed() { sync(); hover = null; refresh(); clearTimeout(saved); saved = setTimeout(save, 300); }
+function changed() { rev++; sync(); hover = null; refresh(); clearTimeout(saved); saved = setTimeout(save, 300); }
 function save() { store.set('now', model.dump()); store.set('set', { tool, jointT, color, sound: sound.on }); }
 
 function sync(jump) {
@@ -97,10 +97,11 @@ function target(e, type) {
   for (const s of list) { const c = screen(s.w.p.clone().addScaledVector(s.w.o, 1)), d = Math.hypot(c[0] - e.x, c[1] - e.y) + (x ? 0 : c[2] * 4); if (d < bd) { bd = d; best = s; } }
   return best;
 }
+let rev = 0, tried = {};   // 同じ所を指している間は、ためした結果を使い回す
 function choose(id, slot, type) {
   const o = model.options(id, slot, type, jointT); if (!o.length) return null;
-  let i = 0, top = 0.35; o.forEach((c, k) => { if (!c.bad && c.score > top + 0.05) { top = c.score; i = k; } });
-  const auto = top > 0.35; i = auto ? i + extra : pref + extra; i %= o.length;
+  const key = [id, slot, type, jointT, rev].join(); if (tried.key !== key) tried = { key, i: o.length > 1 || o[0].score > 0 ? model.closing(id, slot, o) : -1 };
+  let i = tried.i; const auto = i >= 0; i = auto ? i + extra : pref + extra; i %= o.length;
   if (!auto && !extra && o[i].bad) { const k = o.findIndex((c) => !c.bad); if (k >= 0) i = k; }
   return { opt: o[i], n: o.length };
 }
@@ -151,7 +152,7 @@ function act() {
   });
 }
 const sameOpt = (a, b) => a.parts.every((p, i) => p.p.distanceTo(b.parts[i].p) < 1e-3 && Math.abs(p.q.dot(b.parts[i].q)) > 0.9999);
-function turn() { if (drag?.on) { drag.flip = !drag.flip; dragTo(); return; } if (hover?.t && model.options(hover.t.x.id, hover.t.i, +tool, jointT).some((o) => !o.bad && o.score > 0.35)) extra++; else { pref = (pref + extra + 1) % 12; extra = 0; } refresh(); }
+function turn() { if (drag?.on) { drag.flip = !drag.flip; dragTo(); return; } if (hover?.t && tried.i >= 0) extra++; else { pref = (pref + extra + 1) % 12; extra = 0; } refresh(); }
 
 // ---------- つかんで動かす ----------
 function grab(e, x) {
@@ -170,9 +171,8 @@ function dragTo() {
   const so = other.map((s) => screen(s.w.p));
   for (const a of mine) { const c = screen(a.w.p); other.forEach((b, i) => { if (isPlate(a.x.type) === isPlate(b.x.type)) return; const d = Math.hypot(c[0] - so[i][0], c[1] - so[i][1]) + (1 + a.w.o.dot(b.w.o)) * 5; if (d < bd) { bd = d; best = { a, b }; } }); }
   if (best) {
-    const { a, b } = best, f = (a.w.n.dot(b.w.n) < 0) !== drag.flip, to = mate(b.w, a.x.type, a.i, f), dq = to.q.clone().multiply(a.x.q.clone().invert()), c = a.x.p.clone();
-    const mv = [...drag.ids].map((id) => { const y = model.get(id); return { type: y.type, y, p: y.p.clone().sub(c).applyQuaternion(dq).add(to.p), q: dq.clone().multiply(y.q) }; });
-    if (!model.hits(mv, drag.ids)) { for (const m of mv) { m.y.p.copy(m.p); m.y.q.copy(m.q); } drag.join = { a, b, f }; }
+    const { a, b } = best, f = (a.w.n.dot(b.w.n) < 0) !== drag.flip, d = model.dock(drag.ids, a, b, f);
+    if (d) { for (const m of d.moved) { m.y.p.copy(m.p); m.y.q.copy(m.q); } drag.join = { a, b, f, bend: d.b }; }
   }
   drag.text = drag.join ? '放すとつながる。R で向きを変える' : '矢印キーで回せる'; say(drag.text);
   ghost.clear(); if (drag.join) show([drag.join.b.x], hiMat); dirty = true;
@@ -180,7 +180,7 @@ function dragTo() {
 function drop() {
   const d = drag; drag = null; ctl.enabled = true;
   if (d.on) {
-    if (d.join) { const { a, b, f } = d.join; model.link(a.x, a.i, b.x, b.i, f); }
+    if (d.join) { const { a, b, f, bend } = d.join; model.link(a.x, a.i, b.x, b.i, f, bend); }
     model.weld(d.ids); undo.push(d.before); redo.length = 0; const n = links(model) - (d.alone ? d.n - DEFlinks(d) : d.n); if (n > 0) snap(n); changed();
   } else refresh();
 }

@@ -1,6 +1,7 @@
 // 図解の「遊び方」。絵は、実際に部品を組んで描くので、部品の形を変えても合う
 import { Vector3, Quaternion, PerspectiveCamera } from '#three';
 import { Model, slotW } from '#core';
+import { SAMPLES } from '#samples';
 
 const flat = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2), VIEW = new Vector3(0.85, 0.75, 1.1);
 const start = () => { const m = new Model(); return [m, m.add(1, 'red', new Vector3(), flat)]; };
@@ -31,6 +32,9 @@ export function guide(picture) {
     return { m, q: m.add(2, 'green', o.p.clone().addScaledVector(w.w.o, gap), o.q) };
   };
   const apart = join(8), joined = join(0);
+  const house = SAMPLES.find((s) => s.name === 'おうち'), roof = house.make(), open = house.make();   // 屋根の間のつなぎ部品だけを抜いた形
+  for (const x of [...open.parts.values()]) if (x.type === 5 && x.links.every((l) => open.get(l.id).type === 2)) open.remove(x.id);
+  const gap = open.freeSlots(open.parts.keys(), true).sort((u, v) => v.w.p.x + v.w.p.z - u.w.p.x - u.w.p.z)[0].w.p;
   const off = pair(6, true); off.m.remove(off.b.id);
 
   const mouse = (b) => `<svg viewBox="0 0 48 72" aria-hidden="true"><rect x="5" y="5" width="38" height="62" rx="19" fill="#fff" stroke="#17264a" stroke-width="4"/>${{ l: '<path d="M22 7v22H7v-5A17 17 0 0 1 22 7z" fill="#1d5fe0"/>', r: '<path d="M26 7v22h15v-5A17 17 0 0 0 26 7z" fill="#1d5fe0"/>', w: '<rect x="19" y="14" width="10" height="20" rx="5" fill="#1d5fe0"/>' }[b]}</svg>`;
@@ -40,6 +44,7 @@ export function guide(picture) {
     + step('前と後ろを入れかえる', '付いている 5番・6番を押すと、反対側に向きます。もう一度押すと戻ります。', shot(f6.m, 'つなぎ部品を押す', f6.j.p), shot(d6.m, '反対側に向く'))
     + step('三つまたを回す', '7番を選んで、付いている 7番を押します。押すたびに、板と枝の向きが順に変わります。', shot(spin[0].m, '押す', spin[0].j.p), shot(spin[1].m, '押す', spin[1].j.p), shot(spin[2].m, '順に変わる'))
     + step('箱をつくる', '6番を選び、Shift を押しながらふちを押すと、空いているふち全部に一度で付きます。', shot(one, 'Shift + 押す', edge(a, 1)), shot(box(4), '4 枚いっぺんに'))
+    + step('屋根をとじる', '壁の上に 5番で三角を付けると、内側に倒れます。三角のふちに 5番を付けると、板が自分で動いてつながります。', shot(open, '三角のふちを押す', gap), shot(roof, '動いてとじる'))
     + step('合体する', '「動かす」でつかんで近づけると、つながります。片方に、つなぎ部品を付けておきます。つかんでいる間は矢印キーで回せます。', shot(apart.m, 'つかんで近づける', apart.q.p), shot(joined.m, '放すと合体'))
     + step('はずす', '右クリックするか、「はずす」を選んで押します。', shot(f6.m, '部品を押す', f6.b.p), shot(off.m, 'はずれる'))
     + `<section class="step"><h3>見る向きを変える</h3><div class="ctl"><div>${mouse('l')}左ドラッグで回す</div><div>${mouse('w')}ホイールで拡大</div><div>${mouse('r')}右ドラッグでずらす</div><div>${hand(1)}指 1 本で回す</div><div>${hand(2)}指 2 本で拡大・ずらす</div></div></section>`;
