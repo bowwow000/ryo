@@ -23,7 +23,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .wm .preview-badge { margin-top: 2px; padding: 1px 5px; border-radius: 4px; background: #b85c00; color: #fff; font-size: 10px; font-weight: 600; align-self: flex-start; }
 .views { display: flex; } .views button { border-radius: 0; margin-left: -1px; }
 .views button:first-child { border-radius: 5px 0 0 5px; } .views button:last-child { border-radius: 0 5px 5px 0; }
-#b-help { margin-left: auto; } #b-help { position: sticky; right: 0; z-index: 2; padding: 2px 9px; border: 1px solid #c8d1da; border-radius: 12px; background: #fff; color: #1d5fbf; font-size: 12px; line-height: 1.6; text-decoration: none; white-space: nowrap; flex: none; } #b-help span { margin-left: 3px; } #b-help:hover { background: #e8f0fc; }
+#links { margin-left: auto; } #links { position: sticky; right: 0; z-index: 2; display: flex; gap: 5px; padding-left: 6px; background: var(--bar); flex: none; } #links a { padding: 2px 9px; border: 1px solid #c8d1da; border-radius: 12px; background: #fff; color: #1d5fbf; font-size: 12px; line-height: 1.6; text-decoration: none; white-space: nowrap; } #links a:hover { background: #e8f0fc; } #b-help span { margin-left: 3px; } .b-notes .s { display: none; }
 #b-panel { display: none; margin-left: auto; }
 
 main { flex: 1; min-height: 0; display: flex; }
@@ -75,6 +75,6 @@ dialog input[type=text] { width: 100%; padding: 7px 9px; border: 1px solid #aeb8
   main { flex-direction: column; }
   #panel { width: auto; height: 46%; border-left: 0; border-top: 1px solid var(--line); }
   #panel.closed { display: none; }
-  #b-panel { display: block; } #b-help { margin-left: 0; } #b-help span { display: none; }
+  #b-panel { display: block; } #links { margin-left: 0; } #b-help span { display: none; } .b-notes .l { display: none; } .b-notes .s { display: inline; } .app-title .wm { display: none; }
   button { padding: 7px 10px; } .row { min-height: 36px; }
 }

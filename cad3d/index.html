@@ -11,8 +11,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="LSCAD 3D">
-  <link rel="stylesheet" href="../cad/ribbon.css?v=202612251138">
-  <link rel="stylesheet" href="style.css?v=202612251138">
+  <link rel="stylesheet" href="../cad/ribbon.css?v=202612251151">
+  <link rel="stylesheet" href="style.css?v=202612251151">
   <!-- 版の番号（年月日時分 UTC）はこのファイルと fit.html の ?v= で管理。直したら全部を同じ番号に上げる。
        vendor/ は大きいので、部品を入れ替えたときだけ番号を上げる（sw.js の VENDOR も） -->
   <script type="importmap">
@@ -20,12 +20,12 @@
     "#three": "./vendor/three.js?v=2",
     "#replicad": "./vendor/replicad.js?v=1.2.2",
     "#oc": "./vendor/opencascade.js?v=1.2.1",
-    "#regions": "./js/regions.js?v=202612251138",
-    "#text": "./js/text.js?v=202612251138",
-    "#kernel": "./js/kernel.js?v=202612251138",
-    "#view": "./js/view.js?v=202612251138",
-    "#export": "./js/export.js?v=202612251138",
-    "#cases": "./js/case-data.js?v=202612251138"
+    "#regions": "./js/regions.js?v=202612251151",
+    "#text": "./js/text.js?v=202612251151",
+    "#kernel": "./js/kernel.js?v=202612251151",
+    "#view": "./js/view.js?v=202612251151",
+    "#export": "./js/export.js?v=202612251151",
+    "#cases": "./js/case-data.js?v=202612251151"
   } }
   </script>
 </head>
@@ -37,7 +37,7 @@
     <input id="dname" aria-label="デザインの名前" spellcheck="false">
     <button id="b-finish" class="finish" hidden>✓ スケッチを終了</button>
     <span id="ver"></span>
-    <a id="b-help" href="manual.pdf" target="_blank" rel="noopener" title="図解の説明書（PDF）を開く（F1）" aria-label="説明書">？<span>説明書</span></a>
+    <span id="links"><a id="b-help" href="manual.pdf" target="_blank" rel="noopener" title="図解の説明書（PDF）を開く（F1）" aria-label="説明書">？<span>説明書</span></a><a class="b-notes" href="notes.html" target="_blank" rel="noopener" title="リリースノート（版ごとに変わったこと）を開く" aria-label="リリースノート"><span class="l">リリースノート</span><span class="s">更新</span></a></span>
   </header>
   <nav id="ribbon" aria-label="ツール"><div id="ribbon-groups"></div></nav>
   <main id="work">
@@ -58,12 +58,12 @@
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <dialog id="dlg"></dialog>
   <input type="file" id="file" hidden>
-  <script src="../cad/js/geom.js?v=202612251138"></script>
-  <script src="../cad/js/model.js?v=202612251138"></script>
-  <script src="../cad/js/dxf.js?v=202612251138"></script>
-  <script src="../cad/js/esc-data.js?v=202612251138"></script>
-  <script src="../cad/js/strike-data.js?v=202612251138"></script>
-  <script src="../cad/js/ribbon.js?v=202612251138"></script>
-  <script type="module" src="js/app.js?v=202612251138"></script>
+  <script src="../cad/js/geom.js?v=202612251151"></script>
+  <script src="../cad/js/model.js?v=202612251151"></script>
+  <script src="../cad/js/dxf.js?v=202612251151"></script>
+  <script src="../cad/js/esc-data.js?v=202612251151"></script>
+  <script src="../cad/js/strike-data.js?v=202612251151"></script>
+  <script src="../cad/js/ribbon.js?v=202612251151"></script>
+  <script type="module" src="js/app.js?v=202612251151"></script>
 </body>
 </html>

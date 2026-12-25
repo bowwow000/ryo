@@ -3383,7 +3383,7 @@ function renderTabs() {
   add.className = 'tab-add'; add.title = '新しいタブ'; add.textContent = '+';
   add.addEventListener('click', () => { newTab(); newFile(); });
   bar.appendChild(add);
-  bar.insertAdjacentHTML('beforeend', '<a class="tab-help" href="manual.pdf" target="_blank" rel="noopener" title="図解の説明書（PDF）を開く  F1" aria-label="説明書">？<span>説明書</span></a>');
+  bar.insertAdjacentHTML('beforeend', '<span class="tab-links"><a class="tab-help" href="manual.pdf" target="_blank" rel="noopener" title="図解の説明書（PDF）を開く  F1" aria-label="説明書">？<span>説明書</span></a><a class="tab-notes" href="notes.html" target="_blank" rel="noopener" title="リリースノート（版ごとに変わったこと）を開く" aria-label="リリースノート"><span class="l">リリースノート</span><span class="s">更新</span></a></span>');
 }
 function initTabs() {
   if (EMBED) { tabs.push(newTabRec('スケッチ')); return 0; }   // 3D 版の中では「スケッチ」のまま

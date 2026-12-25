@@ -3,7 +3,7 @@
 // 正式版（/cad/）と試し版（/preview/cad/）で保存場所を分ける
 const CACHE = 'locksmithcad-' + new URL(self.registration.scope).pathname;
 const SHELL = [
-  './', './index.html', './style.css', './ribbon.css', './logo.svg', './manifest.webmanifest',
+  './', './index.html', './notes.html', './style.css', './ribbon.css', './logo.svg', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './js/geom.js', './js/model.js', './js/hatch.js', './js/sheet.js', './js/solver.js', './js/dxf.js', './js/print.js',
   './js/app.js', './js/tidy.js', './js/esc-data.js', './js/strike-data.js', './js/case-tpl.js', './js/case-trim.js', './js/templates.js', './js/compare.js', './js/recommend.js', './js/place.js', './js/place-side.js', './js/keito.js', './js/keito-ui.js', './js/keito-dup.js', './js/keito-work.js', './js/group.js', './js/ribbon.js', './js/ctx-menu.js', './js/layer-sel.js', './js/file-save.js', './js/esc-own.js', './js/embed.js',
@@ -23,7 +23,8 @@ self.addEventListener('fetch', (e) => {
   // 3D 版の中のスケッチ画面が使う書体は、3D 版が保存したものを使う
   if (url.origin === location.origin && url.pathname.startsWith(new URL('../cad3d/vendor/', self.registration.scope).pathname)) { e.respondWith(fetch(req).catch(async () => (await caches.match(req, { ignoreSearch: true })) || Response.error())); return; }
   if (url.origin !== location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
-  const key = req.mode === 'navigate' && !url.pathname.endsWith('.pdf') ? './index.html' : url.pathname;   // 説明書（PDF）は、一度開いたら保存しておく
+  // 画面そのもの（/cad/）は index.html の名前で、説明書・リリースノートなどはその名前で保存する
+  const root = new URL(self.registration.scope).pathname, key = url.pathname === root ? root + 'index.html' : url.pathname;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
     try {
