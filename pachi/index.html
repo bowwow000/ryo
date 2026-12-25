@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>パチパチブロック</title>
+  <meta name="claude:search" content="四角と三角の板を、角度のちがうつなぎ部品でパチパチとつないで立体を作る 3D のブロック遊び。部品と色を選んで板のふちを押すと、音が鳴ってつながる。黄色い机の上の丸いマットで、さいころ・家・ボール・ロケットなどを作れる。">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffc928">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  { "imports": { "#three": "./vendor/three.js", "#core": "./js/core.js", "#parts": "./js/parts.js", "#samples": "./js/samples.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="cv" tabindex="0" aria-label="ブロックを組み立てる場所"></canvas>
+  <header>
+    <h1>パチパチブロック</h1>
+    <div class="bar">
+      <button id="b-undo" title="元に戻す（Ctrl+Z）">戻す</button><button id="b-redo" title="やり直し（Ctrl+Y）">やり直す</button>
+      <button id="b-shelf">作品だな</button><button id="b-fit" title="全体が入るように見る（F）">全体を見る</button><button id="b-spin" aria-pressed="false">回して眺める</button>
+      <button id="b-sound" aria-pressed="true">音</button><button id="b-help">遊び方</button>
+    </div>
+  </header>
+  <nav id="tools" aria-label="部品と道具">
+    <div id="plates" class="set"></div>
+    <div id="joints" class="set"></div>
+    <div id="acts" class="set">
+      <button data-tool="hand" title="かたまりをつかんで動かす（H）">動かす<kbd>H</kbd></button>
+      <button data-tool="erase" title="押した部品をはずす（X）">はずす<kbd>X</kbd></button>
+      <button data-tool="paint" title="押した部品の色を変える（C）">色ぬり<kbd>C</kbd></button>
+    </div>
+  </nav>
+  <footer>
+    <div id="hint" role="status"></div>
+    <div class="row"><button id="b-turn" class="turn" title="付ける向きを変える（R）">向きを変える<kbd>R</kbd></button><div id="colors" role="radiogroup" aria-label="色"></div></div>
+  </footer>
+  <div id="count" aria-label="使った部品の数"></div>
+  <dialog id="shelf" aria-labelledby="shelf-t">
+    <h2 id="shelf-t">作品だな</h2>
+    <div class="save"><input id="wname" placeholder="作品の名前" maxlength="40" aria-label="作品の名前"><button id="b-save" class="main">今の作品をしまう</button></div>
+    <h3>しまった作品</h3><div id="works" class="grid"></div>
+    <h3>見本</h3><div id="samples" class="grid"></div>
+    <div class="foot"><button id="b-new">まっさらにする</button><button id="b-photo" class="dl">写真を保存</button><button id="b-export" class="dl">ファイルに書き出す</button><button id="b-import">ファイルを開く</button><button class="close">閉じる</button></div>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </dialog>
+  <dialog id="help" aria-labelledby="help-t">
+    <h2 id="help-t">遊び方</h2>
+    <dl>
+      <dt>つなぐ</dt><dd>左から板（1・2）を選び、もうある板のふちを押す。選んであるつなぎ部品が間に入って、一度につながる。Shift を押しながらだと、その板の空いているふち全部に付く。</dd>
+      <dt>角度を決める</dt><dd>つなぎ部品（3〜7）を選ぶと、次に付ける板の角度が変わる。R か「向きを変える」で、上に曲げるか下に曲げるかを選ぶ。</dd>
+      <dt>あとから折る</dt><dd>つなぎ部品（3〜6）を選んで、もう付いているつなぎ部品を押すと取りかわる。同じ番号なら反対側に折れる。平らに並べてから折りたためる。</dd>
+      <dt>すき間を閉じる</dt><dd>となり合った板のふちに、つなぎ部品を付ける。少しの角度のずれは、しなって閉じる。</dd>
+      <dt>別々に作って合体</dt><dd>何もない所を押すと、新しいかたまりを置ける。「動かす」でつかんで近づけると、吸い付いてつながる。つかんでいる間は矢印キーで回せる。Shift を押しながらつかむと、その部品だけ外れる。</dd>
+      <dt>はずす</dt><dd>右クリック、または「はずす」で押す。</dd>
+      <dt>見る</dt><dd>ドラッグで回す、ホイールで拡大、右ドラッグで画面を動かす。指なら 1 本で回す、2 本で拡大と移動。</dd>
+    </dl>
+    <p class="note">作りかけの作品は、このブラウザに自動で残ります。部品の大きさは見た目に合わせたもので、実物の寸法ではありません。LaQ はヨシリツ株式会社の商品です。このアプリは個人が作った非公式のもので、同社とは関係ありません。</p>
+    <div class="foot"><button class="close main">はじめる</button></div>
+  </dialog>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+:root { color-scheme: light; --desk: #ffc928; --ink: #17264a; --card: #fff; --pick: #1d5fe0; --line: #d9dce6; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+body { background: var(--desk); color: var(--ink); font: 700 15px/1.5 "Hiragino Maru Gothic ProN", "Zen Maru Gothic", "BIZ UDPGothic", Meiryo, sans-serif; user-select: none; -webkit-user-select: none; }
+#cv { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: 0; }
+button, input { font: inherit; color: inherit; }
+button { min-height: 40px; padding: 4px 14px; border: 0; border-radius: 12px; background: var(--card); cursor: pointer; white-space: nowrap; }
+button:hover { background: #eef3ff; }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--pick); outline-offset: 2px; }
+button[aria-pressed=true], button.main { background: var(--pick); color: #fff; }
+#b-sound[aria-pressed=false] { text-decoration: line-through; }
+kbd { font: inherit; font-size: 13px; opacity: .6; margin-left: 6px; }
+header { position: fixed; top: 12px; left: 16px; right: 16px; display: flex; gap: 8px 20px; align-items: center; flex-wrap: wrap; pointer-events: none; }
+header > * { pointer-events: auto; }
+h1 { margin: 0; font-size: 24px; line-height: 1.1; pointer-events: none; }
+.bar { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+#tools { position: fixed; left: 16px; top: 72px; bottom: 16px; width: 164px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; scrollbar-width: none; pointer-events: none; padding: 2px; }
+.set, #colors, .turn, .bar button { box-shadow: 0 0 0 2px #17264a1f; }
+.set { background: var(--card); border-radius: 18px; padding: 6px; display: grid; gap: 2px; flex: none; pointer-events: auto; }
+#plates { grid-template-columns: 1fr 1fr; }
+.set button { display: flex; align-items: center; justify-content: space-between; text-align: left; padding: 2px 10px; }
+.part img { width: 46px; height: 46px; pointer-events: none; }
+#plates .part { flex-direction: column; justify-content: center; padding: 4px; }
+#plates .part img { width: 56px; height: 56px; }
+.part span { display: block; font-size: 14px; line-height: 1.25; }
+#joints .part { justify-content: flex-start; gap: 8px; padding: 1px 6px; min-height: 48px; }
+.part.sub:not([aria-pressed=true]) { box-shadow: inset 0 0 0 3px var(--pick); }
+footer { position: fixed; left: 196px; right: 16px; bottom: 16px; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+#hint { padding: 4px 16px; border-radius: 99px; background: var(--ink); color: #fff; font-size: 14px; }
+#hint:empty { visibility: hidden; }
+.row { display: flex; gap: 8px; align-items: center; max-width: 100%; pointer-events: auto; }
+#b-turn { min-height: 48px; flex: none; }
+#colors { display: flex; gap: 4px; padding: 6px; background: var(--card); border-radius: 18px; overflow-x: auto; scrollbar-width: none; }
+#colors button { flex: none; width: 34px; min-height: 36px; padding: 0; border-radius: 10px; border: 2px solid #17264a26; background: var(--c); }
+#colors button.clear { background: linear-gradient(135deg, #fff 0 45%, var(--c) 46%); }
+#colors button[aria-checked=true] { box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--ink); margin: 0 4px; }
+#count { position: fixed; right: 16px; top: 72px; text-align: right; font-size: 14px; pointer-events: none; }
+#count b { display: block; font-size: 32px; line-height: 1.1; }
+dialog { width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 0; border-radius: 24px; padding: 24px; color: var(--ink); background: #fff; overflow-y: auto; user-select: text; }
+dialog::backdrop { background: #17264a80; }
+h2 { margin: 0 0 16px; font-size: 28px; line-height: 1.1; } h3 { margin: 20px 0 8px; font-size: 16px; }
+dialog button { background: #eef0f6; } dialog button.main { background: var(--pick); }
+.save, .foot { display: flex; gap: 8px; flex-wrap: wrap; } .foot { margin-top: 24px; } .foot .close { margin-left: auto; }
+.save input { flex: 1 1 200px; min-height: 44px; border: 2px solid var(--line); border-radius: 12px; padding: 4px 12px; font-size: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.grid p { margin: 0; font-weight: 400; grid-column: 1 / -1; }
+.work { position: relative; } .work > button:first-child { width: 100%; padding: 8px; background: var(--desk); white-space: normal; overflow-wrap: anywhere; }
+.work img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; }
+.work .del { position: absolute; top: 4px; right: 4px; min-height: 32px; padding: 0 10px; font-size: 13px; background: #fff; }
+dl { margin: 0; display: grid; grid-template-columns: 9.5em 1fr; gap: 10px 16px; } dd { margin: 0; font-weight: 400; }
+.note { font-weight: 400; font-size: 13px; margin: 20px 0 0; }
+.framed .dl { display: none; }
+@media (max-height: 700px) and (min-width: 721px) { .part img { width: 36px; height: 36px; } #plates .part img { width: 42px; height: 42px; } #joints .part { min-height: 40px; } #acts button { min-height: 34px; } #tools { gap: 6px; } }
+@media (max-width: 720px) {
+  header { top: 8px; left: 10px; right: 10px; } h1 { font-size: 18px; } .bar { margin: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .bar button { flex: none; padding: 4px 11px; font-size: 14px; }
+  #count { top: 88px; right: 12px; } #count b { font-size: 24px; } #count span { display: none; }
+  #tools { top: auto; left: 0; right: 0; bottom: 8px; width: auto; flex-direction: row; overflow-x: auto; padding: 0 10px; pointer-events: auto; }
+  .set, #plates { display: flex; } .set button { flex: none; } #joints .part { flex-direction: column; justify-content: center; gap: 0; width: 78px; padding: 4px 2px; text-align: center; } .part span { font-size: 12.5px; white-space: normal; } #joints .part { min-height: 88px; } #tools { align-items: stretch; } kbd { display: none; } .part img, #plates .part img { width: 40px; height: 40px; }
+  footer { left: 10px; right: 10px; bottom: 124px; } dl { grid-template-columns: 1fr; gap: 2px; } dd { margin-bottom: 10px; } dialog { padding: 18px; }
+}
