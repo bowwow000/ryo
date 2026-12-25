@@ -283,10 +283,12 @@ $('file').onchange = async (e) => { const f = e.target.files[0]; e.target.value 
 document.querySelectorAll('dialog').forEach((d) => { d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('.close')) d.close(); }); });
 $('b-undo').onclick = () => swapTo(undo, redo); $('b-redo').onclick = () => swapTo(redo, undo); $('b-fit').onclick = () => fit(); $('b-turn').onclick = turn; $('b-help').onclick = () => { $('guide').innerHTML ||= guide(picture); $('help').showModal(); };
 $('b-spin').onclick = (e) => { ctl.autoRotate = !ctl.autoRotate; e.currentTarget.setAttribute('aria-pressed', ctl.autoRotate); };
-$('b-sound').onclick = (e) => { sound.on = !sound.on; e.currentTarget.setAttribute('aria-pressed', sound.on); snap(2); save(); };
+const soundMark = () => { $('b-sound').setAttribute('aria-pressed', sound.on); $('b-sound').textContent = sound.on ? '音 あり' : '音 なし'; };
+$('b-sound').onclick = () => { sound.on = !sound.on; soundMark(); snap(2); save(); };
+document.querySelectorAll('.bar button, #tools button, #colors button, #b-turn').forEach((b) => b.addEventListener('pointerup', () => setTimeout(() => b.blur())));   // 押したあとの Space キーで、もう一度押したことにならないように
 
 // ---------- はじまり ----------
-const set = store.get('set') || {}; if (/^([1-7]|hand|erase|paint)$/.test(set.tool)) tool = set.tool; if (set.jointT >= 3 && set.jointT <= 7) jointT = set.jointT; if (COLORS[set.color]) color = set.color; if (set.sound === false) { sound.on = false; $('b-sound').setAttribute('aria-pressed', false); }
+const set = store.get('set') || {}; if (/^([1-7]|hand|erase|paint)$/.test(set.tool)) tool = set.tool; if (set.jointT >= 3 && set.jointT <= 7) jointT = set.jointT; if (COLORS[set.color]) color = set.color; if (set.sound === false) { sound.on = false; soundMark(); }
 size(); try { const n = store.get('now'); model = n ? Model.load(n) : SAMPLES[1].make(); } catch { model = SAMPLES[1].make(); }
 icons(); sync(true); floorY = floor.position.y = bounds().y; fit(VIEW.clone().normalize()); marks(); say(idle()); frame();
 window.pachi = { get model() { return model; }, sound, screen, slotW };   // 動作確認用
