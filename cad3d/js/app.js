@@ -636,7 +636,7 @@ let tlSel = null;
 function browser() {
   const s = stateAt(end()), fs = D.feats.slice(0, end()), eye = (id, on) => `<button data-eye="${id}" title="${on ? '隠す' : '表示する'}" aria-label="${on ? '隠す' : '表示する'}">${icon(on ? 'eye' : 'eyeoff')}</button>`;
   const item = (id, name, on, k, hi) => `<div class="bi ${on ? '' : 'dim'} ${hi ? 'sel' : ''}" data-k="${k}" data-id="${id}">${eye(id, on)}<span title="${esc(name)}">${esc(name)}</span></div>`;
-  const sec = (k, t, l) => `<h4 data-fold="${k}"><i>${folded[k] ? '▸' : '▾'}</i>${t}${l.length ? ` <small>${l.length}</small>` : ''}</h4>${folded[k] ? '' : l.join('')}`;
+  const sec = (k, t, l) => `<h4 data-fold="${k}" class="${folded[k] ? '' : 'open'}" title="${folded[k] ? '展開する' : 'まとめる'}" aria-expanded="${!folded[k]}"><svg class="tri" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 1.5l6 4.5-6 4.5z"/></svg>${t}${l.length ? ` <small>${l.length}</small>` : ''}</h4>${folded[k] ? '' : l.join('')}`;
   const b = [...s.bodies.keys()].map((id) => item(id, bodyName(id), visible(id), 'body', sel.some((q) => q.b === id && q.k === 'body'))), k = fs.filter((f) => f.type === 'sketch').map((f) => item(f.id, f.name, visible(f.id), 'feat')), p = fs.filter((f) => f.type === 'plane').map((f) => item(f.id, f.name, visible(f.id), 'feat'));
   $('browser').innerHTML = `${item('origin', '原点の平面', showOrigin, 'origin')}${sec('b', 'ボディ', b)}${sec('s', 'スケッチ', k)}${p.length ? sec('p', '構築', p) : ''}`;
 }

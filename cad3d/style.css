@@ -44,7 +44,7 @@ body.sketching #browser, body.sketching #viewcube, body.sketching #cmd, body.ske
 #dimbox { position: absolute; transform: translate(14px, -50%); z-index: 2; } #dimbox.left { transform: translate(calc(-100% - 14px), -50%); /* 矢印に重ねない */ } #dimbox input { width: 74px; text-align: right; padding: 4px 6px; border: 2px solid var(--accent); border-radius: 5px; background: #fff; }
 
 #browser { position: absolute; left: 8px; top: 8px; width: 212px; max-height: calc(100% - 50px); overflow-y: auto; background: #fffffff0; border: 1px solid var(--line); border-radius: 7px; padding: 4px 0; user-select: none; }
-#browser h4 { margin: 0; padding: 4px 8px; font-size: 12px; display: flex; align-items: center; gap: 4px; cursor: pointer; } #browser h4 i { font-style: normal; width: 12px; color: var(--sub); } #browser h4 small { color: var(--sub); font-weight: 400; }
+#browser h4 { margin: 0; padding: 4px 8px; font-size: 12px; display: flex; align-items: center; gap: 4px; cursor: pointer; } #browser h4 .tri { width: 13px; height: 13px; flex: none; fill: #3d4a57; } #browser h4.open .tri { transform: rotate(90deg); } #browser h4:hover { background: #e8f0fb; } #browser h4:hover .tri { fill: #1d6ad6; } #browser h4 small { color: var(--sub); font-weight: 400; }
 .bi { display: flex; align-items: center; gap: 2px; padding: 0 6px 0 16px; min-height: 25px; } .bi:hover { background: #eef3f8; } .bi.sel { background: var(--accent-bg); } .bi.dim span { color: #8a94a0; }
 .bi span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; padding: 3px 2px; } .bi button { border: 0; background: none; padding: 2px 4px; line-height: 0; } .bi svg { width: 16px; height: 16px; color: #51606e; }
 
