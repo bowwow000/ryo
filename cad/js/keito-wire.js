@@ -134,7 +134,7 @@ TOOLS.ktwire = () => {
       }
       aim(sx, sy, lastPointerType === 'touch' && !press); const b = T1; if (ktSameT(a, b)) return;
       if (b.sym || b.wire) { add(b); return; }
-      ktToDialog({ to: ktLastTo, arw: !/^AC/i.test(ktLastTo) }, (to, arw) => { ktLastTo = to; return add(b, { ...(to ? { to } : {}), ...(arw ? { arw: true } : {}) }); });
+      ktToDialog({ to: ktLastTo, arw: !/^AC/i.test(ktLastTo), cab: ktCable(ktCab)?.n }, (to, arw) => { ktLastTo = to; return add(b, { ...(to ? { to } : {}), ...(arw ? { arw: true } : {}) }); });
     },
     // 押したまま、つなぐ先まで動かして放してもよい
     up(ev, sx, sy) { const p = press; if (p && a && Math.hypot(sx - p.sx, sy - p.sy) > 10) { aim(sx, sy); if (!ktSameT(a, T1)) T.down({ button: 0 }, sx, sy); } press = null; },

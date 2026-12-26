@@ -169,8 +169,9 @@ function ktToList() {
   for (const id in doc.ents) if (doc.ents[id].to) s.add(doc.ents[id].to); s.add('AC100V'); s.add('火報連動'); return [...s];
 }
 const ktToFields = (v) => `<label>行き先の文字</label><input name="to" value="${escHtml(v.to || '')}" list="kt-to" placeholder="例: 制御器へ、AC100V" autocomplete="off"><datalist id="kt-to">${ktToList().map((x) => `<option value="${escHtml(x)}">`).join('')}</datalist>`;
-function ktToDialog(v, done) {
-  ktForm(`<h3>配線の行き先</h3><div class="grid">${ktToFields(v)}</div><label class="ck"><input type="checkbox" name="arw"${v.arw ? ' checked' : ''}> 先に矢印を付ける</label>`, (f) => done(f.to.value.trim(), f.arw.checked), (f) => {
+function ktToDialog(v, done) {   // v.cab = これから引く線の配線種の名前。電源のときは印を付けないので、その場で知らせる
+  ktForm(`<h3>配線の行き先</h3><div class="grid">${ktToFields(v)}</div><label class="ck"><input type="checkbox" name="arw"${v.arw ? ' checked' : ''}> 先に矢印を付ける</label>${v.cab ? `<p class="kt-ac" role="status" hidden>電源の線なので、選んでいる「${escHtml(v.cab)}」の印は付けず、ただの線で描きます。付けたいときは、あとで線を右クリックして配線種を選びます。</p>` : ''}`, (f) => done(f.to.value.trim(), f.arw.checked), (f) => {
+    const p = f.querySelector('.kt-ac'), note = () => { if (p) p.hidden = !/^AC/i.test(f.to.value.trim()); }; f.to.addEventListener('input', note); note();
     let hand = false; f.arw.addEventListener('change', () => { hand = true; }); f.to.addEventListener('input', () => { if (!hand) f.arw.checked = !/^AC/i.test(f.to.value); });   // 電源は矢印なし
   });
 }

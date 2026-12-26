@@ -3322,7 +3322,9 @@ window.addEventListener('keydown', (ev) => {
   if (hud.isOpen() && /^[0-9.\-(]$/.test(k)) { ev.preventDefault(); hud.typeStart(k); return; }
   if (k === 'Tab' && hud.isOpen()) { ev.preventDefault(); hud.inputs[0].focus(); return; }
   if (k === 'Escape') {
-    const drawn = tool?.drawn; if (tool && tool.esc && tool.esc() && !drawn) return; tool?.cancel?.();
+    const drawn = tool?.drawn || ['trim', 'offset', 'fillet', 'mirror', 'tidy'].includes(tool?.name);   // 「修正」の道具は、途中でも 1 回で「選択」へ
+    if (tool && tool.esc && tool.esc() && !drawn) return; tool?.cancel?.();
+    if (settings.construction) { settings.construction = false; saveSettings(); updateRibbon(); }   // 作図線モードも切る（「選択」だけが光った状態に。選んだ線は変えない）
     if (tool && tool.name !== 'select') setTool('select');
     else { sel.clear(); redraw(); }
     return;
