@@ -78,3 +78,8 @@ dialog input[type=text] { width: 100%; padding: 7px 9px; border: 1px solid #aeb8
   #b-panel { display: block; } #links { margin-left: 0; } #b-help span { display: none; } .b-notes .l { display: none; } .b-notes .s { display: inline; } .app-title .wm { display: none; }
   button { padding: 7px 10px; } .row { min-height: 36px; }
 }
+
+/* 2D と 3D の切り替え */
+.d23 { display: inline-flex; flex: none; align-items: stretch; border: 1px solid #9cb6d8; border-radius: 7px; overflow: hidden; background: #fff; font-size: 13px; line-height: 1; user-select: none; }
+.d23 a, .d23 b { display: grid; place-items: center; min-width: 34px; min-height: 24px; padding: 0 4px; box-sizing: border-box; font-weight: 700; text-decoration: none; }
+.d23 b { background: #1d6ad6; color: #fff; } .d23 a { color: #1d5fbf; cursor: pointer; } .d23 a:hover { background: #e2edfc; } .d23 a:focus-visible { outline: 2px solid #1d6ad6; outline-offset: -2px; }

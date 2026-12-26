@@ -1027,7 +1027,7 @@ function lineMenu(eid, x, y) {
     })) },
     ...detachRow(e)]),
     ...blockRow(e),
-    ...(EMBED ? [] : [{ label: '選択中の図形だけ印刷…', act: () => printDialog(true) }]),
+    ...(EMBED ? [] : [{ label: '選択中の図形だけ印刷…', act: () => printDialog(true) }, { label: '3D に持っていく…', act: to3d }]),
   ]);
 }
 // まとまり（キレイで作った、形ごと動く組）の右クリック
@@ -2927,6 +2927,7 @@ const SVG = {
   save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
   saveas: '<path d="M12 20H5V4h11l3 3v4"/><path d="M8 4v5h7V4M8 20v-6h4"/><path d="M14 21l.7-2.8 4.8-4.8 2.1 2.1-4.8 4.8z"/>',
   dxf: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>',
+  to3d: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
   tidy: '<path d="M4 20l9-9M14 4l1 2.5L17.5 7.5 15 8.5 14 11l-1-2.5L10.5 7.5 13 6.5zM19 13l.6 1.4L21 15l-1.4.6L19 17l-.6-1.4L17 15l1.4-.6z"/>',
   print: '<path d="M7 9V4h10v5M7 17H4v-7a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v7h-3"/><path d="M7 14h10v6H7z"/>',
   line: '<path d="M6 18L18 6"/><rect x="3.5" y="15.5" width="5" height="5" fill="#fff"/><rect x="15.5" y="3.5" width="5" height="5" fill="#fff"/>',
@@ -2975,6 +2976,7 @@ const RIBBON = [
     { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S', tip: '前に保存したファイルに上書きする。まだ保存していない図面は、名前と場所を選ぶ' },
     { id: 'saveas', label: '別名で保存', lines: '別名で<br>保存', icon: 'saveas', act: saveFileAs, key: 'Ctrl+Shift+S', tip: '名前と場所を選んで、新しいファイルに保存する' },
     { id: 'dxf', label: 'DXF', icon: 'dxf', act: exportDxfFile, tip: 'DXF 出力: JWCAD などで開ける DXF に書き出し' },
+    { id: 'to3d', label: '3Dへ', icon: 'to3d', act: to3d, tip: '選んだ図形（選んでいなければ図面の全部）を 3D 版に持っていき、厚みを付けて立体にする' },
     { id: 'print', label: '印刷', icon: 'print', act: () => printDialog(), tip: '図枠の用紙サイズ・縮尺どおりに印刷（PDF 保存も）。選んだ図形だけの印刷や、レイヤーの色のままの印刷もできる  Ctrl+P' },
   ] },
   { group: '選択', items: [
@@ -3345,7 +3347,7 @@ stage.addEventListener('drop', (ev) => { ev.preventDefault(); const f = ev.dataT
 // ============================================================
 // タブ（複数の図面を同時に開く）
 // ============================================================
-const TABS_KEY = IS_PREVIEW ? 'sketchcad.preview.tabs' : 'sketchcad.tabs';
+const TABS_KEY = TABS2D_KEY;
 let tabs = [], tabIdx = 0;
 const tabDocKey = (t) => TABS_KEY + '.' + t.id;
 function newTabRec(name, d) { return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, doc: d || newDoc(), undo: [], redo: [], view: { cx: 0, cy: 0, s: 3 } }; }
@@ -3440,7 +3442,8 @@ function renameTab(i) {
 }
 function renderTabs() {
   const bar = $('#tabs'); if (!bar || !tabs.length) return;
-  bar.innerHTML = '';
+  bar.innerHTML = '<span class="d23" role="group" aria-label="2D と 3D の切り替え"><b aria-current="page">2D</b><a href="../cad3d/" title="3D 版に切り替える（図面は残ります）">3D</a></span>';
+  bar.querySelector('.d23 a').addEventListener('click', (ev) => { if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return; ev.preventDefault(); go3d(); });
   tabs.forEach((t, i) => {
     const b = document.createElement('div');
     b.className = 'tab' + (i === tabIdx ? ' on' : '');
@@ -3458,6 +3461,16 @@ function renderTabs() {
   bar.appendChild(add);
   bar.insertAdjacentHTML('beforeend', '<span class="tab-links"><button class="tab-how" title="道具の使い方を探す・練習する">使い方</button><a class="tab-help" href="manual.pdf" target="_blank" rel="noopener" title="図解の説明書（PDF）を開く  F1" aria-label="説明書">？<span>説明書</span></a><a class="tab-notes" href="notes.html" target="_blank" rel="noopener" title="リリースノート（版ごとに変わったこと）を開く" aria-label="リリースノート"><span class="l">リリースノート</span><span class="s">更新</span></a></span>');
   bar.querySelector('.tab-how').addEventListener('click', () => helpDialog());
+}
+// 3D 版へ切り替える。図面はブラウザに残るので、戻ってくると続きから
+function go3d() { if (textDraft) closeTextEditor(true); closeMenu(); closeNewDialog(); saveTabDoc(); saveTabIndex(); location.href = '../cad3d/'; }
+// 選んだ図形（なければ全部）を 3D 版へ渡す。受け取りは cad3d/js/app.js
+function to3d() {
+  if (textDraft) closeTextEditor(true);
+  const ok = (e) => e && ['line', 'circle', 'arc', 'text'].includes(e.type) && !e.cons && entVisible(e) && !entLayer(e).frame, ids = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
+  if (!(ids.length ? ids.map((id) => doc.ents[id]) : Object.values(doc.ents)).some(ok)) { toast(ids.length ? '選んだ中に、3D に持っていける線・円・文字がありません' : '3D に持っていける線・円・文字がありません。先に形を描いてください'); return; }
+  try { sessionStorage.setItem(TO3D_KEY, JSON.stringify({ name: fileName, ids: ids.length ? ids : null, doc: { ...JSON.parse(snapshot()), imgs: undefined } })); } catch { toast('図面が大きすぎて渡せませんでした。使う図形だけを選んでから、もう一度押してください'); return; }
+  go3d();
 }
 function initTabs() {
   if (EMBED) { tabs.push(newTabRec('スケッチ')); return 0; }   // 3D 版の中では「スケッチ」のまま
