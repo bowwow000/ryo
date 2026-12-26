@@ -396,3 +396,4 @@ html.embed .app-title, html.embed #tabs, html.embed #sheet-edit, html.embed #st-
 @media print { #lesson { display: none; } }
 #lesson .ls-now { margin-top: 7px; padding: 6px 9px; border-radius: 5px; background: #fff1e8; color: #b23c06; font-weight: 600; } #lesson .ls-now b { margin-right: 8px; padding: 1px 7px; border-radius: 9px; background: #e8590c; color: #fff; font-size: 11px; }
 #lesson.up { bottom: auto; top: 46px; } @media (max-width: 640px) { #lesson .ls-d:not(:last-child) { display: none; } }
+.tpl-list label:has(.ls-glow) { background: #fff1e8; box-shadow: inset 3px 0 0 #e8590c; } .new-form.tpl .tpl-list button.ls-glow, form.tpl .tpl-list label button.ls-glow { border-color: #e8590c !important; background: #fff; color: #b23c06; font-weight: 700; box-shadow: 0 0 0 2px #e8590c; animation: none; }
