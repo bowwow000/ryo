@@ -47,11 +47,11 @@ const FIELDS = [
   { k: 'w', label: 'W (mm)', num: true, third: true },
   { k: 'h', label: 'H (mm)', num: true, third: true },
   { k: 't', label: '扉厚 (mm)', num: true, third: true },
-  { k: 'maker', label: 'メーカー', options: LOCK_MAKERS, third: true },
+  { k: 'maker', label: 'メーカー', options: LOCK_MAKERS, third: true, other: true },
   { k: 'model', label: '品番', ph: '例: U9LA-1', third: true },
   { k: 'bs', label: 'BS (mm)', ph: '例: 64', num: true, third: true },
   { k: 'newLock', label: '変更予定の錠', groups: NEW_LOCKS, wide: true },
-  { k: 'newBs', label: '変更後 BS', options: ['51', '64', '76', '100', '同じ'], third: true },
+  { k: 'newBs', label: '変更後 BS', options: ['51', '64', '76', '100', '同じ'], third: true, other: true },
   { k: 'newNote', label: '変更予定の品番・メモ', ph: '例: U9LA-1 シルバー、シリンダー同一キー', full: true },
   { k: 'otherHw', label: 'その他金物', ph: '例: ドアクローザー交換、ストライク調整', textarea: true, rows: 3 },
   { k: 'status', label: '状態', status: true },
@@ -935,6 +935,7 @@ function fieldHtml(f, it) {
       <option value="">（変更なし・未定）</option>
       ${f.groups.map(([m, l]) => `<optgroup label="${esc(m)}">${l.map((x) => { const o = m === 'その他' ? x : `${m} ${x}`; return `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o)}</option>`; }).join('')}</optgroup>`).join('')}
       ${v && !all.includes(v) ? `<option selected>${esc(v)}</option>` : ''}
+      <option value="__other">✎ 一覧にない（入力する）</option>
     </select></label>`;
   }
   if (f.options) {
@@ -942,6 +943,7 @@ function fieldHtml(f, it) {
       <option value=""></option>
       ${f.options.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}
       ${v && !f.options.includes(v) ? `<option selected>${esc(v)}</option>` : ''}
+      ${f.other ? `<option value="__other">✎ 一覧にない（入力する）</option>` : ''}
     </select></label>`;
   }
   if (f.textarea) {
@@ -1058,7 +1060,20 @@ async function viewItem(id, stale) {
       $('#upd').textContent = fmtDate(it.updatedAt);
     }
   };
-  form.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 500); });
+  // 「一覧にない（入力する）」を選んだら、文字を入れてもらって、その値を選んだことにする
+  form.addEventListener('change', async (e) => {
+    const sel = e.target;
+    if (sel.tagName !== 'SELECT' || sel.value !== '__other') return;
+    e.stopImmediatePropagation();
+    const f = FIELDS.find((x) => x.k === sel.name);
+    sel.value = it[sel.name] || '';
+    const r = await formSheet(f.label, [{ k: 'v', label: '一覧にないときは、ここに入れてください', ph: f.k === 'newBs' ? '例: 89' : '例: SHOWA 663 / 美和 U9 ケースごと交換' }], '決定');
+    const v = r?.v?.trim(); if (!v) return;
+    let o = [...sel.options].find((x) => x.value === v);
+    if (!o) { o = new Option(v, v); sel.insertBefore(o, sel.querySelector('option[value="__other"]')); }
+    sel.value = v; clearTimeout(timer); save();
+  }, true);
+  form.addEventListener('input', (e) => { if (e.target.value === '__other') return; clearTimeout(timer); timer = setTimeout(save, 500); });
   form.addEventListener('change', () => { clearTimeout(timer); save(); });
   onCleanup(() => { if (timer) { clearTimeout(timer); save(); } });
   if (isNew) {
