@@ -3463,7 +3463,7 @@ function renderTabs() {
   bar.querySelector('.tab-how').addEventListener('click', () => helpDialog());
 }
 // 3D 版へ切り替える。図面はブラウザに残るので、戻ってくると続きから
-function go3d() { if (textDraft) closeTextEditor(true); closeMenu(); closeNewDialog(); saveTabDoc(); saveTabIndex(); location.href = '../cad3d/'; }
+function go3d() { if (textDraft) closeTextEditor(true); closeMenu(); closeNewDialog(); saveTabDoc(); saveTabIndex(); try { if (!sessionStorage.getItem(TO3D_KEY)) sessionStorage.setItem(TO3D_KEY, '{"ask":1}'); } catch { /* */ } location.href = '../cad3d/'; }
 // 選んだ図形（なければ全部）を 3D 版へ渡す。受け取りは cad3d/js/app.js
 function to3d() {
   if (textDraft) closeTextEditor(true);
