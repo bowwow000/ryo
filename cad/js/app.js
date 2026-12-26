@@ -3188,6 +3188,9 @@ cv.addEventListener('pointermove', (ev) => {
   if (ev.pointerType === 'touch' && touchMove(ev)) return;
   hintAway();
   const { sx, sy } = evPos(ev);
+  if (spaceDown && !pan && !ev.buttons && mouse.inside && ev.pointerType === 'mouse') {   // スペースキーを押しながら動かすだけで移動（タッチパッド用）
+    view.cx -= (sx - mouse.sx) / view.s; view.cy += (sy - mouse.sy) / view.s; mouse.sx = sx; mouse.sy = sy; cv.style.cursor = 'grab'; redraw(); return;
+  }
   mouse.sx = sx; mouse.sy = sy; mouse.inside = true; mouse.shift = ev.shiftKey;
   const w = toW(sx, sy);
   $('#st-xy').textContent = `X ${fmtNum(w.x, 2)}  Y ${fmtNum(w.y, 2)}`;
@@ -3271,12 +3274,12 @@ cv.addEventListener('contextmenu', (ev) => {
   const { sx, sy } = evPos(ev);
   if (!shapeMenu(sx, sy, ev.clientX, ev.clientY) && lastPointerType !== 'touch') { if (tool.abort) tool.abort(); quickMenu(ev.clientX, ev.clientY); }
 });
+$('#wheel-set').innerHTML = wheelSelect();
 cv.addEventListener('wheel', (ev) => {
   ev.preventDefault();
   const { sx, sy } = evPos(ev);
-  let dy = ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1);
-  if (ev.ctrlKey) dy *= 4;   // トラックパッドのピンチ
-  zoomAt(sx, sy, Math.exp(-dy * 0.0015));
+  const a = wheelAct(ev);
+  if (a.zoom) zoomAt(sx, sy, a.zoom); else { view.cx += a.pan[0] / view.s; view.cy -= a.pan[1] / view.s; redraw(); }
   if (pan) pan = { sx, sy, cx: view.cx, cy: view.cy };   // つかんだまま拡大しても、図面が飛ばないように
   if (tool && tool.move) tool.move(sx, sy);
 }, { passive: false });
@@ -3339,7 +3342,7 @@ window.addEventListener('keydown', (ev) => {
   const fn = KEYS[ev.shiftKey ? k.toUpperCase() : k.toLowerCase()] || KEYS[k.toLowerCase()];
   if (fn && !ev.altKey) { ev.preventDefault(); fn(); }
 });
-window.addEventListener('keyup', (ev) => { if (ev.key === ' ') spaceDown = false; });
+window.addEventListener('keyup', (ev) => { if (ev.key === ' ') { spaceDown = false; if (!pan && cv.style.cursor === 'grab') cv.style.cursor = ''; } });
 window.addEventListener('resize', resize);
 $('#file-open').addEventListener('change', (ev) => onFileChosen(ev.target.files[0]));
 // ドラッグ＆ドロップで開く

@@ -108,6 +108,7 @@ button { font: inherit; color: inherit; }
 #palette section { padding: 6px 0; border-bottom: 1px solid #edf0f3; }
 #palette h3 { margin: 2px 0 4px; font-size: 11px; color: var(--sub); font-weight: 600; }
 #palette label { display: flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; }
+#palette label.wheel-set { flex-wrap: wrap; } .wheel-set select { font: inherit; padding: 3px; border: 1px solid #aeb8c2; border-radius: 4px; background: #fff; max-width: 100%; }
 #palette label.row input { width: 56px; padding: 2px 4px; }
 #palette details { padding-top: 6px; }
 #palette summary { cursor: pointer; font-weight: 600; color: var(--sub); font-size: 11px; }

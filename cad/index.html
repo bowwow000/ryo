@@ -11,8 +11,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="LOCKSMITHCAD">
-  <link rel="stylesheet" href="ribbon.css?v=202612261536">
-  <link rel="stylesheet" href="style.css?v=202612261536">
+  <link rel="stylesheet" href="ribbon.css?v=202612261539">
+  <link rel="stylesheet" href="style.css?v=202612261539">
 </head>
 <body>
   <header id="ribbon">
@@ -51,6 +51,7 @@
           <label><input type="checkbox" data-setting="infer"> 自動で水平・垂直・直交</label>
           <label><input type="checkbox" data-setting="gridSnap"> グリッドにスナップ</label>
           <label><input type="checkbox" data-setting="construction"> 作図線モード（X）</label>
+          <label class="wheel-set">ホイール・二本指 <span id="wheel-set"></span></label>
         </section>
         <section>
           <h3>DXF 出力</h3>
@@ -92,6 +93,8 @@
             <tr><td>Ctrl+S / Ctrl+Shift+S</td><td>保存 / 別名で保存</td></tr>
             <tr><td>Ctrl+C / V</td><td>コピー / 貼り付け（レイヤーのチェック中は、レイヤーごと）</td></tr>
             <tr><td>ホイール</td><td>拡大・縮小</td></tr>
+            <tr><td>タッチパッド</td><td>二本指でなぞると移動、つまむ・広げるで拡大・縮小</td></tr>
+            <tr><td>Space を押しながら動かす</td><td>画面を動かす</td></tr>
             <tr><td>系統図</td><td>「記号」で置く →「配線」で記号と記号を押してつなぐ（● の所につく。線の上を押すと、そこから分かれる）→「凡例」を置く。ダブルクリックで文字や配線種を変更</td></tr>
             <tr><td>配線のつなぎ直し</td><td>配線の端（記号のふちの、線が出ている所）をつかんで、別の記号の上で放す。近づけた側の辺につながる。線の途中をつかむと、通り道が動く</td></tr>
             <tr><td>部屋・階を増やす</td><td>記号を選んで「部屋」で囲み、「組で増やす」で数と名前を決める</td></tr>
@@ -122,41 +125,41 @@
   <input type="file" id="file-open" accept=".lsc2,.json,.dxf,.png,.jpg,.jpeg,.webp,.gif,.bmp" hidden>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/geom.js?v=202612261536"></script>
-  <script src="js/model.js?v=202612261536"></script>
-  <script src="js/hatch.js?v=202612261536"></script>
-  <script src="js/sheet.js?v=202612261536"></script>
-  <script src="js/solver.js?v=202612261536"></script>
-  <script src="js/dxf.js?v=202612261536"></script>
-  <script src="js/print.js?v=202612261536"></script>
-  <script src="js/keito.js?v=202612261536"></script>
-  <script src="js/group.js?v=202612261536"></script>
-  <script src="js/ribbon.js?v=202612261536"></script>
-  <script src="js/ctx-menu.js?v=202612261536"></script>
-  <script src="js/layer-sel.js?v=202612261536"></script>
-  <script src="js/file-save.js?v=202612261536"></script>
-  <script src="js/app.js?v=202612261536"></script>
-  <script src="js/keito-ui.js?v=202612261536"></script>
-  <script src="js/keito-wire.js?v=202612261536"></script>
-  <script src="js/keito-dup.js?v=202612261536"></script>
-  <script src="js/keito-work.js?v=202612261536"></script>
-  <script src="js/tidy.js?v=202612261536"></script>
-  <script src="js/esc-data.js?v=202612261536"></script>
-  <script src="js/strike-data.js?v=202612261536"></script>
-  <script src="js/case-tpl.js?v=202612261536"></script>
-  <script src="js/case-trim.js?v=202612261536"></script>
-  <script src="js/lock-read.js?v=202612261536"></script>
-  <script src="js/my-tpl.js?v=202612261536"></script>
-  <script src="js/templates.js?v=202612261536"></script>
-  <script src="js/compare.js?v=202612261536"></script>
-  <script src="js/recommend.js?v=202612261536"></script>
-  <script src="js/place.js?v=202612261536"></script>
-  <script src="js/place-side.js?v=202612261536"></script>
-  <script src="js/esc-own.js?v=202612261536"></script>
-  <script src="js/lesson.js?v=202612261536"></script>
-  <script src="js/help.js?v=202612261536"></script>
-  <script src="js/panels.js?v=202612261536"></script>
-  <script src="js/images.js?v=202612261536"></script>
-  <script src="js/embed.js?v=202612261536"></script>
+  <script src="js/geom.js?v=202612261539"></script>
+  <script src="js/model.js?v=202612261539"></script>
+  <script src="js/hatch.js?v=202612261539"></script>
+  <script src="js/sheet.js?v=202612261539"></script>
+  <script src="js/solver.js?v=202612261539"></script>
+  <script src="js/dxf.js?v=202612261539"></script>
+  <script src="js/print.js?v=202612261539"></script>
+  <script src="js/keito.js?v=202612261539"></script>
+  <script src="js/group.js?v=202612261539"></script>
+  <script src="js/ribbon.js?v=202612261539"></script>
+  <script src="js/ctx-menu.js?v=202612261539"></script>
+  <script src="js/layer-sel.js?v=202612261539"></script>
+  <script src="js/file-save.js?v=202612261539"></script>
+  <script src="js/app.js?v=202612261539"></script>
+  <script src="js/keito-ui.js?v=202612261539"></script>
+  <script src="js/keito-wire.js?v=202612261539"></script>
+  <script src="js/keito-dup.js?v=202612261539"></script>
+  <script src="js/keito-work.js?v=202612261539"></script>
+  <script src="js/tidy.js?v=202612261539"></script>
+  <script src="js/esc-data.js?v=202612261539"></script>
+  <script src="js/strike-data.js?v=202612261539"></script>
+  <script src="js/case-tpl.js?v=202612261539"></script>
+  <script src="js/case-trim.js?v=202612261539"></script>
+  <script src="js/lock-read.js?v=202612261539"></script>
+  <script src="js/my-tpl.js?v=202612261539"></script>
+  <script src="js/templates.js?v=202612261539"></script>
+  <script src="js/compare.js?v=202612261539"></script>
+  <script src="js/recommend.js?v=202612261539"></script>
+  <script src="js/place.js?v=202612261539"></script>
+  <script src="js/place-side.js?v=202612261539"></script>
+  <script src="js/esc-own.js?v=202612261539"></script>
+  <script src="js/lesson.js?v=202612261539"></script>
+  <script src="js/help.js?v=202612261539"></script>
+  <script src="js/panels.js?v=202612261539"></script>
+  <script src="js/images.js?v=202612261539"></script>
+  <script src="js/embed.js?v=202612261539"></script>
 </body>
 </html>

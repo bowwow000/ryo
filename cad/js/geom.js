@@ -3,11 +3,48 @@
 // 2D ベクトル・幾何ユーティリティ
 // ============================================================
 // アプリのバージョン（2D・3D の画面で共通に使う）。左 = 使い方が大きく変わる・前のファイルが開けない / 中 = 機能やテンプレートが増えた / 右 = 直しだけ
-const APP_VER = { cad: '0.55.0', cad3d: '0.27.0' };
+const APP_VER = { cad: '0.56.0', cad3d: '0.28.0' };
 // 2D 版から 3D 版へ図形を渡す置き場（同じ窓の間だけ残る）と、2D 版のタブの一覧
 const TO3D_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.to3d' : 'sketchcad.to3d', TABS2D_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.tabs' : 'sketchcad.tabs';
 // 画面に出す形: Ver. 0.9.0（12/23 9:00）。stamp = 公開した日時 [年, 月, 日, 時, 分]（UTC）
 const verText = (app, stamp) => `Ver. ${APP_VER[app]}（${new Date(Date.UTC(+stamp[0], stamp[1] - 1, +stamp[2], +stamp[3], +stamp[4])).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`;
+// ---------- タッチパッド（2D・3D・取付確認で共通）----------
+//   二本指でなぞる = 画面の移動、つまむ・広げる = 拡大縮小。マウスのホイールは拡大縮小
+//   ブラウザはどちらも同じ wheel で知らせてくるので、動きの細かさで見分ける（外れるときは設定で決め打ちできる）
+const WHEEL_KEY = 'sketchcad.wheel', WHEEL_OPTS = [['auto', '自動で見分ける'], ['pad', '画面を移動（タッチパッド）'], ['mouse', '拡大・縮小（マウス）']];
+const wheelMode = () => { try { return localStorage.getItem(WHEEL_KEY) || 'auto'; } catch { return 'auto'; } };
+const setWheelMode = (v) => { try { localStorage.setItem(WHEEL_KEY, v); } catch { /* */ } };
+const wheelSelect = () => `<select data-wheel aria-label="ホイール・二本指の動き" onchange="setWheelMode(this.value)">${WHEEL_OPTS.map(([v, l]) => `<option value="${v}"${wheelMode() === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+// マウスのホイールは 1 目盛り = 120 の倍数で、縦だけ動く
+function isNotch(ev) {
+  if (ev.deltaMode !== 0) return true;
+  if (ev.deltaX && ev.deltaY) return false;
+  const d = ev.deltaY || ev.deltaX, w = ev.wheelDeltaY || ev.wheelDeltaX; if (w === undefined) return Number.isInteger(d) && Math.abs(d) >= 40;
+  return w !== 0 && w % 120 === 0 && Math.abs(w + 3 * d) > 1e-6;   // Mac のタッチパッドは w = -3d
+}
+let wheelRun = { t: -1e9, pad: false };
+// → { pan: [横, 縦] }（画面の px）か { zoom: 倍率 }。続けて動かしている間は、最初の見分けのまま
+function wheelAct(ev) {
+  const k = ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1, notch = isNotch(ev), m = wheelMode();
+  if (ev.ctrlKey || ev.metaKey) return { zoom: Math.exp(-ev.deltaY * k * 0.0015 * (notch ? 1 : 4)) };   // つまむ・広げる
+  if (ev.timeStamp - wheelRun.t > 250) wheelRun.pad = !notch; wheelRun.t = ev.timeStamp;
+  return m === 'pad' || (m === 'auto' && wheelRun.pad) ? { pan: [ev.deltaX * k, ev.deltaY * k] } : { zoom: Math.exp(-ev.deltaY * k * 0.0015) };
+}
+// 3D の画面に付ける。o = { pan(dx, dy), rotate(dx, dy), zoom(倍率, ev), ok() }。スペースキーを押しながら動かす = 移動
+function padNav(cv, o) {
+  let space = false, at = null, over = false; const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+  cv.addEventListener('wheel', (e) => { stop(e); if (!o.ok()) return; const a = wheelAct(e); if (a.zoom) o.zoom(a.zoom, e); else if (e.shiftKey) o.rotate(-a.pan[0], -a.pan[1]); else o.pan(-a.pan[0], -a.pan[1]); }, { capture: true, passive: false });
+  addEventListener('keydown', (e) => {
+    if (e.key !== ' ' || !over || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]')) return; const t = e.target;
+    if (t.matches?.('textarea, select, [contenteditable]') || (t.matches?.('input') && t.dataset.num === undefined && t.type === 'text')) return;
+    e.preventDefault(); if (!space) { space = true; cv.style.cursor = 'grab'; }
+  }, true);
+  const off = () => { if (!space) return; space = false; at = null; cv.style.cursor = ''; };
+  addEventListener('keyup', (e) => { if (e.key === ' ' && space) { e.preventDefault(); off(); } }, true); addEventListener('blur', off);
+  cv.addEventListener('pointerleave', () => { over = false; at = null; });
+  cv.addEventListener('pointerdown', (e) => { if (space && e.pointerType === 'mouse') { stop(e); cv.setPointerCapture(e.pointerId); at = [e.clientX, e.clientY]; } }, true);
+  cv.addEventListener('pointermove', (e) => { over = true; if (!space || e.pointerType !== 'mouse') { at = null; return; } stop(e); if (at && o.ok()) o.pan(e.clientX - at[0], e.clientY - at[1]); at = [e.clientX, e.clientY]; }, true);
+}
 const APP_OWNER = 'Takami Kogyo Co., Ltd.';
 const TAU = Math.PI * 2;
 const G = {
