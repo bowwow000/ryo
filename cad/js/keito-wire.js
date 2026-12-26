@@ -203,7 +203,7 @@ function ktEndDrop(st) {
   const P = ktEndPlan(st); if (!P) { toast('こちらの端は、記号か配線の上で放してください'); return; }
   const put = (o) => commit(() => {
     const x = ENT(id), free = !P.b.sym && !P.b.wire; delete x.m; delete x.rt;
-    if (P.flip) { const s = {}; for (const f of ['d', 'p', 'j']) s[f] = x[f + 'b']; x.a = x.b; for (const f of ['d', 'p', 'j']) if (s[f] !== undefined) x[f + 'a'] = s[f]; else delete x[f + 'a']; ktSetEnd(x, 'b', T, P.plan); } else ktSetEnd(x, st.end, T, P.plan);
+    if (P.flip) { if (x.mk !== undefined) x.mk = 1 - x.mk; const s = {}; for (const f of ['d', 'p', 'j']) s[f] = x[f + 'b']; x.a = x.b; for (const f of ['d', 'p', 'j']) if (s[f] !== undefined) x[f + 'a'] = s[f]; else delete x[f + 'a']; ktSetEnd(x, 'b', T, P.plan); } else ktSetEnd(x, st.end, T, P.plan);
     if (!free) { delete x.to; delete x.arw; } else { if (o) { if (o.to) x.to = o.to; if (o.arw) x.arw = true; } ktFollow(x.b, x.a); }
   });
   const now = ktRoutes().get(id), l = P.plan.r.pts, q = P.flip || st.end === 'b' ? l[l.length - 1] : l[0], was = now && now.pts[st.end === 'a' ? 0 : now.pts.length - 1];
@@ -211,12 +211,43 @@ function ktEndDrop(st) {
   if (T.sym || T.wire || !ktTied(e)) { put(); return; }
   ktToDialog({ to: ktLastTo, arw: !/^AC/i.test(ktLastTo) }, (to, arw) => { ktLastTo = to; return put({ to, arw }); });   // やめると元のまま
 }
+
+// ---------- 配線種の印（斜線・文字）をつかんで、線の上を動かす ----------
+function ktMarkBox(e) {
+  const R = ktRoutes().get(e.id), c = ktCable(e.w), z = ktZ(), K = R && c && (c.sl > 0 || c.tx) && ktMarkAt(e, R.pts, z); if (!K) return null;
+  const o = ktEmpty(); ktMark(o, K.a, K.b, c, z, K.M); const b = ktPartsBox(o), p = toS({ x: b.x0, y: b.y1 }), q = toS({ x: b.x1, y: b.y0 }); return { x0: p.x, y0: p.y, x1: q.x, y1: q.y, M: K.M };
+}
+// 印を押したか（配線の id）。線の端のほうが近いとき・記号の上は、そちらを先に
+function ktMarkHit(sx, sy, k) {
+  if (sel.size > 1 || (k && !(k[0] === 'e' && ['sym', 'wire'].includes(ENT(k.slice(2)).type)))) return null;
+  const w = toW(sx, sy), pad = lastPointerType === 'touch' ? 12 : 4; let best = null, bd = Infinity;
+  for (const p of ktSymAt().keys()) { const c = ktRect(p); if (Math.abs(w.x - c.x) <= c.w && Math.abs(w.y - c.y) <= c.h) return null; }
+  for (const [id, R] of ktRoutes()) {
+    const e = ENT(id); if (!entVisible(e) || !entEditable(e) || keyGroup('e:' + id)) continue;
+    const b = ktMarkBox(e); if (!b || sx < b.x0 - pad || sx > b.x1 + pad || sy < b.y0 - pad || sy > b.y1 + pad) continue;
+    const d = G.dist(w, b.M); if (d < bd && d <= Math.min(G.dist(w, R.pts[0]), G.dist(w, R.pts[R.pts.length - 1]))) { bd = d; best = id; }
+  }
+  return best;
+}
+function ktMarkMove(st, w) {
+  const e = ENT(st.mark), p = ktRoutes().get(e.id).pts, n = ktOnPath(p, { x: st.at.x + w.x - st.w.x, y: st.at.y + w.y - st.w.y }); let sum = 0, at = 0, bd = Infinity, big = 0, mid = 0; const mids = [];
+  for (let i = 0; i + 1 < p.length; i++) {
+    const L = G.dist(p[i], p[i + 1]), r = G.segNearest(n.p, p[i], p[i + 1]).p, d = G.dist(n.p, r); if (d < bd - 1e-9) { bd = d; at = sum + G.dist(p[i], r); }
+    mids.push(sum + L / 2); if (L > big + 1e-6) { big = L; mid = sum + L / 2; } sum += L;
+  }
+  if (settings.osnap) { const m = mids.reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a)); if (Math.abs(m - at) * view.s < 6) at = m; }   // 真ん中に吸い付く
+  if (Math.abs(at - mid) < 1e-6 * sum) delete e.mk; else e.mk = +(at / sum).toFixed(5);
+}
+function ktMarkRing(id, on) {
+  const b = ktMarkBox(ENT(id)); if (!b) return; const g = 4;
+  ctx.setLineDash([]); ctx.beginPath(); ctx.roundRect(b.x0 - g, b.y0 - g, b.x1 - b.x0 + 2 * g, b.y1 - b.y0 + 2 * g, 5); ctx.fillStyle = 'rgba(0,162,255,.16)'; ctx.fill(); if (on) { ctx.strokeStyle = COL.sel; ctx.lineWidth = 1.5; ctx.stroke(); }
+}
 // 選んだ配線・カーソルを乗せた配線の端に、つかむ所の ○ を出す
-function ktEndMarks() {
+function ktEndMarks(mark) {
   const h = sel.size < 2 && hoverKey?.[0] === 'e' ? ENT(hoverKey.slice(2)) : null, one = ktOneWire();
   for (const e of new Set([one, h?.type === 'wire' ? h : null])) {
-    const R = e && ktRoutes().get(e.id); if (!R) continue;
+    const R = e && ktRoutes().get(e.id); if (!R) continue; if (!keyGroup('e:' + e.id)) ktMarkRing(e.id, mark === e.id);
     for (const p of [R.pts[0], R.pts[R.pts.length - 1]]) ktDot(p, false, e === one ? 5 : 4);
   }
 }
-const KT_WIRE_HINT = '配線: 端（記号のふち）をつかんで別の記号や配線の上で放すと、つなぎ直せます（近づけた側の辺につながります）／線の途中をつかむと、通り道が動きます／右クリックで配線種';
+const KT_WIRE_HINT = '配線: 端（記号のふち）をつかんで別の記号や配線の上で放すと、つなぎ直せます（近づけた側の辺につながります）／線の途中をつかむと、通り道が動きます／斜線の印をつかむと、印だけが線の上を動きます／右クリックで配線種';

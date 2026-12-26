@@ -80,6 +80,7 @@ function ktAlign(w, skip = new Set()) {
 }
 // 選択ツールのドラッグ。true = ここで決めた
 function ktBeginDrag(st, id) {
+  if (st.mark) { st.kind = 'ktmark'; st.at = ktMarkBox(ENT(id)).M; return true; }
   const e = ENT(id); if (!isKt(e)) return false;
   if (e.type !== 'wire') { st.kt = e.type === 'room' ? e.ps[0] : e.p; return false; }
   if (sel.size > 1 && sel.has(st.k)) { st.kt = ktTied(e) ? null : e.b; return false; }
@@ -248,9 +249,11 @@ function ktMenu(id, x, y) {
     rows.push({ row: '配線種', opts: [...ktCables(), { id: '', n: '印なし' }].map((c) => ({ label: c.n, on: (e.w || '') === c.id, act: () => commit(() => { for (const i of wires()) if (c.id) ENT(i).w = c.id; else delete ENT(i).w; }) })) });
     rows.push({ row: '通り方', opts: KT_ROUTES.map(([v, l]) => ({ label: l, on: !e.da && !e.db && (e.rt || '') === v, act: () => ktSetRoute(wires(), v) })) });
   }
+  const mks = e.type === 'wire' ? pickd.filter((i) => ENT(i).mk !== undefined) : [];
   if (e.type === 'sym') rows.push({ row: '線', opts: [[false, '― 実線'], [true, '- - 点線']].map(([v, l]) => ({ label: l, title: '点線は、既設・移設の機器などに', on: !!e.old === v, act: () => commit(() => { for (const i of pickd) if (v) ENT(i).old = true; else delete ENT(i).old; }) })) });
   if (e.type === 'sym' || e.type === 'wire') rows.push({ row: '施工区分', opts: [...ktKinds(), { id: '', n: 'なし' }].map((c) => ({ label: c.n, on: (ktKind(e.kb)?.id || '') === c.id, act: () => commit(() => ktSetKb([...sel].filter((s) => s[0] === 'e').map((s) => s.slice(2)), c.id)) })) });
   popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [...rows, { label: { sym: '文字・名前を変える…', wire: '配線を直す…', legend: '凡例の幅を変える…', room: '名前・形を変える…', work: '表の行を足す・直す…' }[e.type], act: () => ktEdit(id) },
+    ...(mks.length ? [{ label: '印を真ん中に戻す', act: () => commit(() => { for (const i of mks) delete ENT(i).mk; }) }] : []),
     ...(e.type === 'sym' ? [{ label: 'この記号を続けて置く', act: () => { const { k: kk, t, n, m, old, nl, kb } = e; ktPick = { k: kk, t, n, m, ...(old ? { old } : {}), ...(nl ? { nl } : {}), ...(kb ? { kb } : {}) }; setTool('ktsym'); } }] : []),
     ...(e.type === 'sym' ? [{ label: '部屋・階で囲む…', act: ktRoomAct }] : []), ...(e.type === 'sym' || e.type === 'room' ? [{ label: '組で増やす…', act: ktDupAct }] : []),
     ...(e.type === 'legend' ? [{ label: '配線種を足す・直す…', act: ktCableDialog }] : []), ...(e.type === 'work' ? [{ label: '施工区分を足す・直す…', act: ktKindDialog }] : []), ...blockRow(e), { sep: true }, { label: '削除', danger: true, act: deleteSelection }]);

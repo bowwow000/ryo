@@ -3,7 +3,7 @@
 // 系統図（電気錠・入退室管理などの、機器と配線の図）
 //   図形として doc.ents に入れる。どれも点だけを持ち、線や文字は描くたびに作る（記号を動かすと配線も付いてくる）
 //     sym   : { p, k(形), t(記号の文字), n(名前), m(品番など), lb(図に出す文字), at(文字の位置 u/d/l/r), old(点線), nl(凡例に出さない) }  p = 中心
-//     wire  : { a, b, sa, sb(記号につないだ端), w(配線種の id), rt(通り方 hh/vv/hv/vh。なし = 自動), m(折れる位置。a からの mm), to(行き先の文字), arw(先の矢印) }
+//     wire  : { a, b, sa, sb(記号につないだ端), w(配線種の id), rt(通り方 hh/vv/hv/vh。なし = 自動), m(折れる位置。a からの mm), to(行き先の文字), arw(先の矢印), mk(印の位置。道のりの割合 0〜1。なし = いちばん長い所の真ん中) }
 //     legend: { p(左上), wd(幅。紙の mm) }  中身は、図にある記号と配線種から自動で作る
 //     room  : 部屋・階の囲み { ps(中の記号の点), n(名前), fr(枠で囲む) }  大きさは中の記号に合わせて毎回決める
 //     work  : 施工区分の表 { p(左上), wd(幅), rows: [{ src(図から作る行の名前), s(直した文字), off(出さない) } | { s, k: [区分の id] }] }
@@ -199,17 +199,24 @@ function ktSymParts(e, c, z, o = ktEmpty()) {
   });
   o.dash = !!e.old; return o;
 }
-// 配線種の印: 線分 a-b の真ん中に、斜線と文字
-function ktMark(o, a, b, cab, z) {
+// 配線種の印: 線分 a-b の上の M（なければ真ん中）に、斜線と文字
+function ktMark(o, a, b, cab, z, M = G.mid(a, b)) {
   if (!cab) return;
-  const u = G.norm(G.sub(b, a)), M = G.mid(a, b), flat = Math.abs(u.x) >= Math.abs(u.y), d = flat ? { x: 0.65, y: 1.25 } : { x: 1.25, y: 0.65 }, n = Math.max(0, Math.min(6, cab.sl | 0));
+  const u = G.norm(G.sub(b, a)), flat = Math.abs(u.x) >= Math.abs(u.y), d = flat ? { x: 0.65, y: 1.25 } : { x: 1.25, y: 0.65 }, n = Math.max(0, Math.min(6, cab.sl | 0));
   for (let i = 0; i < n; i++) { const c = G.add(M, G.mul(flat ? { x: 1, y: 0 } : { x: 0, y: 1 }, (i - (n - 1) / 2) * 1.2 * z)); o.lines.push([G.sub(c, G.mul(d, z)), G.add(c, G.mul(d, z))]); }
   if (cab.tx) o.texts.push(flat ? { x: M.x, y: M.y + (n ? 1.7 : 0.8) * z, s: cab.tx, h: 2.4 * z, al: 'c' } : { x: M.x + (n ? 1.8 : 0.9) * z, y: M.y - 0.9 * z, s: cab.tx, h: 2.4 * z, al: 'l' });
 }
+// 印を描く所 { a, b, M }（線分 a-b の上の M）。角にはかからないように、線分の中へ寄せる
+function ktMarkAt(e, p, z) {
+  const d = p.slice(1).map((q, i) => G.dist(p[i], q)), sum = d.reduce((s, v) => s + v, 0); if (!(sum > 0)) return null;
+  let i = 0, t; if (Number.isFinite(e.mk)) { t = Math.max(0, Math.min(1, e.mk)) * sum; while (i < d.length - 1 && t > d[i]) t -= d[i++]; } else { d.forEach((v, k) => { if (v > d[i] + 1e-6) i = k; }); t = d[i] / 2; }
+  const m = Math.min(d[i] / 2, (Math.max(0, (ktCable(e.w)?.sl | 0) - 1) * 0.6 + 1.2) * z); t = Math.max(m, Math.min(d[i] - m, t));
+  return { a: p[i], b: p[i + 1], M: G.add(p[i], G.mul(G.sub(p[i + 1], p[i]), d[i] ? t / d[i] : 0)) };
+}
 function ktWireParts(e, R, z) {
-  const o = ktEmpty(), p = R.pts; let best = 0, bl = -1;
-  for (let i = 0; i + 1 < p.length; i++) { const d = G.dist(p[i], p[i + 1]); if (d > 1e-9) o.lines.push([p[i], p[i + 1]]); if (d > bl + 1e-6) { bl = d; best = i; } }
-  if (bl > 0) ktMark(o, p[best], p[best + 1], ktCable(e.w), z);
+  const o = ktEmpty(), p = R.pts, K = ktMarkAt(e, p, z);
+  for (let i = 0; i + 1 < p.length; i++) if (G.dist(p[i], p[i + 1]) > 1e-9) o.lines.push([p[i], p[i + 1]]);
+  if (K) ktMark(o, K.a, K.b, ktCable(e.w), z, K.M);
   for (const [j, q] of [['ja', p[0]], ['jb', p[p.length - 1]]]) if (e[j]) o.dots.push({ c: q, r: 0.75 * z });   // 分かれる所の ●
   if (!ktTied(e)) {
     let i = p.length - 2; while (i > 0 && G.dist(p[i], p[i + 1]) < 1e-9) i--;
