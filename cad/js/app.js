@@ -3315,7 +3315,7 @@ window.addEventListener('keydown', (ev) => {
   if (hud.isOpen() && /^[0-9.\-(]$/.test(k)) { ev.preventDefault(); hud.typeStart(k); return; }
   if (k === 'Tab' && hud.isOpen()) { ev.preventDefault(); hud.inputs[0].focus(); return; }
   if (k === 'Escape') {
-    const drawn = tool?.drawn; if (tool && tool.esc && tool.esc() && !drawn) return;
+    const drawn = tool?.drawn; if (tool && tool.esc && tool.esc() && !drawn) return; tool?.cancel?.();
     if (tool && tool.name !== 'select') setTool('select');
     else { sel.clear(); redraw(); }
     return;

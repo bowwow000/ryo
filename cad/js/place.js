@@ -158,7 +158,7 @@ function placeNudge(box, old, neu, done) {
 }
 
 TOOLS.place = () => {
-  let locks = [], pair = [0, 1], box = null;
+  let locks = [], pair = [0, 1], box = null, base = '', side0 = false;   // base = 欄を開いたときの図面（閉じるとここへ戻す）
   const panel = () => {
     if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; box.className = 'cmp rec'; stage.appendChild(box); }
     const [a, b] = pair.map((i) => locks[i]), opts = placeOptions(a, b);
@@ -169,7 +169,8 @@ TOOLS.place = () => {
         : `<div class="note">${escHtml(b.short)} を動かして、${escHtml(a.short)} の扉の先端に重ねます。高さを選んでください。</div>`}
       <div class="at"></div><div class="updown"></div>
       ${sideOn ? '' : `<label class="hat"><input type="checkbox" ${hatchOn() ? 'checked' : ''}> 元穴の見える所をハッチで図面に入れる</label>`}
-      <div class="btns"><button class="go">おすすめエスカへ</button><button class="cancel">閉じる</button></div>
+      <div class="btns"><button class="go">図面に追加</button><button class="cancel">閉じる</button></div>
+      <button type="button" class="next">おすすめエスカへ</button>
       <div class="note">ストライクは標準の品の寸法で比べています。枠の形と扉の下がりは、実物で確かめてください。</div>`;
     pairBind(box, locks, (p) => { pair = p; panel(); });
     placePanel(box.querySelector('.at'), a, b, opts, () => { again(); show(); });
@@ -180,7 +181,14 @@ TOOLS.place = () => {
       settings.seenHatch = ev.target.checked; saveSettings(); const over = Math.abs(a.tip - b.tip) < 0.5;
       if (hatchOn() ? over : doc.layers.some((l) => l.name === SEEN_LAYER)) commit(() => placeHatch(a, b, b.y, hatchOn())); renderLayers(); redraw();
     });
-    box.querySelector('.go').addEventListener('click', () => { lockPair = [a.id, b.id]; if (sideOn && opts.length && !setSide(false)) return; setTool('recommend'); }); box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
+    box.querySelector('.next').addEventListener('click', () => { lockPair = [a.id, b.id]; if (sideOn && opts.length && !setSide(false)) return; setTool('recommend'); });
+    // まだどの高さも選んでいなければ、いちばんのおすすめで重ねる
+    box.querySelector('.go').addEventListener('click', () => { if (!sideOn && Math.abs(a.tip - b.tip) >= 0.5 && opts.length && !placeLock(a, b, opts[0])) return; setTool('select'); toast(`${b.short} をこの位置に決めました`); });
+    box.querySelector('.cancel').addEventListener('click', () => { cancel(); setTool('select'); });
+  };
+  // 何もせず閉じる: 試しに動かした分を、開く前に戻す（「元に戻す」で、動かした状態にもできる）
+  const cancel = () => {
+    const s = snapshot(); if (!base || s === base) return; pushUndo(s); restore(base); base = ''; sideOn = side0; cleanup(); reanalyze(); autosave(); renderLayers(); redraw(); toast('試しに動かした錠を、開く前の位置に戻しました');
   };
   // 重ねる・並べるの切り替え。高さは今のまま（まだ合わせていないときは、いちばんのおすすめの高さ）
   const setSide = (on) => {
@@ -198,9 +206,10 @@ TOOLS.place = () => {
   // 錠が動いたとき（重ねた・ずらした・元に戻した）: 位置を調べ直す。選んでいる向きは変えない
   const again = () => { lockPair = pair.map((i) => locks[i].id); locks = findLocks(); if (locks.length < 2) { setTool('select'); return; } pair = pairOf(locks); panel(); redraw(); };
   return {
-    hint: 'おすすめ配置: 前の錠 → 新しい錠の向きを選び、高さの候補を押すと、新しい錠が重なります。「上下にずらす」で高さを変えられます（Esc で閉じる）',
-    start() { locks = findLocks(); if (locks.length < 2) { toast(LOCK_NEED, 6000); setTool('select'); return; } sel.clear(); pair = pairOf(locks); if (isOver(...pair.map((i) => locks[i]))) sideOn = false; panel(); redraw(); },
+    hint: 'おすすめ配置: 前の錠 → 新しい錠の向きを選び、高さの候補を押すと、新しい錠が重なります。「上下にずらす」で高さを変えられます（Esc・「閉じる」で、開く前に戻して閉じる）',
+    start() { locks = findLocks(); if (locks.length < 2) { toast(LOCK_NEED, 6000); setTool('select'); return; } sel.clear(); base = snapshot(); pair = pairOf(locks); if (isOver(...pair.map((i) => locks[i]))) sideOn = false; side0 = sideOn; panel(); redraw(); },
     stop() { if (box) box.remove(); box = null; },
+    cancel,   // Esc も「閉じる」と同じ
     reset: () => { if (!box) return; locks = findLocks(); if (locks.length > 1 && isOver(...pairOf(locks).map((i) => locks[i]))) sideOn = false; again(); },
     move() {}, down() {}, draw() { if (sideOn && box) drawSide(...pair.map((i) => locks[i])); },
   };
