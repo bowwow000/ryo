@@ -228,6 +228,13 @@ function buildCase(t, K) {
     hd(k.pts[3], k.pts[2], m.y + m.h / 2 + 4); vd(k.pts[1], k.pts[2], -40 + 7);
   }
   ys.sort((m, n) => m[0] - n[0]); for (let i = 1; i < ys.length; i++) vd(ys[i - 1][1], ys[i][1], gx - 7); vd(ys[ys.length - 1][1], v.pts[3], gx - 7, true); vd(v.pts[0], v.pts[3], gx - 19, true);
+  if (q.upper) {   // 上に離れて付くケース。横の位置と幅は下のケースにそろえる
+    const y = q.upper.y, u = box(0, y, F.T, y + F.H), [e, g, h, k] = [[F.T, y + q.case.y0], [D, y + q.case.y0], [D, y + q.case.y1], [F.T, y + q.case.y1]].map((s) => P(...s)), w = box(gx, y, -40, y + F.H);
+    con('ver', { p: f.pts[3], q: u.pts[0] }); con('ver', { p: f.pts[2], q: u.pts[1] }); con('hor', { e: L(e, g) }); con('ver', { e: L(g, h) }); con('hor', { e: L(h, k) }); con('on', { p: e, e: u.lines[1] }); con('on', { p: k, e: u.lines[1] }); con('ver', { p: c, q: g });
+    chain([[F.H, f.pts[2]], [y, u.pts[1]], [y + q.case.y0, g], [y + q.case.y1, h], [y + F.H, u.pts[2]]], wide + 10);
+    con('ver', { p: v.pts[3], q: w.pts[0] }); con('ver', { p: v.pts[2], q: w.pts[1] }); con('hor', { p: u.pts[0], q: w.pts[1] }); con('hor', { p: u.pts[3], q: w.pts[2] });
+    const s = [low, F.H - low].map((z) => { const p = P(gx + F.W / 2, y + z); con('ver', { p: top, q: p }); con('equal', { e: sc[1], f: C(p, q.screw[1] / 2) }); return p; }); vd(w.pts[0], s[0], gx - 7); vd(s[1], w.pts[3], gx - 7);
+  }
   if (q.strike) buildStrike(q, K, { v, hd, vd, con, right: gx - 55 });
   if (t.note !== false) made.push(addText(P(wide + 40, 0, { anno: true, follow: O, fx: wide + 40, fy: 0 }), templateNote(t), 3.5));
 }
