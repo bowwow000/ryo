@@ -123,6 +123,7 @@ TOOLS.ktwire = () => {
   }) && done();
   const T = {
     get hint() { return a ? 'つなぐ先の記号か配線をクリック（● の所につきます。近づけた側に変わります）／何もない所をクリックすると、行き先（「XA-02へ」など）を書けます／Esc でやめる' : 'つなぐ元の記号をクリック（ふちを押すと、その ● から出ます。まん中なら自動）／配線の上を押すと、そこから分かれます／そのまま先の記号までドラッグしてもつながります／Esc で終わり'; },
+    get from() { return a?.sym || null; }, get n() { return a ? 1 : 0; },   // 練習の案内用: つなぐ元・押した数
     start: bar, stop: ktBarOff, reset() { live(); bar(); setHint(T.hint); },
     move(sx, sy) { live(); aim(sx, sy, lastPointerType === 'touch' && !press); hoverKey = T1?.sym ? 'e:' + T1.sym : T1?.wire ? 'e:' + T1.wire : null; snapNow = a && T1?.p && !T1.wire ? cur : null; redraw(); },
     down(ev, sx, sy) {
