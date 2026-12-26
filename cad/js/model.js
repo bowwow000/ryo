@@ -338,6 +338,19 @@ const splitKey = (k) => [k[0], k.slice(2)];
 
 // ---------- コピー＆貼り付け ----------
 // loose = 図形に付かない点（角 R の仮想の角など）も入れるとき、その id
+// 図形には付いていないが、写す図形どうしを寸法・拘束でつないでいる点（中心の点・仮想の角など）。これを忘れると、写した先で寸法が外れてばらばらに動く
+// origin = 原点から寸法を付けて形を決めているときは、原点も入れる
+function linkedPts(ids, loose = [], origin = false) {
+  const all = new Set(ids), used = new Set(Object.values(doc.ents).flatMap(entPts)), own = new Set(ids.flatMap((id) => entPts(doc.ents[id]))), add = new Set(loose), have = new Set([...own, ...add]), cons = Object.values(doc.cons).filter((c) => conEnts(c).every((e) => all.has(e))), o = cons.some((c) => c.type === 'on' && c.p === 'O');   // o = 原点が、写す図形の線の上（仮想の角・辺のまん中など）にある
+  for (let n = -1; n !== have.size;) { n = have.size; for (const c of cons) { const ps = conPts(c); if (conEnts(c).length || ps.some((p) => have.has(p))) for (const p of ps) if ((p !== 'O' || o) && !have.has(p) && !used.has(p)) { have.add(p); add.add(p); } } }
+  // 1 つのものにしかつながっていない点は、いらない
+  for (let n = -1; n !== add.size;) { n = add.size; for (const p of [...add]) if (!loose.includes(p) && cons.filter((c) => conPts(c).includes(p) && conPts(c).every((q) => have.has(q))).length < 2) { add.delete(p); have.delete(p); } }
+  if (origin && !have.has('O') && cons.some((c) => conPts(c).includes('O'))) {   // 原点をはずすと、全体の上下左右の 2 つより多く動くようになるなら、原点も入れる
+    const keep = doc, dof = (l) => { doc = { ...keep, cons: Object.fromEntries(l.map((c) => [c.id, c])) }; return analyzeDoc().dof; };
+    try { if (dof(cons.filter((c) => !conPts(c).includes('O'))) > dof(cons) + 2) add.add('O'); } finally { doc = keep; }
+  }
+  return [...add];
+}
 function extract(entIds, loose = []) {
   const ents = {}, pts = {}, cons = {};
   for (const id of entIds) { const e = doc.ents[id]; if (!e) continue; ents[id] = JSON.parse(JSON.stringify(e)); for (const p of entPts(e)) pts[p] = { ...doc.pts[p] }; }
@@ -347,7 +360,7 @@ function extract(entIds, loose = []) {
     const c = doc.cons[id];
     if (conEnts(c).every((e) => ents[e]) && conPts(c).every((p) => pts[p]) && (conEnts(c).length || conPts(c).length)) cons[id] = JSON.parse(JSON.stringify(c));
   }
-  for (const id in pts) { delete pts[id].fixed; if (id === 'O') pts[id].id = 'O'; }
+  for (const id in pts) { delete pts[id].fixed; if (id === 'O') { pts[id].id = 'O'; if ([...loose].includes('O')) pts[id].user = true; } }
   return { ...ktExtract(ents, pts), pts, ents, cons };
 }
 // after = レイヤーごとのコピーのとき、どのレイヤーの下に入れるか（省略でいちばん下）

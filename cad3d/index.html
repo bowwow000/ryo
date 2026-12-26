@@ -11,8 +11,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="LSCAD 3D">
-  <link rel="stylesheet" href="../cad/ribbon.css?v=202612261019">
-  <link rel="stylesheet" href="style.css?v=202612261019">
+  <link rel="stylesheet" href="../cad/ribbon.css?v=202612261652">
+  <link rel="stylesheet" href="style.css?v=202612261652">
   <!-- 版の番号（年月日時分 UTC）はこのファイルと fit.html の ?v= で管理。直したら全部を同じ番号に上げる。
        vendor/ は大きいので、部品を入れ替えたときだけ番号を上げる（sw.js の VENDOR も） -->
   <script type="importmap">
@@ -20,12 +20,13 @@
     "#three": "./vendor/three.js?v=2",
     "#replicad": "./vendor/replicad.js?v=1.2.2",
     "#oc": "./vendor/opencascade.js?v=1.2.1",
-    "#regions": "./js/regions.js?v=202612261019",
-    "#text": "./js/text.js?v=202612261019",
-    "#kernel": "./js/kernel.js?v=202612261019",
-    "#view": "./js/view.js?v=202612261019",
-    "#export": "./js/export.js?v=202612261019",
-    "#cases": "./js/case-data.js?v=202612261019"
+    "#regions": "./js/regions.js?v=202612261652",
+    "#text": "./js/text.js?v=202612261652",
+    "#pivot": "./js/pivot.js?v=202612261652",
+    "#kernel": "./js/kernel.js?v=202612261652",
+    "#view": "./js/view.js?v=202612261652",
+    "#export": "./js/export.js?v=202612261652",
+    "#cases": "./js/case-data.js?v=202612261652"
   } }
   </script>
 </head>
@@ -34,12 +35,14 @@
     <div class="app-title"><img src="../cad/logo.svg" alt=""><span class="wm"><span>LOCKSMITH</span><b>CAD <i>3D</i></b></span></div>
     <span class="d23" role="group" aria-label="2D と 3D の切り替え"><a id="b-2d" href="../cad/" title="2D 版に切り替える（デザインは残ります）">2D</a><b aria-current="page">3D</b></span>
     <button id="b-file" class="flat">ファイル ▾</button>
-    <button id="b-undo" class="ic" title="元に戻す（Ctrl+Z）" aria-label="元に戻す">↶</button><button id="b-redo" class="ic" title="やり直し（Ctrl+Y）" aria-label="やり直し">↷</button>
+    <button id="b-undo" class="ur" title="元に戻す（Ctrl+Z）" aria-label="戻る（元に戻す）"><svg viewBox="2 2 20 21" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>戻る</button><button id="b-redo" class="ur" title="やり直し（Ctrl+Y）" aria-label="進む（やり直し）"><svg viewBox="2 2 20 21" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>進む</button>
     <input id="dname" aria-label="デザインの名前" spellcheck="false">
+    <button id="b-paste2d" hidden title="2D 版で開いている図面を、このスケッチに貼り付ける">2D を貼り付け</button>
     <button id="b-finish" class="finish" hidden>✓ スケッチを終了</button>
     <span id="ver"></span>
     <span id="links"><a id="b-help" href="manual.pdf" target="_blank" rel="noopener" title="図解の説明書（PDF）を開く（F1）" aria-label="説明書">？<span>説明書</span></a><a class="b-notes" href="notes.html" target="_blank" rel="noopener" title="リリースノート（版ごとに変わったこと）を開く" aria-label="リリースノート"><span class="l">リリースノート</span><span class="s">更新</span></a></span>
   </header>
+  <nav id="tabs3" aria-label="デザインのタブ"></nav>
   <nav id="ribbon" aria-label="ツール"><div id="ribbon-groups"></div></nav>
   <main id="work">
     <div id="stage">
@@ -59,12 +62,13 @@
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <dialog id="dlg"></dialog>
   <input type="file" id="file" hidden>
-  <script src="../cad/js/geom.js?v=202612261019"></script>
-  <script src="../cad/js/model.js?v=202612261019"></script>
-  <script src="../cad/js/dxf.js?v=202612261019"></script>
-  <script src="../cad/js/esc-data.js?v=202612261019"></script>
-  <script src="../cad/js/strike-data.js?v=202612261019"></script>
-  <script src="../cad/js/ribbon.js?v=202612261019"></script>
-  <script type="module" src="js/app.js?v=202612261019"></script>
+  <script src="../cad/js/geom.js?v=202612261652"></script>
+  <script src="../cad/js/model.js?v=202612261652"></script>
+  <script src="../cad/js/dxf.js?v=202612261652"></script>
+  <script src="../cad/js/esc-data.js?v=202612261652"></script>
+  <script src="../cad/js/strike-data.js?v=202612261652"></script>
+  <script src="../cad/js/case-tpl.js?v=202612261652"></script>
+  <script src="../cad/js/ribbon.js?v=202612261652"></script>
+  <script type="module" src="js/app.js?v=202612261652"></script>
 </body>
 </html>

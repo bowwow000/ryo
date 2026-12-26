@@ -8,11 +8,19 @@ if (EMBED) {
   render = function () { draw0(); if (window.SKETCH?.onview) { const r = stage.getBoundingClientRect(); window.SKETCH.onview({ cx: view.cx, cy: view.cy, s: view.s, px: r.left + W / 2, py: r.top + H / 2, w: W, h: H }); } };
   // 文字は、立体にする時と同じ書体で見せる
   new FontFace('LSCAD Text', 'url(../cad3d/vendor/mplus1p-bold.ttf?v=1)').load().then((f) => { document.fonts.add(f); TEXT_FONT = '"LSCAD Text", ' + TEXT_FONT; _measureCtx = null; redraw(); }).catch((e) => console.error(e));
+  // 線の色: レイヤーが 1 枚のうちは 青 = まだ動く・黒 = 決まった（Fusion と同じ）。2 枚以上ならレイヤーの色。パレットで選んだら、その方を覚える（2D 版の設定とは別）
+  const COLOR_KEY = 'sketchcad.embed.layerColor', colorBox = document.querySelector('[data-setting="layerColor"]');
+  const skColor = () => { let v = null; try { v = localStorage.getItem(COLOR_KEY); } catch { /* */ } colorBox.checked = settings.layerColor = v ? v === '1' : doc.layers.filter((l) => !l.frame).length > 1; };
+  colorBox.addEventListener('change', () => { try { localStorage.setItem(COLOR_KEY, colorBox.checked ? '1' : '0'); } catch { /* */ } });
+  // まだ動く線のふちどりは、スケッチでは最初からオン（2D 版は、取り込んだ図面が青くなるので最初はオフ。設定も別）
+  const MARK_KEY = 'sketchcad.embed.freeMark', markBox = document.querySelector('[data-setting="freeMark"]'); settings.freeMark = true; try { settings.freeMark = localStorage.getItem(MARK_KEY) !== '0'; } catch { /* */ } markBox.checked = settings.freeMark;
+  markBox.addEventListener('change', () => { try { localStorage.setItem(MARK_KEY, markBox.checked ? '1' : '0'); } catch { /* */ } });
+  const lay0 = renderLayers; renderLayers = function () { lay0(); const was = settings.layerColor; skColor(); if (was !== settings.layerColor) redraw(); };
   window.SKETCH = {
     onview: null,
     start(d, v) {
       closeMenu(); tabs.length = 0; tabs.push(newTabRec('スケッチ', d)); tabIdx = 0; doc = d; fileName = 'スケッチ';
-      ensureLayers(); undoStack.length = redoStack.length = 0; sel.clear(); hoverKey = null; settings.construction = false; settings.layerColor = false;   // 青 = まだ動く・黒 = 決まった（Fusion と同じ色分け）
+      ensureLayers(); undoStack.length = redoStack.length = 0; sel.clear(); hoverKey = null; settings.construction = false; skColor();
       resize(); if (v) Object.assign(view, v);
       try { solveAll(); } catch (e) { console.error(e); }
       setTool('select'); reanalyze(); renderLayers(); updateRibbon(); redraw(); cv.focus();
@@ -23,7 +31,9 @@ if (EMBED) {
     // スケッチ → DXF（投影した面の輪郭は出さない）
     dxf(d) { const keep = doc; try { doc = d; ensureLayers(); return exportDXF({ dims: false, textH: 2.5 }); } finally { doc = keep; } },
     // 2D 版の図面 → スケッチ。見えている線・円・円弧・文字を、寸法・拘束ごと写す（ids = 図形を絞るとき）。形がなければ null
-    take(d, ids) {
+    // info.shift = まん中を原点に置くために動かした量
+    take(d, ids, info = {}) {
+      info.shift = { x: 0, y: 0 };
       const keep = doc, want = ids && new Set(ids);
       try {
         doc = d; ensureLayers();
@@ -38,13 +48,22 @@ if (EMBED) {
         if (!use.has('O')) {
           const b = [Infinity, Infinity, -Infinity, -Infinity], add = (p, r = 0) => { b[0] = Math.min(b[0], p.x - r); b[1] = Math.min(b[1], p.y - r); b[2] = Math.max(b[2], p.x + r); b[3] = Math.max(b[3], p.y + r); }, sh = l.filter((e) => e.type !== 'text');
           for (const e of sh.length ? sh : l) if (e.type === 'circle') add(PT(e.c), e.r); else if (e.type === 'text') add(PT(e.p)); else { add(PT(e.a)); add(PT(e.b)); }
-          const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2; for (const id in doc.pts) if (id !== 'O') { doc.pts[id].x -= x; doc.pts[id].y -= y; }
+          const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2; info.shift = { x, y }; for (const id in doc.pts) if (id !== 'O') { doc.pts[id].x -= x; doc.pts[id].y -= y; }
         }
         doc = { ...newDoc(), nid: doc.nid, pts: doc.pts, ents: doc.ents, cons: doc.cons };   // レイヤーは 1 枚にまとめる
         for (const e of l) e.layer = doc.curLayer; for (const id in doc.pts) if (doc.pts[id].layer) doc.pts[id].layer = doc.curLayer;
         return JSON.parse(snapshot());
       } finally { doc = keep; }
     },
+    // 図面データ（take の戻り値）を、描いているスケッチに貼り付ける。置く場所はクリックで決める（Enter なら at だけずらす = 図面の全部を入れたときと同じ位置）
+    paste(d, at) {
+      const keep = doc; try { doc = d; ensureLayers(); const ids = Object.keys(doc.ents); clipboard = extract(ids, linkedPts(ids, [], true)); } finally { doc = keep; } delete clipboard.layers; clipboard.at = at;
+      const p = Object.values(clipboard.pts), r = Object.values(clipboard.ents).reduce((m, e) => Math.max(m, e.type === 'circle' ? e.r : 0), 0), xs = p.map((q) => q.x), ys = p.map((q) => q.y);
+      const s = Math.min((W - 80) / (Math.max(...xs) - Math.min(...xs) + 2 * r + 1), (H - 80) / (Math.max(...ys) - Math.min(...ys) + 2 * r + 1)) * 0.8; if (s < view.s) view.s = Math.max(0.05, s);   // 貼り付ける図面が画面に収まるように
+      pasteClip(); redraw(); cv.focus();
+      toast('貼り付ける場所をクリックしてください。Enter なら 2D の図面と同じ位置');
+    },
+    onpasted: null, onpastekey: null,   // 貼り付けた・何もコピーしていないのに Ctrl+V を押した
     // テンプレートを寸法・拘束つきの図面データにする
     template(id, part) {
       const keep = doc; let out;

@@ -31,7 +31,7 @@ function saveSettings() { if (EMBED) return; try { localStorage.setItem(SETTINGS
 
 const COL = {
   bg: '#fbfcfd', grid1: '#eef1f5', grid2: '#dde3ea', axisX: '#e46a6a', axisY: '#45ad65',
-  free: '#1d6ad6', full: '#16191d', cons: '#e0861b', sel: '#00a2ff', hover: '#6fb8ff',
+  free: '#1d6ad6', freeHalo: '#bfd4f2', full: '#16191d', cons: '#e0861b', sel: '#00a2ff', hover: '#6fb8ff',
   dim: '#30363d', refDim: '#6b7785', text: '#16191d', hatch: '#5d6b7a', preview: '#1d6ad6', fixed: '#c0392b', trim: '#e5242b', snap: '#ff8a00',
 };
 
@@ -498,7 +498,18 @@ function render() {
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const rank = (e) => (e.type === 'hatch' ? 0 : e.cons ? 1 : 2);
   const order = Object.values(doc.ents).sort((a, b) => rank(a) - rank(b));
+  // レイヤーの色で表示しているとき: まだ動く線を青くふちどる（位置が決まると消える）。ハッチングの上、線の下にまとめて描く
+  const halos = () => {
+    ctx.setLineDash([]); ctx.strokeStyle = COL.freeHalo; ctx.lineWidth = 7;
+    for (const e of order) {
+      if (!['line', 'circle', 'arc'].includes(e.type) || isFull(e)) continue; const lay = entLayer(e), k = 'e:' + e.id;
+      if (lay.visible === false || lay.frame || sel.has(k) || hoverKey === k || hl.has(k)) continue;
+      ctx.globalAlpha = lay.locked ? 0.4 : 1; tracePath(e); ctx.stroke();
+    }
+  };
+  let haloed = !settings.layerColor || !settings.freeMark;
   for (const e of order) {
+    if (!haloed && e.type !== 'hatch') { haloed = true; halos(); }
     const k = 'e:' + e.id;
     const lay = entLayer(e);
     if (lay.visible === false) continue;
@@ -2387,6 +2398,7 @@ TOOLS.mirror = () => {
 function pasteAt(o, after) {
   let ids = [];
   if (!commit(() => { ids = insertClip(clipboard, o.x, o.y, after); })) return;
+  if (EMBED) window.SKETCH.onpasted?.();
   setTool('select'); sel = new Set(ids.map((i) => 'e:' + i)); renderLayers(); redraw();
   const tip = settings.layerColor || EMBED ? '' : '。線の色をレイヤーの色にするには、「レイヤーの色で表示」にチェックを入れてください';
   if (!clipboard.layers && tip) toast(`レイヤー「${layerById(doc.curLayer).name}」に貼り付けました${tip}`);
@@ -2399,7 +2411,7 @@ TOOLS.paste = (after) => {
     hint: 'クリックで貼り付け位置を指定（左下の基準点がマウス位置になります）。Enter で、コピー元と同じ位置',
     move(sx, sy) { const sn = snapPoint(sx, sy); snapNow = sn; off = { x: sn.x - bb.x, y: sn.y - bb.y }; redraw(); },
     down(ev) { if (ev.button === 0 && off) pasteAt(off, after); },
-    enter() { pasteAt({ x: 0, y: 0 }, after); },
+    enter() { pasteAt(clipboard.at || { x: 0, y: 0 }, after); },
     draw() {
       if (!off) return;
       for (const id in clipboard.ents) {
@@ -2599,7 +2611,7 @@ function copySel() {
   if (laySelWhole()) return laySelCopy();
   const ents = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
   if (!ents.length) return false;
-  clipboard = extract(ents); renderLaySel(); toast(`${ents.length} 個の図形をコピーしました${tabs.length > 1 ? '（別のタブでも Ctrl+V で貼り付けられます）' : ''}`);
+  clipboard = extract(ents, linkedPts(ents)); renderLaySel(); toast(`${ents.length} 個の図形をコピーしました${tabs.length > 1 ? '（別のタブでも Ctrl+V で貼り付けられます）' : ''}`);
   return true;
 }
 function pasteClip(after) { if (!clipboard) return; if (Object.keys(clipboard.pts).length) setTool('paste', after); else pasteAt({ x: 0, y: 0 }, after); }
@@ -2994,16 +3006,16 @@ const RIBBON = [
     { id: 'text', label: '文字', icon: 'text', tool: 'text', key: 'Shift+T', tip: 'テキスト: 文字を記入（ダブルクリックで編集）' },
     { id: 'hatch', label: 'ハッチ', icon: 'hatch', tool: 'hatch', key: 'Shift+H', tip: 'ハッチング: 閉じた領域に斜線・塗りつぶし（ダブルクリックで編集）' },
   ] },
+  { group: '寸法', items: [{ id: 'dim', label: '寸法', icon: 'dim', tool: 'dim', key: 'D' }] },   // よく使うので、作成のすぐ隣
   { group: '修正', items: [
     { id: 'trim', label: 'トリム', icon: 'trim', tool: 'trim', key: 'T' },
     { id: 'offset', label: 'オフセット', icon: 'offset', tool: 'offset', key: 'O' },
     { id: 'fillet', label: 'フィレット', icon: 'fillet', tool: 'fillet', key: 'F' },
     { id: 'mirror', label: 'ミラー', icon: 'mirror', tool: 'mirror', key: 'M' },
     { id: 'cons', label: '作図線', icon: 'cons', act: toggleConstruction, key: 'X', tip: '選んだ線を 実線 ⇔ 作図線 に切替（右クリックでも可。何も選んでいなければ作図線モード）' },
-    { id: 'tidy', label: 'キレイ', icon: 'tidy', tool: 'tidy', tip: 'かんたんキレイ: 取り込んだ図面の寸法線・文字・ハッチングなどを段階的に整理（図形を選んでおくとその部分だけ）' },
+    { id: 'tidy', label: 'キレイ', icon: 'tidy', tool: 'tidy', tip: 'かんたんキレイ: 取り込んだ図面の寸法線・文字・ハッチングなどを段階的に整理（図形を選んでおくとその部分だけ）。錠ケースは、そのまま「おすすめ配置」で比べられるようにまとめる' },
   ] },
   { group: '拘束', items: Object.keys(CON_INFO).map((t) => ({ id: 'con-' + t, label: CON_INFO[t].label, ...(t === 'hv' ? { lines: '水平<br>垂直' } : {}), icon: t, tool: 'con', arg: t, key: t === 'hv' ? 'H' : undefined })) },
-  { group: '寸法', items: [{ id: 'dim', label: '寸法', icon: 'dim', tool: 'dim', key: 'D' }] },
   { group: '重ね合わせ', items: [
     { id: 'overlay', label: '重ねる', icon: 'overlay', act: () => overlayFile(), tip: 'DXF を今の図面に重ねて読み込む（色付き・「名前:レイヤー」に分かれる）' },
     { id: 'move', label: '移動', icon: 'move', tool: 'move', key: 'W', tip: '選んだ図形を、基準点 → 移動先のクリックで動かす（端点・中心・交点・中点に吸着）' },
@@ -3187,6 +3199,9 @@ cv.addEventListener('pointermove', (ev) => {
   if (ev.pointerType === 'touch' && touchMove(ev)) return;
   hintAway();
   const { sx, sy } = evPos(ev);
+  if (spaceDown && !pan && !ev.buttons && mouse.inside && ev.pointerType === 'mouse') {   // スペースキーを押しながら動かすだけで移動（タッチパッド用）
+    view.cx -= (sx - mouse.sx) / view.s; view.cy += (sy - mouse.sy) / view.s; mouse.sx = sx; mouse.sy = sy; cv.style.cursor = 'grab'; redraw(); return;
+  }
   mouse.sx = sx; mouse.sy = sy; mouse.inside = true; mouse.shift = ev.shiftKey;
   const w = toW(sx, sy);
   $('#st-xy').textContent = `X ${fmtNum(w.x, 2)}  Y ${fmtNum(w.y, 2)}`;
@@ -3270,15 +3285,17 @@ cv.addEventListener('contextmenu', (ev) => {
   const { sx, sy } = evPos(ev);
   if (!shapeMenu(sx, sy, ev.clientX, ev.clientY) && lastPointerType !== 'touch') { if (tool.abort) tool.abort(); quickMenu(ev.clientX, ev.clientY); }
 });
+$('#wheel-set').innerHTML = wheelSelect();
 cv.addEventListener('wheel', (ev) => {
   ev.preventDefault();
   const { sx, sy } = evPos(ev);
-  let dy = ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1);
-  if (ev.ctrlKey) dy *= 4;   // トラックパッドのピンチ
-  zoomAt(sx, sy, Math.exp(-dy * 0.0015));
+  const a = wheelAct(ev);
+  if (a.zoom) zoomAt(sx, sy, a.zoom); else { view.cx += a.pan[0] / view.s; view.cy -= a.pan[1] / view.s; redraw(); }
   if (pan) pan = { sx, sy, cx: view.cx, cy: view.cy };   // つかんだまま拡大しても、図面が飛ばないように
   if (tool && tool.move) tool.move(sx, sy);
 }, { passive: false });
+
+pinchNav(cv, (f, ev) => { const { sx, sy } = evPos(ev); zoomAt(sx, sy, f); });
 
 const KEYS = {
   l: () => setTool('line'), r: () => setTool('rect'), R: () => setTool('rect', true), c: () => setTool('circle'),
@@ -3317,6 +3334,7 @@ window.addEventListener('keydown', (ev) => {
     else if (kl === 'g') { ev.preventDefault(); if (ev.shiftKey) ungroupSel(); else groupSel(); }
     else if (kl === 'c') { if (copySel()) ev.preventDefault(); }
     else if (kl === 'x') { if (copySel()) { ev.preventDefault(); deleteSelection(); } }
+    else if (kl === 'v' && EMBED && !clipboard) { ev.preventDefault(); window.SKETCH.onpastekey?.(); }   // 3D 版: 2D の図面を選ぶ画面を出す
     else if (kl === 'v') { if (tool?.name === 'image' || !clipboard) return; ev.preventDefault(); pasteClip(); }   // それ以外は、画像の貼り付け（images.js）
     return;
   }
@@ -3337,7 +3355,7 @@ window.addEventListener('keydown', (ev) => {
   const fn = KEYS[ev.shiftKey ? k.toUpperCase() : k.toLowerCase()] || KEYS[k.toLowerCase()];
   if (fn && !ev.altKey) { ev.preventDefault(); fn(); }
 });
-window.addEventListener('keyup', (ev) => { if (ev.key === ' ') spaceDown = false; });
+window.addEventListener('keyup', (ev) => { if (ev.key === ' ') { spaceDown = false; if (!pan && cv.style.cursor === 'grab') cv.style.cursor = ''; } });
 window.addEventListener('resize', resize);
 $('#file-open').addEventListener('change', (ev) => onFileChosen(ev.target.files[0]));
 // ドラッグ＆ドロップで開く
@@ -3465,6 +3483,13 @@ function renderTabs() {
 // 3D 版へ切り替える。図面はブラウザに残るので、戻ってくると続きから
 function go3d() { if (textDraft) closeTextEditor(true); closeMenu(); closeNewDialog(); saveTabDoc(); saveTabIndex(); try { if (!sessionStorage.getItem(TO3D_KEY)) sessionStorage.setItem(TO3D_KEY, '{"ask":1}'); } catch { /* */ } location.href = '../cad3d/'; }
 // 選んだ図形（なければ全部）を 3D 版へ渡す。受け取りは cad3d/js/app.js
+// 選んでいる図形を覚えておく（3D 版の「選択中だけ」で使う）。画面を離れるとき・ほかの窓に移るときに書く
+function keepSel() {
+  if (EMBED || !tabs[tabIdx]) return; const ids = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
+  try { if (ids.length) localStorage.setItem(TABS_KEY + '.sel', JSON.stringify({ tab: tabs[tabIdx].id, ids })); else localStorage.removeItem(TABS_KEY + '.sel'); } catch { /* */ }
+}
+for (const k of ['pagehide', 'blur']) window.addEventListener(k, keepSel);
+document.addEventListener('visibilitychange', () => { if (document.hidden) keepSel(); });
 function to3d() {
   if (textDraft) closeTextEditor(true);
   const ok = (e) => e && ['line', 'circle', 'arc', 'text'].includes(e.type) && !e.cons && entVisible(e) && !entLayer(e).frame, ids = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));

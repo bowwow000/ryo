@@ -323,10 +323,11 @@ function tidyComponents(list, K, hostsAt) {
 // ---------- 図ごとのまとまり（ストライク・フロント・ケースなど）----------
 //   囲みの重なる線を 1 つの図とみなし、横に並んだ図が 2 つ以上あれば、上下をそろえたまま左右だけ別々に動く組にする
 const TIDY_ROW_H = 50, TIDY_HOLE_GAP = 18;
-function tidyBlocks(res, ids) {
+// any: もうまとめてある図や、1 つしかない図も返す（錠ケースを探すとき）
+function tidyBlocks(res, ids, any) {
   const skip = new Set(['text', 'aux', 'center', 'hatch', 'table', 'dup'].flatMap((k) => res[k]));
   const held = new Set(); for (const id in doc.cons) { const c = doc.cons[id]; for (const p of conPts(c)) held.add(p); for (const x of conEnts(c)) for (const p of entPts(doc.ents[x])) held.add(p); }
-  const mine = (ids || Object.keys(doc.ents)).map((id) => doc.ents[id]).filter((e) => e && e.type !== 'hatch' && !isKt(e) && !e.cons && !entLayer(e).frame && !entLayer(e).locked && entPts(e).every((p) => p !== 'O' && !doc.pts[p].bk && !doc.pts[p].fixed && !held.has(p)));
+  const mine = (ids || Object.keys(doc.ents)).map((id) => doc.ents[id]).filter((e) => e && e.type !== 'hatch' && !isKt(e) && !e.cons && !entLayer(e).frame && !entLayer(e).locked && (any || entPts(e).every((p) => p !== 'O' && !doc.pts[p].bk && !doc.pts[p].fixed && !held.has(p))));
   const pre = (e) => { const n = entLayer(e).name, i = n.indexOf(':'); return i > 0 ? n.slice(0, i) : ''; };
   const out = [];
   for (const key of new Set(mine.map(pre))) {   // 重ねた図面（「AU:…」のレイヤー）は図面ごと
@@ -343,7 +344,7 @@ function tidyBlocks(res, ids) {
       const rim = (b) => (b.x1 - b.x0 > w * 0.9 && (b.y1 < all.y0 + t || b.y0 > all.y1 - t)) || (b.y1 - b.y0 > h * 0.9 && (b.x1 < all.x0 + t || b.x0 > all.x1 - t));
       items = items.filter((i) => i.e.type !== 'line' || !rim(i.b)); cl = tidyClusters(items); r = row(cl);
     }
-    if (r.length >= 2) out.push({ cl, row: r, rest: list.filter((e) => !items.some((i) => i.e === e)) });
+    if (r.length >= 2 || (any && cl.length)) out.push({ key, cl, row: r, rest: list.filter((e) => !items.some((i) => i.e === e)) });
   }
   return out;
 }
@@ -381,6 +382,74 @@ function tidyApplyBlocks(list) {
     n += row.length;
   }
   return n;
+}
+
+// ---------- 錠ケースを 1 つずつのレイヤーに ----------
+// 図の集まり（tidyBlocks の any）から、フロントまで大きさの合う錠ケースを探す。{ t, list: 候補, x, y, tip, cl: その錠の図, src }
+//   その錠の図 = ケース（フロントの横の図も）と、扉の先端の側に並んだフロント・ストライクの図
+function tidyLocks(blocks) {
+  const out = [];
+  for (const src of blocks) {
+    let left = src.cl.map((c) => ({ ...c, es: c.es.filter((e) => doc.ents[e.id] && !lockTplOf(entLayer(e))) })).filter((c) => c.es.length); const mine = [], every = left;
+    for (let i = 0; i < 6 && left.length; i++) {
+      const list = caseGuess(left.flatMap((c) => c.es)).filter((h) => h.best.fit >= 5); if (!list.length) break;
+      const { t, best: { x, y, tip } } = list[0], q = t.lock, at = { x0: Math.min(tip, x), x1: Math.max(tip, x), y0: y + 1, y1: y + q.front.H - 1 };
+      const cl = left.filter((c) => tidyGap(c.b, at) <= 0); if (!cl.length) break;
+      left = left.filter((c) => !cl.includes(c)); mine.push({ t, list, x, y, tip, cl, src, dir: Math.sign(x - tip) || 1 });
+    }
+    // テンプレートにない錠: 線から寸法を読み取る。同じ所にテンプレートの錠が当たっていても、寸法が違えば読み取った方を使う
+    let reads = []; try { reads = lockRead(every); } catch (e) { console.error(e); }
+    if (reads.some((r) => r.front)) reads = reads.filter((r) => r.front);   // フロントの正面図まで見つかったものを優先
+    const over = (m, r) => Math.min(m.y + m.t.lock.front.H, r.y + r.q.front.H) > Math.max(m.y, r.y) && Math.min(Math.max(m.tip, m.x), Math.max(r.tip, r.x)) > Math.max(Math.min(m.tip, m.x), Math.min(r.tip, r.x));
+    for (const r of reads) {
+      r.q.dir = r.dir; const cl = readParts(r, every), gone = new Set(cl.flatMap((c) => c.es)), cut = (l) => l.map((c) => ({ ...c, es: c.es.filter((e) => !gone.has(e)) })).filter((c) => c.es.length); if (!cl.length) continue;
+      const hits = mine.filter((m) => !m.read && over(m, r)), same = hits.find((m) => Math.abs(m.x - r.x) < 2 && Math.abs(m.y - r.y) < 2 && readSame(m.t.lock, r.q, m.list[0]));
+      if (same) { same.rd = r; if (same.cl.some((c) => c.b.y1 - c.b.y0 > r.q.front.H * 1.5)) same.cl = cl; continue; }   // 図がくっついているページは、錠の図だけを取り出す
+      for (const m of hits) { mine.splice(mine.indexOf(m), 1); left.push(...m.cl); }
+      left = cut(left); mine.push({ t: { id: 'read', layer: '', lock: r.q }, read: true, rd: r, list: hits[0]?.list || [], x: r.x, y: r.y, tip: r.tip, cl, src, dir: r.dir, sure: !!r.front });
+    }
+    // 残りの図は、扉の先端の側にある、いちばん近い錠に付ける（間にほかの錠があれば、そちらのもの）
+    for (const c of left) {
+      const cx = (c.b.x0 + c.b.x1) / 2, cy = (c.b.y0 + c.b.y1) / 2;
+      const l = mine.filter((m) => (m.tip - cx) * m.dir > 0 && cy > m.y && cy < m.y + m.t.lock.front.H && c.b.y1 - c.b.y0 < m.t.lock.front.H * 1.3).sort((a, b) => Math.abs(a.tip - cx) - Math.abs(b.tip - cx))[0];
+      if (l && !l.read && Math.abs(l.tip - cx) < 600) l.cl.push(c);
+    }
+    out.push(...mine);
+  }
+  return out;
+}
+// 錠ごとに「MIWA LA ケース (自作)」のレイヤーへ集める（おすすめ配置・おすすめエスカは、この名前で錠を見分ける）。hideRest: 使わない図は「整理_ほかの図」へ
+function tidyApplyLocks(locks, hideRest) {
+  const names = [];
+  for (const l of locks) {
+    const read = l.t.id === 'read', nm = read ? `${(l.name || '').replace(/[:：()（）\s]+/g, ' ').trim() || '図面の錠'} ケース` : l.t.layer; let name = nm + ' (自作)'; for (let k = 2; doc.layers.some((v) => v.name === name); k++) name = `${nm} (自作 ${k})`;
+    const of = l.src.key ? entLayer(l.cl[0].es[0]).aci : 7, used = doc.layers.some((v) => v.visible !== false && v.aci === of && lockTplOf(v));
+    const L = layerByName(name, used ? freeLayerColor([5, 1, 6, 3, 30, 4]) : of), mine = new Set(l.cl.flatMap((c) => c.es.map((e) => e.id)));
+    // 残した中心線・ハッチングなども、錠の図の中にあるものは一緒に
+    for (const e of l.src.rest) if (doc.ents[e.id] && entVisible(e) && !/^整理_/.test(entLayer(e).name)) { const b = tidyBox(e); if (l.cl.some((c) => b.x0 > c.b.x0 - 15 && b.x1 < c.b.x1 + 15 && b.y0 > c.b.y0 - 15 && b.y1 < c.b.y1 + 15)) mine.add(e.id); }
+    for (const id of mine) if (doc.ents[id]) doc.ents[id].layer = L.id;
+    if (read) L.lk = l.t.lock;   // 読み取った寸法は、レイヤーに付けておく
+    tidyCutOff(L.id); l.id = L.id; names.push(name);
+  }
+  if (hideRest && locks.length) {
+    let R = null;
+    for (const src of new Set(locks.map((l) => l.src))) for (const e of [...src.cl.flatMap((c) => c.es), ...src.rest]) {
+      if (!doc.ents[e.id] || !entVisible(e) || locks.some((l) => l.id === e.layer)) continue;
+      R = R || layerByName('整理_ほかの図', 8); R.visible = false; e.layer = R.id;
+    }
+  }
+  if (locks.length) {   // 空になった元のレイヤーは消す（1 つは残す）
+    const use = new Set([...Object.values(doc.ents).map((e) => e.layer), ...Object.values(doc.pts).map((p) => p.layer)]), gone = doc.layers.filter((v) => !v.frame && !v.kb && !v.locked && !use.has(v.id) && v.id !== doc.layers[0].id);
+    doc.layers = doc.layers.filter((v) => !gone.includes(v)); if (!layerById(doc.curLayer) || !doc.layers.some((v) => v.id === doc.curLayer)) doc.curLayer = doc.layers[0].id;
+  }
+  return names;
+}
+// レイヤーの図形と、ほかの図形がくっついている点を切り離す（重ねるときに、錠だけを動かせるように）
+function tidyCutOff(id) {
+  const mine = new Set(), copy = {}; for (const e of Object.values(doc.ents)) if (e.layer === id) for (const p of entPts(e)) mine.add(p);
+  const dup = (p) => copy[p] || (copy[p] = (() => { const { id: _, fixed, ...a } = PT(p); return addPt(a.x, a.y, a); })());
+  const O = mine.has('O');
+  for (const e of Object.values(doc.ents)) if ((e.layer === id ? O : true)) for (const k of ['a', 'b', 'c', 'p']) { const p = e[k]; if (typeof p !== 'string' || !doc.pts[p]) continue; if (e.layer === id ? p === 'O' : p !== 'O' && mine.has(p)) e[k] = dup(p); }
 }
 
 // 実行。on: { dup, join, text, ... } の有効なもの / mode: 'hide' | 'delete'
@@ -427,11 +496,20 @@ TOOLS.tidy = () => {
   const on = {}; let level = 2, mode = 'hide';
   const setLevel = (lv) => { level = lv; for (const c of TIDY_CATS) on[c.id] = c.level <= lv; };
   setLevel(2);
-  let res = null, box = null, group = true, blocks = [], guess = [];
+  let res = null, box = null, group = true, blocks = [], guess = [], locks = [], lockOn = true, restHide = true; let picks = [];   // 錠ごとの選び方 [{ x, y, kind, q, name, lab }]
   // 整理したあとに残る（見えている）図形。錠ケースらしければ、そのままカスタムテンプレートに登録できる
   const rest = () => (useSel ? scopeIds : Object.keys(doc.ents)).map((id) => doc.ents[id]).filter((e) => e && !e.cons && entLayer(e).visible !== false && !/^整理_/.test(entLayer(e).name));
   const toMy = () => { const l = rest(); setTool('select'); sel = new Set(l.map((e) => 'e:' + e.id)); growSel(); redraw(); myAddDialog(); };
-  const analyze = () => { const s = useSel ? scopeIds : null; blocks = []; try { res = tidyAnalyze(s); blocks = tidyBlocks(res, s); guess = typeof caseGuess === 'function' && !EMBED ? caseGuess(rest()).filter((h) => h.best.n >= 2) : []; } catch (e) { console.error(e); res = null; toast('分析できませんでした: ' + e.message); } };
+  // 整理のあとで調べ直しても同じ錠と分かるように、位置で覚える。kind = テンプレートの id・'read' 図面から読み取った寸法・'' 錠ケースにしない
+  const pickOf = (l) => {
+    const y = l.rd ? l.rd.y : l.y; let p = picks.find((v) => Math.abs(v.x - l.x) < 3 && Math.abs(v.y - y) < 3);
+    if (!p) picks.push(p = { x: l.x, y, kind: l.read && !l.sure ? '' : l.t.id, q: l.rd?.q, name: l.src.key || (/^図面\d+$/.test(fileName) ? '図面の錠' : fileName.slice(0, 40)), lab: [] }); return p;
+  };
+  // 読み取った錠の、名前・寸法・穴の役目
+  const readHtml = (l, i, p) => (p.kind !== 'read' ? '' : `<div class="rd"><input data-nm="${i}" value="${escHtml(p.name)}" maxlength="40" aria-label="錠の名前" title="錠の名前"><span class="note">${escHtml(readText(p.q))}<br>図の線から読み取った数字です。扉に開ける穴は、加工図でも確かめてください</span>
+      ${readAll(p.q).map((m, k) => ({ m, k })).filter(({ m, k }) => k < p.q.main.length || (m.d || 0) >= 10).slice(0, 5).map(({ m, k }) => `<label>${m.dia ? `角穴 ${fmtNum(m.dia)}` : `φ${fmtNum(m.d)}`}（下から ${fmtNum(m.y, 1)}）<select data-lab="${i},${k}" aria-label="穴の役目">${['シリンダー', 'ハンドル', '穴'].map((v) => `<option ${(p.lab[k] || m.label) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')}</div>`);
+  const findCases = (s) => (typeof caseGuess === 'function' && !EMBED ? tidyLocks(tidyBlocks(res, s, true)) : []);
+  const analyze = () => { const s = useSel ? scopeIds : null; blocks = []; locks = []; guess = []; try { res = tidyAnalyze(s); blocks = tidyBlocks(res, s); locks = findCases(s); if (!locks.length && typeof caseGuess === 'function' && !EMBED && !findLocks().length) guess = caseGuess(rest()).filter((h) => h.best.n >= 2); } catch (e) { console.error(e); res = null; toast('分析できませんでした: ' + e.message); } };
   const count = (id) => (res ? (id === 'join' ? res.join.reduce((s, j) => s + j.ids.length, 0) : res[id].length) : 0);
   const panel = () => {
     if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; stage.appendChild(box); }
@@ -441,28 +519,43 @@ TOOLS.tidy = () => {
       <div class="mode"><label><input type="radio" name="tidy-mode" value="hide" ${mode === 'hide' ? 'checked' : ''}>隠す（「整理_…」レイヤーへ。あとで表示できる）</label>
       <label><input type="radio" name="tidy-mode" value="delete" ${mode === 'delete' ? 'checked' : ''}>削除する</label></div>
       <label class="grp" title="キレイのあと、横に並んだ図（ストライク・フロント・ケースなど）を形ごと動かせます。上下はそろったまま、左右だけ別々に動きます"><input type="checkbox" data-grp ${group && blocks.length ? 'checked' : ''} ${blocks.length ? '' : 'disabled'}><i style="background:#1d6ad6"></i>図ごとにまとめる（上下はそろえたまま、左右だけ別々に動く）<b>${blocks.reduce((s, b) => s + b.row.length, 0)}</b></label>
+      ${locks.length ? `<label class="grp" title="錠ごとに 1 つのレイヤーへ集めます。そのまま「おすすめ配置」「おすすめエスカ」で比べられます"><input type="checkbox" data-lock ${lockOn ? 'checked' : ''}><i style="background:#7a3fc4"></i>錠ケースごとに 1 つのレイヤーにする（そのまま比べられる）<b>${locks.length}</b></label>
+      ${lockOn ? `<div class="locks">${locks.map((l, i) => { const p = pickOf(l), op = (v, t) => `<option value="${v}" ${p.kind === v ? 'selected' : ''}>${escHtml(t)}</option>`; return `<label>${locks.length > 1 ? `${i + 1} つ目 ` : ''}<select data-kind="${i}" aria-label="錠ケースの種類">${p.q ? op('read', '図面から読み取った寸法') : ''}${l.list.slice(0, 6).map((h) => op(h.t.id, h.t.layer)).join('')}${op('', '錠ケースにしない')}</select></label>${readHtml(l, i, p)}`; }).join('')}
+      <label><input type="checkbox" data-rest ${restHide ? 'checked' : ''}>比べるのに使わない図（加工図など）は隠す</label></div>` : ''}` : ''}
       <div class="btns"><button class="go">実行</button><button class="cancel">閉じる</button></div>
+      ${!EMBED && !locks.length && findLocks().length ? `<div class="note" style="margin-top:8px">${findLocks().map((l) => `<b>${escHtml(l.layer)}</b>`).join('・')} を比べられます。${findLocks().length > 1 ? '' : 'もう 1 つの錠を「重ねる」（DXF）か「テンプレ」で入れると、「おすすめ配置」で重ねられます。'}</div><div class="btns">${findLocks().length > 1 ? '<button class="toplace">おすすめ配置へ</button>' : ''}<button class="my">カスタムテンプレートに登録…</button></div>` : ''}
       ${guess.length ? `<div class="note" style="margin-top:8px">穴の形から <b>${escHtml(guess[0].t.layer)}</b> らしい錠ケースです。整理が済んだら、残った図形を錠ケースとしてカスタムテンプレートに登録できます（おすすめ配置・おすすめエスカで使える形）。</div><div class="btns"><button class="my">カスタムテンプレートに登録…</button></div>` : ''}
+      ${!EMBED && blocks.length && !locks.length && !guess.length && !findLocks().length ? '<div class="note">錠ケースを比べたいのに見つからないときは、1 つの錠の図（ストライク・フロント・ケース）だけを囲んで選んでから「キレイ」を押してください</div>' : ''}
       <div class="note">色の付いた線が整理されます。図形の形からの判断なので、結果を見て Ctrl+Z で戻せます</div>`;
     box.querySelectorAll('[data-lv]').forEach((b) => b.addEventListener('click', () => { setLevel(+b.dataset.lv); panel(); redraw(); }));
     box.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('change', () => { on[b.dataset.cat] = b.checked; level = 0; panel(); redraw(); }));
     box.querySelectorAll('[name="tidy-mode"]').forEach((b) => b.addEventListener('change', () => { mode = b.value; }));
     box.querySelector('[data-grp]').addEventListener('change', (ev) => { group = ev.target.checked; redraw(); });
+    box.querySelector('[data-lock]')?.addEventListener('change', (ev) => { lockOn = ev.target.checked; panel(); redraw(); });
+    box.querySelector('[data-rest]')?.addEventListener('change', (ev) => { restHide = ev.target.checked; });
+    box.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('change', () => { pickOf(locks[+b.dataset.kind]).kind = b.value; panel(); redraw(); }));
+    box.querySelectorAll('[data-nm]').forEach((b) => b.addEventListener('input', () => { pickOf(locks[+b.dataset.nm]).name = b.value; }));
+    box.querySelectorAll('[data-lab]').forEach((b) => b.addEventListener('change', () => { const [i, k] = b.dataset.lab.split(',').map(Number); pickOf(locks[i]).lab[k] = b.value; }));
+    box.querySelector('.toplace')?.addEventListener('click', () => setTool('place'));
     box.querySelector('.go').addEventListener('click', run);
     box.querySelector('.my')?.addEventListener('click', toMy);
     box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
   };
   const run = () => {
     if (!res) return;
-    let n = 0, m = 0; const s = useSel ? new Set(scopeIds) : null, before = new Set(Object.keys(doc.ents));
+    let n = 0, m = 0, names = []; const s = useSel ? new Set(scopeIds) : null, before = new Set(Object.keys(doc.ents));
     const ok = commit(() => {
       n = tidyApply(res, on, mode);
       // つないだ線は新しい図形になるので、整理したあとでもう一度まとめ直す
-      if (group && blocks.length) m = tidyApplyBlocks(tidyBlocks(res, s ? Object.keys(doc.ents).filter((id) => s.has(id) || !before.has(id)) : null));
+      const ids = s ? Object.keys(doc.ents).filter((id) => s.has(id) || !before.has(id)) : null;
+      const cs = lockOn && locks.length ? findCases(ids).filter((l) => { const p = pickOf(l); if (p.kind === 'read') { l.t = { id: 'read', layer: '', lock: readLabel(p.q, p.lab) }; l.name = p.name; } else if (p.kind) l.t = templateById(p.kind); return p.kind; }) : [];
+      if (group && blocks.length) m = tidyApplyBlocks(tidyBlocks(res, ids));
+      names = tidyApplyLocks(cs, restHide);
     });
     if (!ok) return;
     sel.clear(); renderLayers();
-    if (m) toast(`${n ? `${n} 個を整理し、` : ''}${m} つの図をまとめました。ドラッグで、上下はそろったまま左右に動かせます`);
+    if (names.length) toast(`${n ? `${n} 個を整理し、` : ''}${names.map((v) => `「${v}」`).join('と')}のレイヤーにまとめました。${findLocks().length > 1 ? '「おすすめ配置」で重ねられます' : ''}`, 6000);
+    else if (m) toast(`${n ? `${n} 個を整理し、` : ''}${m} つの図をまとめました。ドラッグで、上下はそろったまま左右に動かせます`);
     else toast(n ? `${n} 個を整理しました${mode === 'hide' && TIDY_CATS.some((c) => c.layer && on[c.id] && res[c.id].length) ? '（隠したものはレイヤーの「整理_…」を表示すると見えます）' : ''}` : '整理するものはありませんでした');
     analyze(); panel(); redraw();
   };
@@ -478,6 +571,11 @@ TOOLS.tidy = () => {
         const a = toS({ x: b.x0, y: b.y1 }), c = toS({ x: b.x1, y: b.y0 });
         ctx.strokeStyle = '#1d6ad6'; ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]); ctx.strokeRect(a.x - 6, a.y - 6, c.x - a.x + 12, c.y - a.y + 12); ctx.setLineDash([]);
       }
+      if (lockOn) locks.forEach((l, i) => {   // 錠ケースとしてまとめる図
+        if (!pickOf(l).kind) return; const b = tidyUnion(l.cl.map((c) => c.b)), a = toS({ x: b.x0, y: b.y1 }), c = toS({ x: b.x1, y: b.y0 });
+        ctx.strokeStyle = '#7a3fc4'; ctx.lineWidth = 2; ctx.setLineDash([]); ctx.strokeRect(a.x - 14, a.y - 14, c.x - a.x + 28, c.y - a.y + 28);
+        if (locks.length > 1) { ctx.fillStyle = '#7a3fc4'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'left'; ctx.fillText(`${i + 1} つ目`, a.x - 14, a.y - 20); }
+      });
       ctx.lineCap = 'round';
       for (const c of TIDY_CATS) {
         if (!on[c.id]) continue;

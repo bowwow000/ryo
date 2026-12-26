@@ -1,10 +1,12 @@
 // ============================================================
 // 3D 表示: カメラ・ビューキューブ・ボディ/スケッチ/平面の描画・拾い上げ・矢印
 //   操作は Fusion と同じ: ホイール = 拡大縮小、中ドラッグ = 画面移動、Shift+中ドラッグ = 回転
-//   （左ドラッグ・指 1 本でも回転、指 2 本で移動と拡大）
+//   （左ドラッグ・指 1 本でも回転、指 2 本で移動と拡大）。回転の支点は掴んだ所（pivot.js）
+//   タッチパッド: 二本指でなぞる = 移動、つまむ・広げる = 拡大縮小、Shift + 二本指 = 回転、Space + 動かす = 移動（cad/js/geom.js の padNav）
 // ============================================================
 import * as TH from '#three';
 import { V, meshOf, faceInfo, edgeInfo, toWorld, toLocal } from '#kernel';
+import { grabPivot } from '#pivot';
 import { regionsOf, inRegion, piecePts } from '#regions';
 
 const v3 = (p) => new TH.Vector3(p[0], p[1], p[2]);
@@ -22,6 +24,8 @@ export class View {
     this.g = {}; for (const k of ['grid', 'planes', 'bodies', 'tool', 'sketches', 'hi', 'mark', 'arrow']) { this.g[k] = new TH.Group(); this.scene.add(this.g[k]); }
     const c = (this.ctl = new TH.OrbitControls(this.cam, cv)); c.addEventListener('end', () => this.onturn?.()); c.zoomToCursor = true; c.enableDamping = false; c.mouseButtons = { LEFT: 0, MIDDLE: 2, RIGHT: null };
     c.addEventListener('change', () => this.draw());
+    this.pivot = grabPivot({ cv, cam: this.cam, ctl: c, hit: (x, y) => this.hitBody(x, y)?.p, center: () => this.box().getCenter(new TH.Vector3()) });   // padNav より先に（どちらもホイールを見る）
+    padNav(cv, { ok: () => c.enabled, pan: (x, y) => this.panBy(x, y), rotate: (x, y) => { this.rotateBy(x, y); this.onturn?.(); }, zoom: (f, e) => { this.zoomAt(f, e); this.onturn?.(); } });
     this.half = 150; this.pickList = []; this.regions = []; this.planes = []; this.points = [];
     this.buildCube(cubeEl); this.buildGrid();
     new ResizeObserver(() => { this.frustum(); this.draw(); }).observe(this.stage);
@@ -59,6 +63,13 @@ export class View {
     const c = toWorld(f, v.cx - (v.px - this.w / 2) / v.s, v.cy + (v.py - this.h / 2) / v.s), { cam } = this;
     cam.up.copy(v3(f.y)); cam.position.copy(v3(V.add(c, V.mul(f.z, 3000)))); cam.lookAt(v3(c)); cam.zoom = 2 * this.k * v.s; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.ctl.target.copy(v3(c)); this.draw();
   }
+  // 画面の px だけ動かす・回す・その場所を中心に拡大する
+  panBy(dx, dy) { const { cam, ctl } = this, m = this.mmPerPx, v = new TH.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(-dx * m).add(new TH.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(dy * m)); cam.position.add(v); ctl.target.add(v); ctl.update(); this.draw(); }
+  zoomAt(f, e) { const r = this.cv.getBoundingClientRect(), x = e.clientX - r.left - this.w / 2, y = e.clientY - r.top - this.h / 2, z = this.cam.zoom, z1 = Math.max(1e-3, Math.min(1e3, z * f)); this.cam.zoom = z1; this.cam.updateProjectionMatrix(); const k = 1 - z1 / z; this.panBy(x * k, y * k); }
+  rotateBy(dx, dy) {
+    const o = this.cam.position.clone().sub(this.ctl.target), r = o.length(), el = Math.max(-1.5706, Math.min(1.5706, Math.asin(Math.max(-1, Math.min(1, o.z / r))) + dy * 0.006)), az = Math.atan2(o.y, o.x) - dx * 0.006;
+    this.cam.position.copy(this.ctl.target).add(new TH.Vector3(Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)).multiplyScalar(r)); this.ctl.update(); this.draw();
+  }
   // ---------- ビューキューブ ----------
   buildCube(el) {
     const F = [['上', [0, 0, 1], [1, 0, 0]], ['下', [0, 0, -1], [1, 0, 0]], ['前', [0, -1, 0], [1, 0, 0]], ['後', [0, 1, 0], [-1, 0, 0]], ['右', [1, 0, 0], [0, 1, 0]], ['左', [-1, 0, 0], [0, -1, 0]]];
@@ -66,7 +77,7 @@ export class View {
     this.cube = F.map(([t, n, r]) => { const d = document.createElement('div'); d.className = 'cf'; d.textContent = t; d.dataset.t = t; box.appendChild(d); return { d, n, r, u: V.cross(n, r) }; });
     el.querySelector('.home').addEventListener('click', () => this.home());
     let st = null;
-    box.addEventListener('pointerdown', (e) => { st = { x: e.clientX, y: e.clientY, f: this.cube.find((c) => c.d === e.target), ox: e.offsetX, oy: e.offsetY, moved: false }; box.setPointerCapture(e.pointerId); });
+    box.addEventListener('pointerdown', (e) => { st = { x: e.clientX, y: e.clientY, f: this.cube.find((c) => c.d === e.target), ox: e.offsetX, oy: e.offsetY, moved: false }; if (this.ctl.enabled) this.pivot.origin(e); box.setPointerCapture(e.pointerId); });
     box.addEventListener('pointermove', (e) => {
       if (!st) return; const dx = e.clientX - st.x, dy = e.clientY - st.y; if (!st.moved && Math.hypot(dx, dy) < 4) return; st.moved = true; st.x = e.clientX; st.y = e.clientY;
       if (!this.ctl.enabled) return; const o = this.cam.position.clone().sub(this.ctl.target), r = o.length(); let az = Math.atan2(o.y, o.x) - dx * 0.012, el2 = Math.asin(Math.max(-1, Math.min(1, o.z / r))) + dy * 0.012; el2 = Math.max(-1.5706, Math.min(1.5706, el2));

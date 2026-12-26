@@ -233,9 +233,10 @@ const DO = {
     const q = caseBoxes(f), solid = (a) => { const b = R.makeBox(a[0], a[1]); return b; };
     const bore = (c) => (c.chain ? R.basicFaceExtrusion(regionFace({ outer: c.chain, holes: [] }, { ...ORIGIN.XZ, o: [0, c.y1, 0] }), new R.Vector([0, c.y0 - c.y1, 0])) : R.makeCylinder(c.d / 2, c.y1 - c.y0, [c.x, c.y0, c.z], [0, 1, 0]));
     const cut = (s, l) => l.reduce((x, y) => x.cut(y), s);
-    if (f.door) st.bodies.set(`b${f.id}_door`, occ(() => cut(solid(q.door), [solid(q.pocket), solid(q.recess), ...q.doorBores.map(bore)]), '扉を作れません。寸法を確かめてください'));
-    st.bodies.set(`b${f.id}_case`, occ(() => cut(solid(q.case), [...q.caseBores.map(bore), solid(q.spindle)]), 'ケースを作れません。寸法を確かめてください'));
+    if (f.door) st.bodies.set(`b${f.id}_door`, occ(() => cut(solid(q.door), [solid(q.pocket), solid(q.recess), ...q.doorBores.map(bore), ...q.doorBoxes.map(solid)]), '扉を作れません。寸法を確かめてください'));
+    st.bodies.set(`b${f.id}_case`, occ(() => cut(solid(q.case), [...q.caseBores.map(bore), ...(q.spindle ? [solid(q.spindle)] : [])]), 'ケースを作れません。寸法を確かめてください'));
     st.bodies.set(`b${f.id}_front`, solid(q.front));
+    if (q.upper) { st.bodies.set(`b${f.id}_upper`, solid(q.upper.case)); st.bodies.set(`b${f.id}_upfront`, solid(q.upper.front)); }   // 上に離れて付くケース
   },
 };
 export function moveCenter(st, f) { const all = f.bodies.map((b) => shapeInfo(bodyOf(st, b)).bb); return [0, 1, 2].map((i) => (Math.min(...all.map((q) => q[0][i])) + Math.max(...all.map((q) => q[1][i]))) / 2); }
@@ -307,11 +308,48 @@ export function meshOf(s) {
   meshC.set(s, m); return m;
 }
 // STL・3MF 用: 点を共有した閉じた網目（細かさは 0.01mm）
-export function printMesh(s) {
-  const a = s.clone().mesh({ tolerance: 0.01, angularTolerance: 0.1 }), map = new Map(), pos = [], idx = [];
+export function printMesh(s, opt = { tolerance: 0.01, angularTolerance: 0.1 }) {
+  const a = s.clone().mesh(opt), map = new Map(), pos = [], idx = [];
   for (let i = 0; i < a.vertices.length; i += 3) { const p = a.vertices.slice(i, i + 3), k = p.map((x) => Math.round(x * 1e5)).join(); if (!map.has(k)) { map.set(k, pos.length / 3); pos.push(...p); } idx.push(map.get(k)); }
   const tri = []; for (let i = 0; i < a.triangles.length; i += 3) { const [x, y, z] = [0, 1, 2].map((k) => idx[a.triangles[i + k]]); if (x !== y && y !== z && z !== x) tri.push(x, y, z); }
   return { pos, tri, np: 3 };
+}
+// 取付確認に渡す形。広い面の側を扉に当てる向き（z = 0 が扉側）に置き直す
+//   同じ厚みの板（丸穴・90° の皿穴つき）は輪郭 shapes（正確な線と円弧）で、それ以外は網目 mesh で渡す
+export function platePart(s) {
+  const q = shapeInfo(s), planes = q.faces.map((_, i) => ({ i, ...faceInfo(s, i) })).filter((f) => f.n);
+  const n = planes.length ? planes.reduce((m, f) => (f.area > m.area ? f : m)).n : [0, -1, 0];
+  const m = printMesh(s, { tolerance: 0.02, angularTolerance: 0.15 }), span = (d) => { let a = Infinity, b = -Infinity; for (let i = 0; i < m.pos.length; i += 3) { const h = m.pos[i] * d[0] + m.pos[i + 1] * d[1] + m.pos[i + 2] * d[2]; a = Math.min(a, h); b = Math.max(b, h); } return [a, b]; };
+  const [lo, hi] = span(n), at = (d, h) => planes.filter((f) => V.dot(f.n, d) > 0.99999 && Math.abs(V.dot(f.c, d) - h) < 1e-3), sum = (l) => l.reduce((a, f) => a + f.area, 0);
+  const neg = V.mul(n, -1), A = sum(at(n, hi)), B = sum(at(neg, -lo));
+  // 表 = 狭い側（皿・フィレットで減る）。同じなら上・手前・右を向いた側
+  const F = Math.abs(A - B) > Math.max(A, B) * 1e-3 ? (A > B ? neg : n) : n[2] * 4 - n[1] * 2 + n[0] > 0 ? n : neg, z0 = F === n ? lo : -hi, t = hi - lo;
+  const f = frameFrom(F, V.mul(F, z0)), L = (p) => toLocal(f, p), xy = (p) => { const l = L(p); return { x: l[0], y: l[1] }; };
+  const circles = q.edges.map((_, i) => edgeInfo(s, i)).filter((e) => e.t === 'CIRCLE' && e.closed && Math.abs(V.dot(e.d, F)) > 0.99999).map((e) => ({ p: L(e.c), r: e.r }));
+  const csk = [], together = (a, b) => Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]) < 1e-3;
+  if (q.faces.some((g) => g.geomType === 'CONE')) for (const a of circles) for (const b of circles) if (together(a, b) && Math.abs(a.p[2] - t) < 1e-3 && a.r > b.r + 1e-3 && Math.abs(a.r - b.r - (t - b.p[2])) < 1e-3) csk.push({ x: a.p[0], y: a.p[1], R: a.r, r: b.r, z: b.p[2] });
+  const shapes = exactPlate();
+  const lay = { dir: F, z0 };   // 表の向きと、裏の面の位置（扉に付いているかを見る）
+  if (shapes) return { t, shapes, ...lay };
+  const pos = new Float32Array(m.pos.length); for (let i = 0; i < pos.length; i += 3) pos.set(L([m.pos[i], m.pos[i + 1], m.pos[i + 2]]), i);
+  return { t, ...lay, mesh: { pos, tri: Uint32Array.from(m.tri) }, csk: csk.map((c) => ({ x: c.x, y: c.y, D: c.R * 2 })), circles: circles.map((c) => ({ x: c.p[0], y: c.p[1], r: c.r })) };
+
+  function exactPlate() {
+    const back = at(V.mul(F, -1), -z0); if (back.length !== 1 || at(F, z0 + t).length !== 1) return null;
+    const out = [], E = q.faces[back[0].i].edges, key = (p) => p.map((x) => Math.round(x * 1e4)).join(), bm = new Set(E.map((e) => key(tup(e.pointAt(0.5))) + '|' + e.length.toFixed(4))); let used = 0;
+    q.edges.forEach((e, i) => {
+      const o = edgeInfo(s, i); if (!bm.has(key(tup(e.pointAt(0.5))) + '|' + e.length.toFixed(4))) return; used++;
+      if (o.t === 'LINE') out.push({ type: 'line', a: xy(o.a), b: xy(o.b) });
+      else if (o.t === 'CIRCLE' && o.closed) out.push({ type: 'circle', c: xy(o.c), r: o.r });
+      else if (o.t === 'CIRCLE') { const a = xy(o.a), b = xy(o.b), h = xy(o.m), ccw = (b.x - a.x) * (h.y - a.y) - (b.y - a.y) * (h.x - a.x) < 0; out.push({ type: 'arc', a: ccw ? a : b, b: ccw ? b : a, c: xy(o.c), r: o.r }); }
+      else out.push(null);
+    });
+    if (out.includes(null) || used !== E.length) return null;
+    // 面の数と体積が「輪郭 × 厚み − 皿」と合うときだけ、同じ厚みの板とみなす
+    let vol0 = back[0].area * t, faces = 2 + E.length;
+    for (const c of csk) { const h = c.R - c.r; vol0 -= (Math.PI * h * (c.R * c.R + c.R * c.r + c.r * c.r)) / 3 - Math.PI * c.r * c.r * h; if (c.z > 1e-3) faces++; out.push({ type: 'circle', c: { x: c.x, y: c.y }, r: c.R }); }
+    return faces === q.faces.length && Math.abs(vol0 - vol(s)) < Math.max(1e-3, vol0 * 1e-5) ? out : null;
+  }
 }
 // OpenCascade は色を線形の値として受け取り、書くときに明るくするので、先に戻しておく
 const linHex = (c) => '#' + [1, 3, 5].map((i) => { const v = parseInt(c.slice(i, i + 2), 16) / 255; return Math.round((v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * 255).toString(16).padStart(2, '0'); }).join('');

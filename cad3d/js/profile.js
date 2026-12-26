@@ -68,7 +68,7 @@ export function profileBox(profile) {
 export function profileMarks(profile) {
   const holes = [], corners = [];
   for (const rg of profile) {
-    for (const g of rg.outer.segs) corners.push({ x: g.a.x, y: g.a.y });
+    for (const g of rg.outer.segs) if (!g.soft) corners.push({ x: g.a.x, y: g.a.y });
     if (rg.outer.circle) holes.push({ x: rg.outer.circle.x, y: rg.outer.circle.y, label: `外形 φ${fmtNum(rg.outer.circle.r * 2)}`, center: true });
     for (const h of rg.holes) {
       const c = h.loop.circle;
@@ -77,7 +77,7 @@ export function profileMarks(profile) {
         const p = loopPts(h.loop), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
         const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
         holes.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, label: `穴 ${fmtNum(x1 - x0, 1)}×${fmtNum(y1 - y0, 1)}` });
-        for (const g of h.loop.segs) corners.push({ x: g.a.x, y: g.a.y });
+        for (const g of h.loop.segs) if (!g.soft) corners.push({ x: g.a.x, y: g.a.y });
       }
     }
   }
@@ -182,6 +182,23 @@ export function shapesProfile(shapes, tol = 0.02) {
   });
   return { profile, open };
 }
+// 多角形の並び（外形は反時計回り、穴は時計回り）→ 板の形。丸い穴は円に戻す。soft = 丸い所の途中の点（角ではない）
+export function polysProfile(polys) {
+  const list = polys.map((p) => {
+    const a = polyArea(p), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2, ds = p.map((q) => Math.hypot(q[0] - x, q[1] - y)), r = Math.max(...ds);
+    if (p.length >= 12 && r - Math.min(...ds) < 0.03 && Math.abs(a) > Math.PI * r * r * 0.96) return { a, p, l: circleLoop(x, y, r, a > 0) };
+    const v = p.map((q) => ({ x: q[0], y: q[1] })), n = v.length;
+    return { a, p, l: { segs: v.map((q, i) => { const s = G.norm(G.sub(q, v[(i + n - 1) % n])), e = G.norm(G.sub(v[(i + 1) % n], q)); return { a: q, b: v[(i + 1) % n], ...(G.dot(s, e) > 0.94 && { soft: 1 }) }; }) } };
+  }).filter((x) => Math.abs(x.a) > 1e-3);
+  const outs = list.filter((x) => x.a > 0).sort((a, b) => a.a - b.a).map((x) => ({ ...x, rg: { outer: x.l, holes: [] } }));
+  for (const h of list) if (h.a < 0) outs.find((o) => -h.a < o.a && inPoly(h.p[0][0], h.p[0][1], o.p))?.rg.holes.push({ loop: h.l });
+  return outs.map((o) => o.rg);
+}
+// 90° 回す（反時計回り）・裏返す（左右が入れ替わる）
+const mapLoop = (l, f, k) => ({ ...(l.circle && { circle: { ...f(l.circle), r: l.circle.r } }), segs: l.segs.map((g) => ({ ...g, a: f(g.a), b: f(g.b), ...(g.c && { c: f(g.c), s: g.s * k }) })) });
+const mapProfile = (p, fn) => p.map((rg) => ({ outer: fn(rg.outer), holes: rg.holes.map((h) => ({ ...h, loop: fn(h.loop) })) }));
+export const turnProfile = (p) => mapProfile(p, (l) => mapLoop(l, (q) => ({ x: -q.y, y: q.x }), 1));
+export const flipProfile = (p) => mapProfile(p, (l) => { const r = mapLoop(l, (q) => ({ x: -q.x, y: q.y }), -1), n = r.segs.length, o = reverseLoop(r); o.segs = o.segs.map((g, i) => { const { soft, ...q } = g; return r.segs[(n - i) % n].soft ? { ...q, soft: 1 } : q; }); return o; });
 // 形の見本（SVG のパス）
 export function profileSVG(profile, w = 120, h = 120) {
   const b = profileBox(profile), W = b.x1 - b.x0, H = b.y1 - b.y0, m = Math.max(W, H) * 0.04;
