@@ -12,6 +12,8 @@
     // は、そのまま gate/ へ送る。保存したデータは同じサイトの中なので、そのまま使える
     (function () {
       var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+      // Microsoft のログインから戻ってきたとき（?code=… / ?error=…）は、gate/ にそのまま渡す
+      if (/[?&](code|error)=/.test(location.search)) { location.replace('gate/' + location.search + location.hash); return; }
       if (standalone || location.hash.indexOf('#/') === 0) location.replace('gate/' + location.hash);
     })();
     // 直下で動いていた古いオフライン用の仕組みを外す（sw.js が後始末をする）

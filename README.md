@@ -51,7 +51,7 @@ App Store や Mac は不要で、Safari で開いて「ホーム画面に追加�
 ### 設定（管理者が最初に1回）
 1. Microsoft Entra 管理センターで「アプリの登録」→ 新規登録
    - アカウントの種類: マルチテナント + 個人用 Microsoft アカウント
-   - リダイレクト URI: シングルページ アプリケーション (SPA) / `https://bowwow000.github.io/ryo/gate/`
+   - リダイレクト URI: シングルページ アプリケーション (SPA) / `https://bowwow000.github.io/ryo/`（ログイン後はアプリ一覧のページが gate/ へ渡す）
 2. 「アプリケーション (クライアント) ID」を `cloud.js` の `CLIENT_ID` に設定
 3. 権限（Files.ReadWrite.All, User.Read, offline_access）はログイン時に利用者の同意を求めます
 
