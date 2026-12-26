@@ -235,6 +235,7 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
 .fld { display: flex; flex-direction: column; gap: 4px; min-width: 0; grid-column: span 3; }
 .fld.full { grid-column: 1 / -1; }
 .fld.third { grid-column: span 2; }
+.fld.wide { grid-column: span 4; }
 .fld > span { font-size: 12px; color: var(--sub); font-weight: 600; }
 .fld input, .fld select, .fld textarea {
   width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);

@@ -222,16 +222,16 @@ async function drawPlan(pg, d, its, deps) {
 
 function drawList(pg, rows, deps) {
   const cols = [
-    { label: '符号', w: 52 }, { label: '室名・場所', w: 104 }, { label: '種別', w: 34, align: 'center' },
+    { label: '符号', w: 52 }, { label: '室名・場所', w: 92 }, { label: '種別', w: 34, align: 'center' },
     { label: '開き方', w: 46, align: 'center' }, { label: 'W', w: 34, align: 'right' }, { label: 'H', w: 34, align: 'right' },
-    { label: '扉厚', w: 30, align: 'right' }, { label: '防火', w: 50, align: 'center' }, { label: '錠・金物', w: 105 },
+    { label: '扉厚', w: 30, align: 'right' }, { label: '防火', w: 50, align: 'center' }, { label: '錠・金物', w: 91 }, { label: 'BS', w: 26, align: 'right' },
     { label: '状態', w: 50, align: 'center' },
   ];
   table(pg.ctx, M, TOP, cols, rows.map((it) => {
     const st = deps.statusOf(it.status);
     return [
       { text: it.code || '(符号なし)', bold: true }, it.room, it.kind, it.openType, it.w, it.h, it.t,
-      it.fire && it.fire !== 'なし' ? it.fire : (it.fire || ''), it.hardware,
+      it.fire && it.fire !== 'なし' ? it.fire : (it.fire || ''), it.hardware, it.bs,
       { text: st.label, color: st.v === 'todo' ? '#555' : st.color },
     ];
   }), { rowH: 20, headH: 20, size: 8.5 });
@@ -274,7 +274,7 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
     ['種別 / 開き方', [it.kind, it.openType].filter(Boolean).join(' / ')],
     ['寸法 (mm)', dims],
     ['防火', it.fire],
-    ['錠・金物', it.hardware],
+    ['錠・金物', [it.hardware, it.bs && `BS${it.bs}`].filter(Boolean).join(' / ')],
     ['メーカー・品番', it.maker],
     ['更新日', deps.fmtDate(it.updatedAt)],
   ];

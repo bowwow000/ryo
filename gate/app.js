@@ -32,7 +32,8 @@ const FIELDS = [
   { k: 'w', label: 'W (mm)', num: true, third: true },
   { k: 'h', label: 'H (mm)', num: true, third: true },
   { k: 't', label: '扉厚 (mm)', num: true, third: true },
-  { k: 'hardware', label: '錠・金物', ph: '例: レバーハンドル / クローザー', full: true },
+  { k: 'hardware', label: '錠・金物', ph: '例: MIWA LA / クローザー', wide: true },
+  { k: 'bs', label: 'BS (mm)', ph: '例: 64', num: true, third: true },
   { k: 'maker', label: 'メーカー・品番', full: true },
   { k: 'status', label: '状態', status: true },
   { k: 'note', label: 'メモ', textarea: true },
@@ -459,7 +460,7 @@ async function viewProject(id, tab, stale) {
         ${drawings.map((d) => `
           <a class="dcard" href="#/d/${d.id}">
             <div class="dthumb"><img src="${objUrl(d.thumb || d.blob)}" alt="" loading="lazy"></div>
-            <div class="dinfo"><div class="dname">${esc(d.name)}</div><div class="dsub">ピン ${pinCount[d.id] || 0}</div></div>
+            <div class="dinfo"><div class="dname">${esc(d.name)}</div><div class="dsub">GATE ${pinCount[d.id] || 0}</div></div>
             <button class="dmenu" data-id="${d.id}" aria-label="メニュー">⋯</button>
           </a>`).join('')}
       </div>
@@ -498,7 +499,7 @@ async function viewProject(id, tab, stale) {
           <div class="ri-sub">${esc(i.room || '')}${i.room ? ' ・ ' : ''}${esc(dName[i.drawingId] || '')}</div></div>
           <div class="ri-meta"><span class="st" style="--c:${s.color}">${s.label}</span>${photoCount[i.id] ? `<small>📷${photoCount[i.id]}</small>` : ''}</div>
         </a>`;
-      }).join('') : `<div class="empty">該当する項目がありません${items.length ? '' : '。<br>図面を開いて「＋ピン」で追加します。'}</div>`;
+      }).join('') : `<div class="empty">該当する項目がありません${items.length ? '' : '。<br>図面を開いて「＋GATE」で追加します。'}</div>`;
     };
     $('#q').addEventListener('input', render);
     $('#chips').addEventListener('click', (e) => {
@@ -800,7 +801,7 @@ async function viewDrawing(id, q, stale) {
     title: d.name,
     back: `#/p/${d.projectId}`,
     actions: moveId ? [] : [
-      { label: '＋ピン', id: 'addBtn', onClick: toggleAdd },
+      { label: '＋GATE', id: 'addBtn', onClick: toggleAdd },
       { label: '⋯', onClick: () => drawingMenu(d, () => { titleEl.textContent = d.name; }) },
     ],
   });
@@ -919,7 +920,7 @@ function fieldHtml(f, it) {
   if (f.textarea) {
     return `<label class="fld full"><span>${f.label}</span><textarea name="${f.k}" rows="4" placeholder="${esc(f.ph || '')}">${esc(v)}</textarea></label>`;
   }
-  return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : ''}"><span>${f.label}</span><input name="${f.k}" value="${esc(v)}"
+  return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : f.wide ? 'wide' : ''}"><span>${f.label}</span><input name="${f.k}" value="${esc(v)}"
     placeholder="${esc(f.ph || '')}" autocomplete="off" ${f.num ? 'inputmode="numeric"' : ''}></label>`;
 }
 
@@ -1181,7 +1182,7 @@ async function reportPdfDialog(p) {
     <label class="fld full"><span>タイトル</span><input name="title" value="${esc(o.title)}"></label>
     <label class="fld full"><span>作成者（会社名・氏名）</span><input name="author" value="${esc(o.author)}" placeholder="例: 高見興業株式会社"></label>
     <div class="fld full"><span>入れる内容</span><div class="checks">
-      ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（ピンの位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}
+      ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（GATE の位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}
     </div></div>
     <div class="row2">
       <label class="fld"><span>詳細の配置</span><select name="perPage">
