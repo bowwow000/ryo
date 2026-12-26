@@ -1848,14 +1848,15 @@ TOOLS.dim = () => {
   let picks = [];   // { k, w }
   let temp = null;
   const T = {
-    hint: '寸法を付ける線・円・点をクリック（2点、点と線、2本の線でも可）→ 配置位置をクリック → 値を入力して Enter。付けた寸法の数値をクリックすると値を変更',
+    hint: '寸法を付ける線・円・点をクリック（2点、2本の線、線→円の中心でも可）→ 配置位置をクリック → 値を入力して Enter。付けた寸法の数値をクリックすると値を変更',
     reset() { picks = []; temp = null; sel.clear(); },
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
       if (ev.button !== 0) return;
-      const k = pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo });
+      let k = pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo });
       const w = toW(sx, sy);
       if (temp) {
+        if (k && k[0] === 'e' && isCirc(ENT(k.slice(2)))) k = 'p:' + ENT(k.slice(2)).c;   // 線のあとに円を押したら、円の中心までの寸法
         if (k && T.canExtend(k)) { picks.push({ k, w }); sel.add(k); T.build(w); redraw(); return; }
         T.create(); return;
       }
@@ -1870,7 +1871,7 @@ TOOLS.dim = () => {
       const [t0, id0] = splitKey(picks[0].k), [t, id] = splitKey(k);
       if (t0 !== 'e' || ENT(id0).type !== 'line') return false;
       if (t === 'e') return id !== id0 && ENT(id).type === 'line';
-      if (t === 'p') { const e = ENT(id0); return id !== e.a && id !== e.b; }
+      if (t === 'p') { const e = ENT(id0); const A = PT(e.a); return id !== e.a && id !== e.b && Math.abs(G.cross(G.norm(G.sub(PT(e.b), A)), G.sub(PT(id), A))) > 1e-6; }
       return false;
     },
     build(w) {
@@ -3394,7 +3395,8 @@ function renderTabs() {
   add.className = 'tab-add'; add.title = '新しいタブ'; add.textContent = '+';
   add.addEventListener('click', () => { newTab(); newFile(); });
   bar.appendChild(add);
-  bar.insertAdjacentHTML('beforeend', '<span class="tab-links"><a class="tab-help" href="manual.pdf" target="_blank" rel="noopener" title="図解の説明書（PDF）を開く  F1" aria-label="説明書">？<span>説明書</span></a><a class="tab-notes" href="notes.html" target="_blank" rel="noopener" title="リリースノート（版ごとに変わったこと）を開く" aria-label="リリースノート"><span class="l">リリースノート</span><span class="s">更新</span></a></span>');
+  bar.insertAdjacentHTML('beforeend', '<span class="tab-links"><button class="tab-how" title="道具の使い方を探す・練習する">使い方</button><a class="tab-help" href="manual.pdf" target="_blank" rel="noopener" title="図解の説明書（PDF）を開く  F1" aria-label="説明書">？<span>説明書</span></a><a class="tab-notes" href="notes.html" target="_blank" rel="noopener" title="リリースノート（版ごとに変わったこと）を開く" aria-label="リリースノート"><span class="l">リリースノート</span><span class="s">更新</span></a></span>');
+  bar.querySelector('.tab-how').addEventListener('click', () => helpDialog());
 }
 function initTabs() {
   if (EMBED) { tabs.push(newTabRec('スケッチ')); return 0; }   // 3D 版の中では「スケッチ」のまま
