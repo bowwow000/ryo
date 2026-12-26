@@ -98,7 +98,7 @@ const LESSONS = [
     { t: '制御盤の電源を書く', g: () => {
       const f = $('#new-dlg form.kt [name=to]'); if (f) return f.value.trim() ? { el: $('#new-dlg .ok'), say: '「決定」を押す' } : { el: f, say: 'AC100V と入れる' };
       const e = lsKt('電気錠制御盤')[0], p = PT(e.p); return { b: 'ktwire', i: tool.name === 'ktwire' && tool.n ? 1 : 0, m: [lsKtC(e), lsKtZ(p.x + 40, p.y)] };
-    }, d: '「<b>配線</b>」のまま、<b>制御盤</b> → 右の<b>何もない所</b>をクリック。<br>行き先を聞かれるので、<b>AC100V</b> と入れて「<b>決定</b>」。別の盤へ行く線も、「XA-02へ」のように書けます。', ok: () => Object.values(doc.ents).some((e) => e.type === 'wire' && !ktTied(e) && e.to) },
+    }, d: '「<b>配線</b>」のまま、<b>制御盤</b> → 右の<b>何もない所</b>をクリック。<br>行き先を聞かれるので、<b>AC100V</b> と入れて「<b>決定</b>」。別の盤へ行く線も、「制御器へ」のように書けます。', ok: () => Object.values(doc.ents).some((e) => e.type === 'wire' && !ktTied(e) && e.to) },
     { t: '電気錠に、場所の名前を付ける', g: () => {
       const f = $('#new-dlg form.kt [name=lb]'); if (f) return f.value.trim() ? { el: $('#new-dlg .ok'), say: '「決定」を押す' } : { el: f, say: '「図に出す文字」に 通用口 と入れる' };
       return { b: 'select', m: [{ ...lsKtC(lsKt('電気錠')[0]), dbl: true }] };

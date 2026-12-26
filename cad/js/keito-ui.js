@@ -167,7 +167,7 @@ function ktToList() {
   const s = new Set(); for (const e of ktUsed().syms) if (e.k !== 'box') { const m = ktLines(e.m)[0] || e.n; if (m) s.add(m + 'へ'); }
   for (const id in doc.ents) if (doc.ents[id].to) s.add(doc.ents[id].to); s.add('AC100V'); s.add('火報連動'); return [...s];
 }
-const ktToFields = (v) => `<label>行き先の文字</label><input name="to" value="${escHtml(v.to || '')}" list="kt-to" placeholder="例: XA-02へ、AC100V" autocomplete="off"><datalist id="kt-to">${ktToList().map((x) => `<option value="${escHtml(x)}">`).join('')}</datalist>`;
+const ktToFields = (v) => `<label>行き先の文字</label><input name="to" value="${escHtml(v.to || '')}" list="kt-to" placeholder="例: 制御器へ、AC100V" autocomplete="off"><datalist id="kt-to">${ktToList().map((x) => `<option value="${escHtml(x)}">`).join('')}</datalist>`;
 function ktToDialog(v, done) {
   ktForm(`<h3>配線の行き先</h3><div class="grid">${ktToFields(v)}</div><label class="ck"><input type="checkbox" name="arw"${v.arw ? ' checked' : ''}> 先に矢印を付ける</label>`, (f) => done(f.to.value.trim(), f.arw.checked), (f) => {
     let hand = false; f.arw.addEventListener('change', () => { hand = true; }); f.to.addEventListener('input', () => { if (!hand) f.arw.checked = !/^AC/i.test(f.to.value); });   // 電源は矢印なし
