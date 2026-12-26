@@ -6,12 +6,12 @@
 import Module from '#manifold';
 import { loopPts, arcSteps } from '#profile';
 
-let M3 = null, CS = null;
+let M3 = null, CS = null, MM = null;
 const pool = [];   // 計算の途中の立体（wasm のメモリ）は freeSolids() でまとめて消す
 const T = (m) => { pool.push(m); return m; };
 export async function initSolid(wasmUrl) {
   const w = await Module({ locateFile: () => wasmUrl }); w.setup();
-  M3 = w.Manifold; CS = w.CrossSection;
+  M3 = w.Manifold; CS = w.CrossSection; MM = w.Mesh;
 }
 export const markSolids = () => pool.length;
 export function freeSolids(from = 0) { for (const m of pool.splice(from)) m.delete(); }
@@ -54,6 +54,9 @@ export function cylinderBody(c, frame, dz = 0) {
   if (k) parts.push(up(T(T(M3.extrude([[[-k.d0 / 2, 0], [k.d0 / 2, 0], [k.d1 / 2, k.h], [-k.d1 / 2, k.h]]], k.w)).transform([0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, -k.w / 2, 0, h.top, 1])), dz));
   return T(T(M3.union(parts)).transform(mat(frame)));
 }
+// 網目（3D のモデルから来た形）→ 立体。閉じていなければ例外
+export function meshSolid({ pos, tri }, frame = FRAME0) { const m = new MM({ numProp: 3, vertProperties: pos, triVerts: tri }); m.merge(); const s = T(new M3(m)); if (s.isEmpty() || !(s.volume() > 0)) throw new Error('閉じた形ではありません'); return T(s.transform(mat(frame))); }
+export const outlinePolys = (s) => T(T(s.project()).simplify(0.002)).toPolygons();   // 真上から見た輪郭
 export const unionSolids = (a) => (a.length === 1 ? a[0] : T(M3.union(a)));
 export const boxSolid = (a, b) => T(T(M3.cube([b[0] - a[0], b[1] - a[1], b[2] - a[2]])).translate(a));
 // z 方向の丸穴

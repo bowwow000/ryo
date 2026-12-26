@@ -2,6 +2,15 @@
 // 錠前ケースの寸法（mm）。基準 = ハンドル（レバー）の中心、上が +
 //   provisional に書いた項目は図面で確かめていない「仮」の値（画面に「仮」と出る）
 // ============================================================
+// ---------- 3D の画面と取付確認の共通の道具 ----------
+// 数字の並び ↔ 文字（ブラウザに保存するため）
+export function toB64(a) { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); }
+export const fromB64 = (s, T) => new T(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
+// 画面を移っても「戻る」「進む」を続けられるように、このタブの間だけ覚えておく（中身が変わっていたら使わない）
+export function keepUndo(key, now, undo, redo) {
+  try { const q = JSON.parse(sessionStorage.getItem(key)); if (q && q.now === now()) { undo.push(...q.undo); redo.push(...q.redo); } } catch { /* */ }
+  addEventListener('pagehide', () => { for (const n of [30, 5, 0]) try { sessionStorage.setItem(key, JSON.stringify({ now: now(), undo: n ? undo.slice(-n) : [], redo: n ? redo.slice(-n) : [] })); return; } catch { sessionStorage.removeItem(key); } });
+}
 export const CASE_FIELDS = [
   ['pitch', 'ハンドル中心 → シリンダー中心'],
   ['top', 'ハンドル中心 → ケース上端'],

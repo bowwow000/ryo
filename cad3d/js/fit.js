@@ -7,11 +7,12 @@ import * as P from '#profile';
 import * as S from '#solid';
 import { stepFile } from '#step';
 import { stlFile, mf3File } from '#export';
-import { CASES, CASE_FIELDS, levChain } from '#cases';
+import { CASES, CASE_FIELDS, levChain, fromB64, toB64, keepUndo } from '#cases';
 
 const $ = (id) => document.getElementById(id);
 const IS_PREVIEW = location.pathname.includes('/preview/');   // 試し版は本番と保存場所を分ける（2D 版と同じ決まり）
 const STATE_KEY = IS_PREVIEW ? 'sketchcad3d.preview.state' : 'sketchcad3d.state';
+const PARTS_KEY = (IS_PREVIEW ? 'sketchcad3d.preview.design' : 'sketchcad3d.design') + '.fit';   // 3D の画面から渡された形（js/app.js の openFit）
 const TABS_KEY = IS_PREVIEW ? 'sketchcad.preview.tabs' : 'sketchcad.tabs';   // 2D 版の図面（cad/js/app.js と同じ）
 const TPL = [...ESC_DATA, ...STRIKE_DATA];
 const COLORS = ['#c3ccd6', '#d9b36c', '#8fb8a0', '#a9a4d6', '#d99a8f', '#8fb9d9'];
@@ -65,15 +66,55 @@ for (const p of st.plates || []) {
 }
 // 仮だったケースの寸法のうち、入れ直していないものはカタログの値にする
 { const c = CASES.find((x) => x.id === st.case.id); if (st.case.prov.length && !c.provisional.length) { for (const k of st.case.prov) st.case.dims[k] = c.dims[k]; st.case.prov = []; if (st.door.bs === 64) { if (st.section.axis === 'x' && Math.abs(st.section.pos) === 64) st.section.pos *= c.bs[0] / 64; st.door.bs = c.bs[0]; } } }
-let last = JSON.stringify(st); const undo = [];
+let last = JSON.stringify(st); const undo = [], redo = [];
+keepUndo(STATE_KEY + '.undo', () => last, undo, redo);
 function commit() {   // 変更のあと: 元に戻す用に前の状態をしまい、保存して作り直す
   const now = JSON.stringify(st);
-  if (now !== last) { undo.push(last); if (undo.length > 80) undo.shift(); last = now; }
+  if (now !== last) { undo.push(last); if (undo.length > 80) undo.shift(); redo.length = 0; last = now; }
   try { localStorage.setItem(STATE_KEY, now); } catch { toast('ブラウザの保存容量がいっぱいで、保存できませんでした'); }
   refresh();
 }
+// 3D の画面で作った形 → 板。同じ厚みの板は輪郭（正確な円弧）で、それ以外は立体のまま持つ
+const meshC = new Map();
+function meshOf(p) {
+  let m = meshC.get(p.mesh.pos); if (m) return m;
+  m = { pos: fromB64(p.mesh.pos, Float32Array), tri: fromB64(p.mesh.tri, Uint32Array) }; if (meshC.size > 40) meshC.clear(); meshC.set(p.mesh.pos, m); return m;
+}
+const partsFrom3D = () => json(sessionStorage.getItem(PARTS_KEY));
+const partSig = (q) => { const s = JSON.stringify([q.shapes, q.t, q.mesh]); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h + ':' + s.length; };
+function from3D(q, uid) {
+  const p = { name: q.name, src: '3d', from: { uid, id: q.id, sig: partSig(q), turn: 0, flip: false }, t: q.t, memo: '' };
+  if (q.shapes) return { ...p, profile: P.shapesProfile(q.shapes, 0.002).profile };
+  p.mesh = q.mesh; const mark = S.markSolids();
+  p.profile = P.polysProfile(S.outlinePolys(S.meshSolid(meshOf(p)))); S.freeSolids(mark);
+  const exact = (l) => { const c = l.circle, k = c && q.circles.find((x) => Math.hypot(x.x - c.x, x.y - c.y) < 0.05 && Math.abs(x.r - c.r) < 0.05); return k ? P.circleLoop(k.x, k.y, k.r, l.segs[0].s > 0) : l; };   // 網目から読んだ丸を、元の正確な円に戻す
+  for (const rg of p.profile) { rg.outer = exact(rg.outer); for (const h of rg.holes) h.loop = exact(h.loop); }
+  for (const rg of p.profile) for (const h of rg.holes) { const c = h.loop.circle, k = c && q.csk.find((x) => Math.hypot(x.x - c.x, x.y - c.y) < 0.05); if (k) h.csk = k.D; }
+  return p;
+}
+function mapMesh(p, f) { const m = meshOf(p), o = new Float32Array(m.pos.length); for (let i = 0; i < o.length; i += 3) o.set(f(m.pos[i], m.pos[i + 1], m.pos[i + 2]), i); p.mesh = { pos: toB64(o), tri: p.mesh.tri }; }
+function turnPart(p) { p.profile = P.turnProfile(p.profile); if (p.mesh) mapMesh(p, (x, y, z) => [-y, x, z]); p.from.turn = (p.from.turn + 1) % 4; }
+function flipPart(p) { p.profile = P.flipProfile(p.profile); if (p.mesh) { mapMesh(p, (x, y, z) => [-x, y, p.t - z]); for (const rg of p.profile) for (const h of rg.holes) delete h.csk; } p.from.flip = !p.from.flip; p.from.turn = (4 - p.from.turn) % 4; }
+const hasCsk = (p) => p.profile.some((rg) => rg.holes.some((h) => h.csk));
+// 3D の画面で直した形に入れ替える（付ける所・向き・合わせる穴はそのまま）
+function syncParts() {
+  const src = partsFrom3D(), done = []; if (!src) return;
+  for (const p of st.plates) {
+    const q = p.from && p.from.uid === src.uid && src.parts.find((x) => x.id === p.from.id); if (!q) continue;
+    if (p.name !== q.name) p.name = q.name; if (partSig(q) === p.from.sig) continue;
+    try {
+      const n = from3D(q, src.uid), { turn, flip } = p.from, old = holeOf(p);
+      if (flip && (n.mesh || !hasCsk(n))) flipPart(n); while (n.from.turn !== turn) turnPart(n);
+      delete p.mesh; Object.assign(p, n);
+      if (p.align !== 'none') { const hs = P.profileMarks(p.profile).holes, d = (h) => Math.hypot(h.x - old.x, h.y - old.y) + (h.csk ? 1e3 : 0); if (old && hs.length) p.hole = hs.reduce((b, h, i) => (d(h) < d(hs[b]) ? i : b), 0); else autoAlign(st, p); }
+      done.push(p.name);
+    } catch (e) { console.error(e); }
+  }
+  commit(); if (done.length) toast(`3D の画面で直した形に新しくしました: ${[...new Set(done)].join('、')}`);
+}
 const commitLater = () => setTimeout(commit, 0);   // Tab で次の欄へ移ってから作り直す
-function doUndo() { if (!undo.length) { toast('これ以上戻せません'); return; } last = undo.pop(); st = JSON.parse(last); try { localStorage.setItem(STATE_KEY, last); } catch { /* */ } refresh(); }
+function travel(from, to) { if (!from.length) { toast('これ以上ありません'); return; } to.push(last); last = from.pop(); st = JSON.parse(last); try { localStorage.setItem(STATE_KEY, last); } catch { /* */ } refresh(); }
+const doUndo = () => travel(undo, redo), doRedo = () => travel(redo, undo);
 
 // ============================================================
 // 立体を組み立てる
@@ -149,6 +190,11 @@ function buildBodies() {
     if (p.cyl) {   // つばは扉か板の面に当たり、本体はケースに対して決まった位置
       const dz = p.face === 'free' ? 0 : 20 - st.door.T / 2 - up, h = cylinderHalf(p.cyl), q = [[0, h.top + dz, '頭の中心'], [0, h.bot + dz, '本体の先']], bx = P.profileBox(p.profile);
       push({ key: 'p' + p.id, name: p.name, color: COLORS[i % COLORS.length], opacity: 1, cyl: { up, dz, h }, prisms: [{ name: p.name, profile: p.profile, t: p.cyl.ring.h, frame }], solid: S.cylinderBody(p.cyl, frame, dz), marks: q.map(([x, z, label]) => ({ p: S.framePt(frame, [x, 0, z]), label })) });
+      if (p.face === 'free') fx += bx.x1 - bx.x0 + 25; return;
+    }
+    if (p.mesh) {   // 3D の画面から来た、同じ厚みでない形
+      const m = P.profileMarks(p.profile), bx = P.profileBox(p.profile);
+      push({ key: 'p' + p.id, name: p.name, color: COLORS[i % COLORS.length], opacity: 1, mesh: true, prisms: [{ name: p.name, profile: p.profile, t: p.t, frame }], solid: S.meshSolid(meshOf(p), frame), marks: pts([...m.holes, ...m.corners], frame, p.t) });
       if (p.face === 'free') fx += bx.x1 - bx.x0 + 25; return;
     }
     const m = P.profileMarks(p.profile), pr = { name: p.name, profile: p.profile, t: p.t, frame };
@@ -392,12 +438,13 @@ function renderPanel(checks) {
     ${st.plates.map((p, i) => {
       const hs = P.profileMarks(p.profile).holes, k = 'plates.' + i;
       return `<div class="plate"><div class="plate-head"><input type="checkbox" data-chk="${k}.on" ${p.on ? 'checked' : ''} aria-label="表示"><span class="swatch" style="background:${COLORS[i % COLORS.length]}"></span><b>${esc(p.name)}</b><button class="x" data-act="del" data-i="${i}" aria-label="この板を消す">×</button></div>
-      ${p.cyl ? '' : num(k + '.t', '厚み')}${p.rim ? num(k + '.rim.h', '縁の高さ') : ''}
+      ${p.cyl ? '' : p.from ? `<div class="row"><span>厚み（3D の画面で直す）</span>${fmtNum(p.t, 2)}<span class="unit">mm</span></div>` : num(k + '.t', '厚み')}${p.rim ? num(k + '.rim.h', '縁の高さ') : ''}
       <div class="row"><span>付ける所</span>${seg(k + '.face', [['out', '外'], ['in', '内'], ['free', '単品']])}</div>
+      ${p.from ? `<div class="row"><span>向き</span><button data-act="turn" data-i="${i}">90° 回す</button>${p.mesh || !hasCsk(p) ? `<button data-act="flip" data-i="${i}" title="扉に当てる面を反対にする">裏返す</button>` : ''}</div>` : ''}
       ${p.face === 'free' ? '' : `${p.cyl ? '' : `<div class="row"><span>合わせる</span><select data-align="${i}"><option value="none">中央に置く</option>${hs.map((h, j) => (h.csk || (h.d < 20 && j !== p.hole && hs.some((q) => q.d >= 20)) ? '' : [['cyl', 'シリンダー'], ['lev', 'ハンドル']].map(([a, l]) => `<option value="${a}:${j}" ${p.align === a && p.hole === j ? 'selected' : ''}>${l} ← ${esc(h.label)}（高さ ${fmtNum(h.y, 1)}）</option>`).join(''))).join('')}</select></div>`}
       ${num(k + '.dx', 'ずらす 横（＋で先端へ）')}${num(k + '.dy', 'ずらす 高さ')}`}
       ${p.memo ? `<p class="note">※ ${esc(p.memo)}</p>` : ''}</div>`; }).join('')}
-    <div class="btns"><button class="primary" data-act="tpl">＋ テンプレート</button><button data-act="tabs">＋ 2D の図面から</button><button data-act="dxf">＋ DXF</button></div>
+    <div class="btns"><button class="primary" data-act="tpl">＋ テンプレート</button><button class="primary" data-act="from3d">＋ 3D のモデルから</button><button data-act="tabs">＋ 2D の図面から</button><button data-act="dxf">＋ DXF</button></div>
   </section>
   <section><h3>取付の確認</h3>
     ${checks.length ? `<ul class="checks">${checks.map((c) => `<li class="${c.k}">${esc(c.s)}</li>`).join('')}</ul>` : '<p class="note">扉に付けた板がありません。</p>'}
@@ -459,6 +506,8 @@ panel.addEventListener('click', (e) => {
     case 'casereset': { const c = CASES.find((x) => x.id === st.case.id); st.case.dims = { ...c.dims }; st.case.prov = [...c.provisional]; commit(); break; }
     case 'seccyl': secCenter(); commit(); break;
     case 'tpl': tplDialog(); break;
+    case 'from3d': partsDialog(); break;
+    case 'turn': case 'flip': { const p = st.plates[+D.i], h = p.align !== 'none' && holeOf(p); (D.act === 'turn' ? turnPart : flipPart)(p); if (h) p.hole = Math.max(0, holeAfter(p, h, D.act)); commit(); break; }
     case 'tabs': tabsDialog(); break;
     case 'dxf': $('file').value = ''; $('file').click(); break;
   }
@@ -480,6 +529,20 @@ function tplDialog() {
   dlg.querySelector('.tpl-maker').addEventListener('change', (e) => { tplMaker = e.target.value; list(dlg.querySelector('input').value); });
   g.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; const t = TPL.find((x) => x.id === b.dataset.t), strike = !t.cyl && t.kind !== 'エスカッション';   // 扉に付けない品は単品で置く
     addAndShow(fromTemplate(b.dataset.t), strike ? 'free' : t.cyl ? t.cyl.side : 'out'); });
+  dlg.showModal();
+}
+// 回した・裏返したあと、同じ穴を探す（並びは変わらないが、念のため位置で見る）
+function holeAfter(p, h, act) { const q = act === 'turn' ? { x: -h.y, y: h.x } : { x: -h.x, y: h.y }; return P.profileMarks(p.profile).holes.findIndex((o) => Math.hypot(o.x - q.x, o.y - q.y) < 0.01); }
+function add3D(q, uid) {
+  let p; try { p = from3D(q, uid); if (!p.profile.length) throw new Error('輪郭がない'); } catch (e) { console.error(e); toast(`「${q.name}」の形は取り込めませんでした`); return; }
+  addAndShow(p, 'out'); toast(`「${p.name}」を扉の外側に付けました。向きや合わせる穴は「板・押し出し」で変えられます`);
+}
+function partsDialog() {
+  const src = partsFrom3D(), l = src?.parts || [], view1 = (q) => { try { return P.profileSVG(from3D(q, src.uid).profile); } catch { return ''; } };
+  dlg.innerHTML = `<h3>3D のモデルから板を追加</h3><p class="note">${l.length ? `3D の画面の「${esc(src.name)}」のボディです。広い面を扉に当てます。3D の画面で形を直してから「取付確認」を開くと、ここの板も新しくなります。` : '使えるボディがありません。3D の画面で板を作ってから、「鍵屋」の「取付確認」を押してください。'}</p>
+    ${src?.bad?.length ? `<p class="note">渡せなかったボディ: ${esc(src.bad.join('、'))}</p>` : ''}
+    <div class="grid">${l.map((q, i) => `<button data-i="${i}">${view1(q)}<span>${esc(q.name)}<br>厚み ${fmtNum(q.t, 2)}</span></button>`).join('')}</div><button class="cancel">閉じる</button>`;
+  dlg.querySelector('.grid').onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) add3D(l[+b.dataset.i], src.uid); };
   dlg.showModal();
 }
 function addShapesPart(shapes, name) {
@@ -510,12 +573,13 @@ $('file').addEventListener('change', async (e) => {
 // 書き出し
 // ============================================================
 function exportData(kind, what, lay) {
-  const pickd = bodies.filter((b) => what === 'all' || (what === 'plates' ? b.key[0] === 'p' : b.key === what)).filter((b) => kind !== 'step' || (b.prisms && !b.cyl));   // シリンダーの円すいは STEP に書けない
+  const pickd = bodies.filter((b) => what === 'all' || (what === 'plates' ? b.key[0] === 'p' : b.key === what)).filter((b) => kind !== 'step' || (b.prisms && !b.cyl && !b.mesh));   // シリンダーの円すいは STEP に書けない
   if (!pickd.length) return null;
   const mark = S.markSolids(); let x = 0;
   const parts = pickd.map((b) => {
     if (lay !== 'flat' || !b.prisms) return b;
     if (b.cyl) { const p = st.plates.find((q) => 'p' + q.id === b.key), r = p.cyl.ring.d0 / 2, s = S.cylinderBody(p.cyl, { o: [x + r, r, Math.max(0, -b.cyl.h.bot - b.cyl.dz)], x: [1, 0, 0], y: [0, 1, 0] }, b.cyl.dz); x += r * 2 + 5; return { ...b, solid: s, prisms: null }; }
+    if (b.mesh) { const p = st.plates.find((q) => 'p' + q.id === b.key), bx = P.profileBox(p.profile), s = S.meshSolid(meshOf(p), { o: [x - bx.x0, -bx.y0, 0], x: [1, 0, 0], y: [0, 1, 0] }); x += bx.x1 - bx.x0 + 5; return { ...b, solid: s, prisms: null }; }
     // 寝かせる: 板は裏を下に、ケースは側面を下に（フロントの幅の分だけ持ち上げる）
     const main = b.prisms[0], z = b.key === 'case' ? Math.max(st.case.dims.frontW / 2, st.case.dims.thick / 2) : 0;
     const bx = P.profileBox(b.prisms[1]?.dz === 0 ? b.prisms[1].profile : main.profile);
@@ -532,11 +596,12 @@ function exportData(kind, what, lay) {
   return { data, title };
 }
 function doExport(kind) {
-  const r = exportData(kind, expWhat, expLay);
+  const r = exportData(kind, expWhat, expLay), left = kind === 'step' && bodies.filter((b) => b.mesh && (expWhat === 'all' || expWhat === 'plates' || b.key === expWhat));
+  if (left?.length && !r) { toast('この形の STEP は、3D の画面の「3D プリント」から書き出してください'); return; }
   if (!r) { toast(kind === 'step' && expWhat !== 'plates' ? '扉とシリンダーは STEP に書き出せません（STL・3MF を使うか、シリンダーは 3D 版で開いて書き出してください）' : '書き出すものが表示されていません'); return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data], { type: { stl: 'model/stl', '3mf': 'model/3mf', step: 'model/step' }[kind] }));
   a.download = r.title.replace(/[\\/:*?"<>|\s]+/g, '_') + '.' + kind; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  toast(`${a.download} を書き出しました`);
+  toast(`${a.download} を書き出しました${left?.length ? `（${left.map((b) => b.name).join('、')} は入っていません。3D の画面から書き出してください）` : ''}`);
 }
 
 // ============================================================
@@ -547,15 +612,17 @@ function toast(s) { const t = $('toast'); t.textContent = s; t.hidden = false; c
 function refresh() {
   bodies = buildBodies(); const checks = runChecks(bodies); solidMark = S.markSolids();
   if (!bodies.some((b) => b.key === expWhat) && expWhat !== 'all') expWhat = 'plates';
-  showBodies(); renderPanel(checks); if (mpts.length) setMeasure(measuring);
+  showBodies(); renderPanel(checks); if (mpts.length) setMeasure(measuring); $('b-undo').disabled = !undo.length; $('b-redo').disabled = !redo.length;
 }
 document.querySelector('.views').addEventListener('click', (e) => { const v = e.target.dataset.view; if (v) setView(v); });
 $('b-measure').addEventListener('click', () => setMeasure(!measuring));
-$('b-undo').addEventListener('click', doUndo);
+$('b-undo').addEventListener('click', doUndo); $('b-redo').addEventListener('click', doRedo);
+addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });   // ブラウザの「戻る」で開いたときも、3D の画面の新しい形を使う
 $('b-panel').addEventListener('click', () => panel.classList.toggle('closed'));
 addEventListener('keydown', (e) => {
   if (dlg.open || e.target.matches?.('input[type=text]')) return;
-  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); doUndo(); } else if (e.key === 'Escape') setMeasure(false);
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); doRedo(); } else if (mod && k === 'z') { e.preventDefault(); doUndo(); } else if (e.key === 'Escape') setMeasure(false);
 });
 const ver = /v=(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(document.querySelector('script[type=module]').src);
 if (ver) $('ver').textContent = verText('cad3d', ver.slice(1));
@@ -563,6 +630,8 @@ try {
   await S.initSolid(new URL('../vendor/manifold.wasm?v=4.0.0', import.meta.url).href);
   initView();
   try { refresh(); } catch (e) { console.error(e); st = initialState(); last = JSON.stringify(st); refresh(); toast('前回のデータを読み込めなかったので、最初の状態で開きました'); }
-  setView('iso'); $('busy').hidden = true;
+  syncParts(); setView('iso'); $('busy').hidden = true;
+  const add = /^#add=(.+)/.exec(location.hash);
+  if (add) { history.replaceState(null, '', location.pathname + location.search); const src = partsFrom3D(), q = src?.parts.find((x) => x.id === decodeURIComponent(add[1])); if (q) add3D(q, src.uid); }
   window.cad3d = { get st() { return st; }, set st(v) { st = v; commit(); }, exportData, get bodies() { return bodies; }, P, S, TPL };   // 動作確認用
 } catch (e) { console.error(e); $('busy').textContent = '3D を表示できませんでした。ブラウザを新しくするか、別のブラウザで開いてください。'; }

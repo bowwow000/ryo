@@ -7,7 +7,7 @@ import { View } from '#view';
 import { regionsOf, findRegion, inRegion } from '#regions';
 import { stlFile, mf3File } from '#export';
 import { textReady, loadText, isTextProfile, missingChars } from '#text';
-import { CASES, CASE_FIELDS } from '#cases';
+import { CASES, CASE_FIELDS, toB64, keepUndo } from '#cases';
 
 const $ = (id) => document.getElementById(id), { V } = K;
 const IS_PREVIEW = location.pathname.includes('/preview/');   // 試し版は本番と保存場所を分ける
@@ -72,22 +72,88 @@ const NAMES = { sketch: 'スケッチ', extrude: '押し出し', revolve: '回�
 // ============================================================
 // デザイン（データ）と元に戻す
 // ============================================================
-const blank = () => ({ v: 2, name: '名称未設定', seq: 1, feats: [], roll: null, vis: {}, names: {}, colors: {} });
+const blank = () => ({ v: 2, uid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name: '名称未設定', seq: 1, feats: [], roll: null, vis: {}, names: {}, colors: {} });
 const load = (s) => { try { const d = JSON.parse(s); return d?.v === 2 && Array.isArray(d.feats) ? { ...blank(), ...d } : null; } catch { return null; } };
-let D = load(localStorage.getItem(KEY)) || blank(), saved = JSON.stringify(D); const undoS = [], redoS = [];
+// タブ: 1 枚に 1 つのデザイン。中身はタブごとに保存する（最初のタブは、タブがなかった頃と同じ場所 KEY）
+const TABS3_KEY = KEY + '.tabs', TAB_NOW = KEY + '.tab', docKey = (id) => (id ? KEY + '.t.' + id : KEY), hasDoc = (id) => localStorage.getItem(docKey(id)) !== null;
+const readTabs = () => { try { return JSON.parse(localStorage.getItem(TABS3_KEY)); } catch { return null; } };
+const nameIn = (id) => load(localStorage.getItem(docKey(id)))?.name || '名称未設定';
+let tabs = (readTabs()?.tabs || []).filter((t) => hasDoc(t.id)), tabId = '';
+{ // 一覧にないのに中身が残っているデザインも、タブに出す（なくさないため）
+  const ids = Object.keys(localStorage).filter((k) => k.startsWith(KEY + '.t.')).map((k) => k.slice(KEY.length + 3)); if (hasDoc('')) ids.unshift('');
+  for (const id of ids) if (!tabs.some((t) => t.id === id)) tabs[id ? 'push' : 'unshift']({ id, name: nameIn(id) });
+  if (!tabs.length) tabs = [{ id: '', name: '名称未設定' }];
+  const w = sessionStorage.getItem(TAB_NOW) ?? readTabs()?.now; tabId = tabs.some((t) => t.id === w) ? w : tabs[0].id;
+}
+let D = load(localStorage.getItem(docKey(tabId))) || blank(), saved = JSON.stringify(D); const undoS = [], redoS = [];
+store();   // uid（取付確認が「同じデザインか」を見る印）のない古いデザインにも付ける
+keepUndo(KEY + '.undo', () => saved, undoS, redoS);   // 2D・取付確認に行って戻っても「戻る」「進む」が使えるように
 let hist = [], cmd = null, sel = [], hover = null, view, SK = null, sketching = null, lastBodies = [], tool = null, showOrigin = false, folded = {};
 const end = () => (D.roll === null ? D.feats.length : Math.min(D.roll, D.feats.length));
 const stateAt = (n) => (n > 0 ? hist[n - 1].state : K.emptyState());
 const feat = (id) => D.feats.find((f) => f.id === id);
-function store() { try { localStorage.setItem(KEY, saved); } catch { toast('ブラウザの保存容量がいっぱいです。「ファイル」→「保存」でファイルに残してください'); } }
+function store() { try { localStorage.setItem(docKey(tabId), saved); saveTabs(); return true; } catch { toast('ブラウザの保存容量がいっぱいです。「ファイル」→「保存」でファイルに残すか、使わないタブを閉じてください'); return false; } }
+function saveTabs() {   // 別の窓で足したタブは残す
+  const t = tabs.find((x) => x.id === tabId); if (t) t.name = D.name;
+  for (const x of readTabs()?.tabs || []) if (!tabs.some((y) => y.id === x.id) && hasDoc(x.id)) tabs.push(x);
+  localStorage.setItem(TABS3_KEY, JSON.stringify({ now: tabId, tabs })); sessionStorage.setItem(TAB_NOW, tabId);
+}
+// 描きかけ・途中のコマンドを片づけて、今のタブをしまう。しまえなければ false（切り替えない）
+function leaveTab() {
+  if (sketching) { if (!document.body.classList.contains('sketching')) return false; finishSketch(); }
+  if (cmd) endCmd(false, true); if (!store()) return false;
+  const t = tabs.find((x) => x.id === tabId); if (t) undoOf.set(tabId, [undoS.slice(), redoS.slice()]); return true;
+}
+const undoOf = new Map();   // タブごとの「戻る」「進む」
+function showTab(id, d) {
+  tabId = id; D = d || load(localStorage.getItem(docKey(id))) || blank(); saved = JSON.stringify(D); const [u, r] = undoOf.get(id) || [[], []]; undoS.splice(0, Infinity, ...u); redoS.splice(0, Infinity, ...r);
+  sel = []; hover = null; sect = null; $('hint').textContent = ''; const ok = store(); rebuild(); view.home(); return ok;
+}
+function switchTab(id) { if (id === tabId || !tabs.some((t) => t.id === id) || !leaveTab()) return; showTab(id); }
+function newTab(d) {
+  if (!leaveTab()) return false; d ||= blank(); if (d.name === '名称未設定') { let n = 1; const nm = () => '名称未設定' + (n > 1 ? n : ''); while (tabs.some((t) => t.name === nm())) n++; d.name = nm(); }
+  const back = tabId, id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); tabs.push({ id, name: d.name });
+  if (!showTab(id, d)) { tabs = tabs.filter((t) => t.id !== id); showTab(back); return false; } return true;   // 保存できないタブは作らない
+}
+function closeTab(id) {
+  if (id === tabId && sketching) { toast('先にスケッチを終了してください'); return; }
+  const i = tabs.findIndex((t) => t.id === id), d = id === tabId ? D : load(localStorage.getItem(docKey(id))); if (i < 0) return;
+  if (d?.feats.length && !confirm(`「${d.name}」を閉じますか？\n（ファイルに保存していない内容は消えます）`)) return;
+  if (id === tabId && cmd) endCmd(false, true);
+  localStorage.removeItem(docKey(id)); undoOf.delete(id); tabs.splice(i, 1);
+  if (id !== tabId) { saveTabs(); tabBar(); return; }
+  if (!tabs.length) tabs.push({ id: '', name: '名称未設定' });
+  const n = tabs[Math.min(i, tabs.length - 1)].id; showTab(n);
+}
+function renameTab(id) { if (id !== tabId) switchTab(id); if (id !== tabId) return; const v = prompt('タブ（デザイン）の名前', D.name)?.trim(); if (v) { D.name = v; commit(); } }
+function copyTab(id) { if (id !== tabId) switchTab(id); if (id === tabId) newTab({ ...clone(D), uid: blank().uid, name: D.name + ' のコピー' }); }
+function tabBar() {
+  const el = $('tabs3'), x = el.scrollLeft;
+  el.innerHTML = tabs.map((t) => { const n = esc(t.id === tabId ? D.name : t.name), on = t.id === tabId; return `<div class="tab${on ? ' on' : ''}" data-id="${esc(t.id)}"><button type="button" class="tab-n" ${on ? 'aria-current="true"' : ''} title="${n}（ダブルクリックで名前を変更、右クリックで複製など）">${n}</button><button type="button" class="tab-x" title="閉じる" aria-label="${n} を閉じる">×</button></div>`; }).join('') + '<button type="button" class="tab-add" title="新しいタブで、別のデザインを始める" aria-label="新しいタブ">＋</button>';
+  el.scrollLeft = x; const o = el.querySelector('.on'); if (o && (o.offsetLeft < el.scrollLeft || o.offsetLeft + o.offsetWidth > el.scrollLeft + el.clientWidth)) el.scrollLeft = o.offsetLeft - 20;
+}
+{ const el = $('tabs3'), idOf = (e) => e.target.closest('.tab')?.dataset.id; let last = [null, 0];
+  el.addEventListener('click', (e) => {
+    if (!view) return; const id = idOf(e); if (e.target.closest('.tab-add')) { newTab(); return; } if (id === undefined) return; if (e.target.closest('.tab-x')) { closeTab(id); return; }
+    const twice = last[0] === id && e.timeStamp - last[1] < 400; last = [id, e.timeStamp]; if (twice) { last = [null, 0]; renameTab(id); } else switchTab(id);   // 押すたびに作り直すので、2 回押しは自分で数える
+  });
+  el.addEventListener('auxclick', (e) => { const id = idOf(e); if (view && e.button === 1 && id !== undefined) { e.preventDefault(); closeTab(id); } });
+  el.addEventListener('contextmenu', (e) => { const id = idOf(e); if (!view || id === undefined) return; e.preventDefault(); menu(e.clientX, e.clientY, [['名前を変更', () => renameTab(id)], ['複製', () => copyTab(id)], null, ['閉じる', () => closeTab(id)]]); });
+}
+addEventListener('storage', (e) => {
+  if (e.key === docKey(tabId) && e.newValue && e.newValue !== saved) toast('このデザインは別の窓でも変更されています。両方で直すと片方の変更が消えるので、どちらかを閉じてください');
+  if (e.key === TABS3_KEY && view) { for (const x of readTabs()?.tabs || []) if (!tabs.some((y) => y.id === x.id) && hasDoc(x.id)) tabs.push(x); tabs = tabs.filter((t) => t.id === tabId || hasDoc(t.id)); tabBar(); }
+});
+
 function commit() { const now = JSON.stringify(D); if (now !== saved) { undoS.push(saved); if (undoS.length > 100) undoS.shift(); redoS.length = 0; saved = now; store(); } rebuild(); }
 function travel(from, to) { if (sketching) return; if (cmd) { const c = cmd.type === 'color'; endCmd(false); if (!c) return; } if (!from.length) { toast('これ以上ありません'); return; } to.push(saved); saved = from.pop(); D = JSON.parse(saved); store(); sel = []; rebuild(); }
-const undo = () => travel(undoS, redoS), redo = () => travel(redoS, undoS);
+const inSketch = (k) => { const w = $('sk').contentWindow; if (sketching) { w[k](); w.focus(); } return !!sketching; };   // スケッチ中は、スケッチの中で戻す・進める
+const undo = () => { if (!inSketch('undo')) travel(undoS, redoS); }, redo = () => { if (!inSketch('redo')) travel(redoS, undoS); };
 // 文字の書体は、文字のあるデザインを開いた時・スケッチを始めた時に読み込む。そろったら作り直す
 const hasText = () => D.feats.some((f) => f.doc && Object.values(f.doc.ents).some((e) => isTextProfile(f.doc, e)));
 const needText = () => loadText().catch((e) => { console.error(e); toast('文字の書体を読み込めませんでした。通信を確かめて、ページを読み込み直してください'); throw e; });
 function rebuild() { if (!textReady() && hasText()) needText().then(() => { K.forget(); rebuild(); }, () => {}); hist = K.runHistory(D.feats); if (cmd) { const m = cmd; m.base = stateAt(m.at); } show(); panels(); }
-function panels() { browser(); timeline(); $('dname').value = D.name; $('b-undo').disabled = !undoS.length; $('b-redo').disabled = !redoS.length; }
+function panels() { tabBar(); browser(); timeline(); $('dname').value = D.name; $('b-undo').disabled = !sketching && !undoS.length; $('b-redo').disabled = !sketching && !redoS.length; }
 const bodyName = (id) => D.names[id] || (() => { const m = /^b(\d+)(?:_(.+))?$/.exec(id), f = m && feat(+m[1]); if (f?.type === 'lockset') return { door: '扉', case: 'ケース', front: 'フロント' }[m[2]] || id; const l = [...stateAt(end()).bodies.keys()].filter((b) => !D.names[b] && feat(+/^b(\d+)/.exec(b)[1])?.type !== 'lockset'); const i = l.indexOf(id); return 'ボディ' + (i < 0 ? m?.[1] : i + 1); })();
 const visible = (id) => D.vis[id] !== false;
 
@@ -353,7 +419,7 @@ const SPECIAL = {
       pick: (b, add) => { const i = sel.findIndex((s) => s.b === b), p = { k: 'body', b }; if (add) i >= 0 ? sel.splice(i, 1) : sel.push(p); else sel = [p]; cmd.done = false; paint(); browser(); cmdPanel(); } };
     show(); browser(); cmdPanel(); $('hint').textContent = 'ボディをクリックして色を選ぶか、色をボディまで引っぱって落とす';
   },
-  tpl: tplDialog, export: exportDialog, fit() { location.href = 'fit.html'; },
+  tpl: tplDialog, export: exportDialog, fit: () => openFit(),
 };
 function insert(f) { const x = { id: D.seq++, ...f }; D.feats.splice(end(), 0, x); if (D.roll !== null) D.roll++; return x; }
 function pickFile(accept, fn) { const i = $('file'); i.accept = accept; i.value = ''; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { await fn(f); } catch (e) { console.error(e); toast('ファイルを読み込めませんでした'); } }; i.click(); }
@@ -372,7 +438,7 @@ function insert2d(d, name, plane = { kind: 'origin', p: 'XY' }, src) {
 // 2D 版から移ってきたとき（1 回だけ）: 「3Dへ」なら渡された図形、「3D」への切り替えなら開いていた図面を、どこに置くか聞く
 function take2d() {
   let q = null; try { q = JSON.parse(sessionStorage.getItem(TO3D_KEY)); sessionStorage.removeItem(TO3D_KEY); } catch { /* */ } if (!q) return;
-  if (q.ask) { if (!ask2d()) return; const l = list2d(), a = l[0]; if (a?.now && !D.feats.some((f) => f.src === a.src)) from2dDialog({ l, auto: true }); return; }   // もう入れた図面のままなら聞かない
+  if (q.ask) { if (!ask2d()) return; const l = list2d(), a = l[0]; if (a?.now && !D.feats.some((f) => f.src === a.src || f.pasted?.includes(a.src))) from2dDialog({ l, auto: true }); return; }   // もう入れた図面のままなら聞かない
   if (!q.doc?.pts || !q.doc.ents || !q.doc.cons) return;
   const d = SK.take(q.doc, q.ids); if (d) from2dDialog({ l: [{ name: q.name || '2D の図面', d }] }); else toast('立体にできる線・円・文字がありませんでした');
 }
@@ -390,11 +456,12 @@ const svg2d = (d) => {
 };
 // 2D 版で開いている図面（いま見ていたタブを先頭に）と、そのレイヤーごと
 function list2d() {
-  const js = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, ix = js(TABS2D_KEY), l = [], now = ix?.tabs?.[ix.active | 0], hash = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
+  const js = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, ix = js(TABS2D_KEY), l = [], now = ix?.tabs?.[ix.active | 0], pk = js(TABS2D_KEY + '.sel'), hash = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
   for (const t of [...(ix?.tabs || [])].sort((a, b) => (b === now) - (a === now))) {
-    const d = js(TABS2D_KEY + '.' + t.id); if (!d?.pts || !d.ents || !d.cons) continue; const name = t.name || '図面', all = SK.take(clone(d)); if (!all) continue; const src = `${t.id}:${hash(JSON.stringify([d.pts, d.ents, d.cons]))}`; l.push({ name, d: all, now: t === now, src });
-    const by = (d.layers || []).filter((y) => y.visible !== false && !y.frame).map((y) => [y, SK.take(clone(d), Object.values(d.ents).filter((e) => (e.layer || d.layers[0].id) === y.id).map((e) => e.id))]).filter((x) => x[1]);
-    if (by.length > 1) for (const [y, q] of by) l.push({ name: `${name} / ${y.name}`, d: q, src });
+    const d = js(TABS2D_KEY + '.' + t.id); if (!d?.pts || !d.ents || !d.cons) continue; const name = t.name || '図面', at0 = {}, all = SK.take(clone(d), null, at0); if (!all) continue; const part = (ids) => { const q = {}, r = SK.take(clone(d), ids, q); return r && { d: r, at: { x: q.shift.x - at0.shift.x, y: q.shift.y - at0.shift.y } }; }; const src = `${t.id}:${hash(JSON.stringify([d.pts, d.ents, d.cons]))}`; const g = { tab: t.id, tname: name, src }; l.push({ ...g, name, part: '全部', d: all, now: t === now });
+    const ids = pk?.tab === t.id ? pk.ids.filter((i) => d.ents[i]) : [], some = ids.length && part(ids); if (some) l.push({ ...g, name: `${name} の一部`, part: '2D で選択中だけ', ...some });
+    const by = (d.layers || []).filter((y) => y.visible !== false && !y.frame).map((y) => [y, part(Object.values(d.ents).filter((e) => (e.layer || d.layers[0].id) === y.id).map((e) => e.id))]).filter((x) => x[1]);
+    if (by.length > 1) for (const [y, q] of by) l.push({ ...g, name: `${name} / ${y.name}`, part: `レイヤー: ${y.name}`, ...q });
   }
   return l;
 }
@@ -404,18 +471,26 @@ let plane2d = 'XY';   // 前に選んだ平面
 // どの図面を、どの平面に置くか。o.l = 候補（なければ全部のタブ）、o.auto = 切り替えたときに自動で出した
 function from2dDialog(o = {}) {
   if (!SK) { toast('準備中です。少し待ってからもう一度押してください'); return; }
-  const l = o.l || list2d(), one = l.length === 1; let cur = 0;
+  const l = o.l || list2d(), one = l.length === 1, live = !!sketching, tabs = [...new Map(l.filter((x) => x.tab).map((x) => [x.tab, x.tname]))]; let cur = 0;
+  // 貼り付けられるスケッチ（新しいものを先に）。2D に移る前に描いていたスケッチがあれば、それを最初に選んでおく
+  const sks = live ? [] : D.feats.slice(0, end()).filter((f) => f.type === 'sketch').reverse(), was = +sessionStorage.getItem(KEY + '.sk'); sessionStorage.removeItem(KEY + '.sk');
+  let dest = live || sks.some((f) => f.id === was) ? 'sketch' : plane2d;
   const cube = (pt) => `<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="${pt}" fill="#8db8f2"/><path d="M12 3l9 4.5v9L12 21l-9-4.5v-9zM3 7.5l9 4.5 9-4.5M12 12v9" fill="none" stroke="#1B2A4A" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
-  dlg.innerHTML = `<h3>${o.auto ? '2D の図面を使いますか？' : '2D の図面を入れる'}</h3><p class="note">${one ? '' : '使う図面（レイヤーごとにも選べます）と、'}置く向きを選んでください。寸法ごとスケッチになり、続けて厚みを付けられます。2D の図面は変わりません。</p>
-    ${l.length ? `<div class="grid g2d">${l.map((x, i) => `<button type="button" data-i="${i}">${svg2d(x.d)}<span>${esc(x.name)}</span></button>`).join('')}</div><h4>どこに置くか</h4><div class="pl2d">${PLANES2D.map(([p, n, t, pt]) => `<button type="button" data-p="${p}">${cube(pt)}<b>${n}</b><small>${t}</small></button>`).join('')}<button type="button" data-p="pick">${cube('')}<b>画面で選ぶ</b><small>立体の面や、作った平面に置く</small></button></div>` : '<p class="note">使える図面がありません。2D 版で形を描いてから、もう一度開いてください。</p>'}
-    <label class="ask2d"><input type="checkbox"${ask2d() ? ' checked' : ''}> 「3D」に切り替えたときに、この画面を出す</label>
-    <div class="btns"><button type="button" class="cancel">${o.auto ? '使わずに 3D を開く' : '閉じる'}</button>${l.length ? '<button type="button" class="primary put">この図面を入れる</button>' : ''}</div>`;
-  const on = () => { dlg.querySelectorAll('[data-i]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.i === cur)); dlg.querySelectorAll('[data-p]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.p === plane2d)); }; on();
+  dlg.innerHTML = `<h3>${live ? '2D の図面をこのスケッチに貼り付ける' : o.auto ? '2D の図面を使いますか？' : '2D の図面を入れる'}</h3><p class="note">${live ? `${one ? '' : '図面のタブと、使う範囲（全部・選択中だけ・レイヤー）を選んでください。'}次に、スケッチの中で場所をクリックします。` : `${one ? '' : '図面のタブと使う範囲、'}入れる所を選んでください。寸法ごと入ります。`}2D の図面は変わりません。</p>
+    ${l.length ? `${tabs.length > 1 ? `<div class="tab2d" role="group" aria-label="2D のタブ">${tabs.map(([id, n]) => `<button type="button" data-tab="${esc(id)}">${esc(n)}</button>`).join('')}</div>` : ''}<div class="grid g2d">${l.map((x, i) => `<button type="button" data-i="${i}">${svg2d(x.d)}<span>${esc(x.part || x.name)}</span></button>`).join('')}</div>${live ? '' : `${sks.length ? `<h4>今あるスケッチに貼り付ける</h4><div class="sk2d"><button type="button" data-p="sketch">${cube('')}<b>貼り付け先</b></button><select aria-label="貼り付け先のスケッチ">${sks.map((f) => `<option value="${f.id}" ${f.id === was ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></div>` : ''}<h4>新しいスケッチにする（置く向き）</h4><div class="pl2d">${PLANES2D.map(([p, n, t, pt]) => `<button type="button" data-p="${p}">${cube(pt)}<b>${n}</b><small>${t}</small></button>`).join('')}<button type="button" data-p="pick">${cube('')}<b>画面で選ぶ</b><small>立体の面や、作った平面に置く</small></button></div>`}` : '<p class="note">使える図面がありません。2D 版で形を描いてから、もう一度開いてください。</p>'}
+    ${live ? '' : `<label class="ask2d"><input type="checkbox"${ask2d() ? ' checked' : ''}> 「3D」に切り替えたときに、この画面を出す</label>`}
+    <div class="btns"><button type="button" class="cancel">${o.auto ? '使わずに 3D を開く' : '閉じる'}</button>${l.length ? `<button type="button" class="primary put">${live ? '貼り付ける' : 'この図面を入れる'}</button>` : ''}</div>`;
+  const on = () => { dlg.querySelectorAll('[data-i]').forEach((b) => { b.setAttribute('aria-pressed', +b.dataset.i === cur); b.hidden = l[+b.dataset.i].tab !== l[cur].tab; }); dlg.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tab === l[cur].tab)); dlg.querySelectorAll('[data-p]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.p === dest)); }; on();
   dlg.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => { cur = +b.dataset.i; on(); }));
-  dlg.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { plane2d = b.dataset.p; on(); }));
-  dlg.querySelector('.ask2d input').addEventListener('change', (e) => { try { localStorage.setItem(ASK2D_KEY, e.target.checked ? '1' : '0'); } catch { /* */ } });
+  dlg.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { dest = b.dataset.p; if (dest !== 'sketch') plane2d = dest; on(); }));
+  dlg.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { cur = l.findIndex((x) => x.tab === b.dataset.tab); on(); }));
+  const pick = dlg.querySelector('.sk2d select'); if (pick) for (const k of ['change', 'pointerdown']) pick.addEventListener(k, () => { dest = 'sketch'; on(); });
+  dlg.querySelector('.ask2d input')?.addEventListener('change', (e) => { try { localStorage.setItem(ASK2D_KEY, e.target.checked ? '1' : '0'); } catch { /* */ } });
   dlg.querySelector('.put')?.addEventListener('click', () => {
-    const x = l[cur]; dlg.close(); if (plane2d !== 'pick') { insert2d(x.d, x.name, { kind: 'origin', p: plane2d }, x.src); return; }
+    const x = l[cur]; dlg.close();
+    if (live) { pasteSketch(x); return; }
+    if (dest === 'sketch') { const i = D.feats.findIndex((f) => f.id === +pick.value); openSketch(D.feats[i], i, false); if (sketching) sketching.paste = x; return; }
+    if (plane2d !== 'pick') { insert2d(x.d, x.name, { kind: 'origin', p: plane2d }, x.src); return; }
     sel = []; startCmd('sketch'); if (cmd) { cmd.give = x; $('hint').textContent = `「${x.name}」を置く平面か、立体の平らな面をクリックしてください（Esc でやめる）`; }
   });
   dlg.showModal(); dlg.querySelector('.put')?.focus();
@@ -439,18 +514,20 @@ function openSketch(f, at, isNew) {
   if (!SK) { toast('スケッチ画面を準備しています。少し待ってからもう一度押してください'); if (isNew) { D.seq--; show(); panels(); } return; }
   const base = stateAt(at); let fr; try { fr = K.planeFrame(base, f.plane); } catch (e) { toast(e.message + '（履歴の右クリックで平面を選び直せます）'); return; }
   needText().catch(() => {}); sel = []; hover = null; const back = { dir: view.cam.position.clone().sub(view.ctl.target).toArray(), zoom: view.cam.zoom, target: view.ctl.target.toArray() };
-  sketching = { f, at, isNew, base, fr, back }; $('b-finish').hidden = false; $('hint').textContent = ''; show(); panels();
+  sketching = { f, at, isNew, base, fr, back }; $('b-finish').hidden = $('b-paste2d').hidden = false; $('hint').textContent = ''; show(); panels();
   // 描く範囲（スケッチの図形・面）が収まる倍率で正面を向く
   const p = Object.values(f.doc.pts), rs = Object.values(f.doc.ents).filter((e) => e.type === 'circle'), xs = p.map((q) => q.x), ys = p.map((q) => q.y); for (const e of rs) { const c = f.doc.pts[e.c]; xs.push(c.x - e.r, c.x + e.r); ys.push(c.y - e.r, c.y + e.r); }
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), S = SK.size(), s = Math.min(12, (S.w - 140) / Math.max(x1 - x0, xs.length > 1 ? 40 : 160), (S.h - 140) / Math.max(y1 - y0, xs.length > 1 ? 40 : 120)), v = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, s: Math.max(0.05, s) };
   view.look(fr.z, { up: fr.y, fit: false, target: K.toWorld(fr, v.cx, v.cy), zoom: 2 * view.k * v.s, after: () => {
     if (!sketching) return; document.body.classList.add('sketching');
     SK.onview = (q) => { if (!sketching) return; const a = $('sk').getBoundingClientRect(), b = $('cv').getBoundingClientRect(); view.syncSketch(fr, { ...q, px: q.px + a.left - b.left, py: q.py + a.top - b.top }); };
-    SK.start(clone(f.doc), v); $('sk').contentWindow.focus();
+    SK.onpastekey = () => from2dDialog(); SK.start(clone(f.doc), v); $('sk').contentWindow.focus(); if (sketching.paste) pasteSketch(sketching.paste);
   } });
 }
+// 描いているスケッチに、2D の図面を貼り付ける（場所はクリックで決める）
+function pasteSketch(x) { if (!sketching) return; SK.onpasted = () => { if (sketching && x.src) (sketching.pasted ||= []).push(x.src); SK.onpasted = null; }; SK.paste(clone(x.d), x.at); $('sk').contentWindow.focus(); }
 function finishSketch() {
-  if (!sketching || !document.body.classList.contains('sketching')) return; const { f, at, isNew, back } = sketching, d = SK.get(); SK.onview = null; document.body.classList.remove('sketching'); $('b-finish').hidden = true; sketching = null;
+  if (!sketching || !document.body.classList.contains('sketching')) return; const { f: f0, at, isNew, back, pasted } = sketching, f = pasted ? { ...f0, pasted: [...new Set([...(f0.pasted || []), ...pasted])] } : f0, d = SK.get(); SK.onview = SK.onpasted = null; document.body.classList.remove('sketching'); $('b-finish').hidden = $('b-paste2d').hidden = true; sketching = null;
   const empty = !Object.values(d.ents).some((e) => e.layer !== 'LP') && !Object.values(d.pts).some((p) => p.user && p.id !== 'O');
   if (isNew && empty) { toast('何も描かれていないので、スケッチは作りませんでした'); show(); panels(); }
   else { if (isNew) { D.feats.splice(at, 0, { ...f, doc: d }); if (D.roll !== null) D.roll++; } else D.feats[at] = { ...f, doc: d }; commit(); }
@@ -547,7 +624,7 @@ function moveBody(b, copy) {
   if (copy && cmd?.type === 'move') { const bb = l.map((q) => K.shapeInfo(cmd.base.bodies.get(q)).bb); cmd.feat.copy = true; cmd.feat.name = cmd.feat.name.replace('移動', 'コピー'); cmd.feat.d[0] = Math.ceil(Math.max(...bb.map((q) => q[1][0])) - Math.min(...bb.map((q) => q[0][0]))) + 10; show(); cmdPanel(); }   // 元と重なって見えなくならないように、横に並べて始める
   $('cmd').querySelector('[data-num="d.0"]')?.select();
 }
-const bodyMenu = (b) => [['移動', () => moveBody(b, false), 'M'], ['コピー', () => moveBody(b, true)], null, ['色を変える…', () => { sel = [{ k: 'body', b }]; startCmd('color'); }, 'A'], ['ボディの名前を変更', () => rename(b)], [visible(b) ? 'ボディを隠す' : 'ボディを表示', () => toggle(b)], ['ほかのボディを隠す', () => { for (const k of stateAt(end()).bodies.keys()) D.vis[k] = k === b; commit(); }], ['ボディを書き出す…', () => exportDialog([b])], ['ボディを削除', () => { insert({ type: 'remove', name: '削除', bodies: [b] }); sel = []; commit(); }]];
+const bodyMenu = (b) => [['移動', () => moveBody(b, false), 'M'], ['コピー', () => moveBody(b, true)], null, ['色を変える…', () => { sel = [{ k: 'body', b }]; startCmd('color'); }, 'A'], ['ボディの名前を変更', () => rename(b)], [visible(b) ? 'ボディを隠す' : 'ボディを表示', () => toggle(b)], ['ほかのボディを隠す', () => { for (const k of stateAt(end()).bodies.keys()) D.vis[k] = k === b; commit(); }], ...(feat(+/^b(\d+)/.exec(b)?.[1])?.type === 'lockset' ? [] : [['取付確認で扉に付ける', () => openFit(b)]]), ['ボディを書き出す…', () => exportDialog([b])], ['ボディを削除', () => { insert({ type: 'remove', name: '削除', bodies: [b] }); sel = []; commit(); }]];
 function rename(b) { const n = prompt('ボディの名前', bodyName(b)); if (n?.trim()) { D.names[b] = n.trim(); commit(); } }
 function toggle(id) { if (visible(id)) D.vis[id] = false; else delete D.vis[id]; sel = []; commit(); }
 function delSel() { if (tlSel) { delFeat(tlSel); return; } const b = [...new Set(sel.filter((s) => s.k === 'body').map((s) => s.b))]; if (b.length) { insert({ type: 'remove', name: '削除', bodies: b }); sel = []; commit(); } else if (sel.length) toast('面や角は消せません。ボディごと消すには、ダブルクリックで選んでから Delete'); }
@@ -661,14 +738,14 @@ function addTemplate(t, where, lock) {
 function save(data, name, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })); a.download = name.replace(/[\\/:*?"<>|]+/g, '_'); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
 const saveFile = () => { save(JSON.stringify(D), D.name + '.lsc3', 'application/octet-stream'); toast('ファイルに保存しました'); };
 const reset = (d) => { if (cmd) endCmd(false, true); sect = null; sel = []; D = d; commit(); view.home(); };
-const openDesign = async (f) => { const s = await f.text(), d = load(s); if (!d) { let q = null; try { q = JSON.parse(s); } catch { /* */ } toast(q?.pts && q.ents ? 'これは 2D 版の図面（.lsc2）です。LOCKSMITHCAD（2D）で開いてください' : 'LOCKSMITHCAD 3D のファイルではありません'); return; } reset(d); };
+const openDesign = async (f) => { const s = await f.text(), d = load(s); if (!d) { let q = null; try { q = JSON.parse(s); } catch { /* */ } toast(q?.pts && q.ents ? 'これは 2D 版の図面（.lsc2）です。LOCKSMITHCAD（2D）で開いてください' : 'LOCKSMITHCAD 3D のファイルではありません'); return; } if (D.feats.length) newTab({ ...d, uid: tabs.length && d.uid === D.uid ? blank().uid : d.uid }); else reset(d); };
 const openFile = () => pickFile(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? '' : '.lsc3', openDesign);
-$('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => { if (!D.feats.length || confirm('今のデザインを閉じて新しく始めますか？（必要なら先に「保存」してください）')) reset(blank()); }], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ['2D 版に切り替える', go2d], null, ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
+$('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => newTab()], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ['2D 版に切り替える', go2d], null, ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
 // 2D 版へ切り替える。デザインはブラウザに残る。描きかけのスケッチは、終了して残してから移る
 function go2d() {
   if (sketching && !document.body.classList.contains('sketching')) return;   // 正面を向いている途中
   if (cmd?.feat) { toast(`「${cmd.title || NAMES[cmd.type]}」の途中です。「OK」か「キャンセル」を押してから切り替えてください`); return; }
-  if (sketching) finishSketch(); location.href = '../cad/';
+  const now = sketching?.f.id; if (sketching) finishSketch(); if (now && feat(now)) sessionStorage.setItem(KEY + '.sk', now); else sessionStorage.removeItem(KEY + '.sk'); location.href = '../cad/';
 }
 $('b-2d').addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); go2d(); });
 function openManual() { window.open('manual.pdf', '_blank', 'noopener'); }
@@ -692,7 +769,7 @@ function helpDialog() {
 // ============================================================
 let toastT = 0; function toast(s) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 4200); }
 // 上のメニューは 2D 版と同じ部品（cad/js/ribbon.js）。その部品が使う名前をここで渡す
-const RIB_TIP = { measure: '2 点をクリックして距離を測る', section: '切った断面を見る（形は変わりません）', inter: 'ボディどうしの重なりを探す', dxf: 'DXF をスケッチとして読み込む', from2d: '2D 版で開いている図面を、寸法ごとスケッチとして入れる', color: 'ボディに色を付ける', tpl: 'エスカッションなどの板を寸法つきで作る', lockset: '扉と錠前ケースを置く', fit: '扉・ケース・板を重ねて取付を確かめる', export: 'STL・3MF・STEP で書き出す' };
+const RIB_TIP = { measure: '2 点をクリックして距離を測る', section: '切った断面を見る（形は変わりません）', inter: 'ボディどうしの重なりを探す', dxf: 'DXF をスケッチとして読み込む', from2d: '2D 版の図面（全部・選択中だけ・レイヤー）を、新しいスケッチか、今あるスケッチに入れる', color: 'ボディに色を付ける', tpl: 'エスカッションなどの板を寸法つきで作る', lockset: '扉と錠前ケースを置く', fit: '扉・ケース・板を重ねて取付を確かめる', export: 'STL・3MF・STEP で書き出す' };
 Object.assign(globalThis, {
   $: (q, el = document) => el.querySelector(q), EMBED: false, SETTINGS_KEY: KEY.replace(/design$/, 'settings'), icon, toast, closeMenu, escHtml: esc,
   safeJSON: (t) => { try { return JSON.parse(t); } catch { return null; } },
@@ -700,6 +777,19 @@ Object.assign(globalThis, {
   RIBBON: RIB.map(([group, l]) => ({ group, items: l.map(([id, label, key]) => ({ id, label, icon: id, key, tip: RIB_TIP[id] || CMD[id]?.hint, act: () => startCmd(id), keepFocus: true })) })),
 });
 function ribbonState() { for (const b of document.querySelectorAll('.rbtn')) b.classList.toggle('active', !!cmd && cmd.type === b.dataset.id); ribbonActive(); }
+// 取付確認を開く。今のボディ（扉とケースは除く）の形を渡し、add があればそのボディを板として足す
+function openFit(add) {
+  if (cmd) endCmd(false);
+  const parts = [], bad = [];
+  for (const [id, s] of stateAt(end()).bodies) {
+    if (feat(+/^b(\d+)/.exec(id)?.[1])?.type === 'lockset') continue;
+    try { const { mesh, ...p } = K.platePart(s); parts.push({ id, name: bodyName(id), color: colorOf(id), ...p, ...(mesh && { mesh: { pos: toB64(mesh.pos), tri: toB64(mesh.tri) } }) }); } catch (e) { console.warn('取付確認に渡せない形', id, e); bad.push(bodyName(id)); }
+  }
+  try { sessionStorage.setItem(KEY + '.fit', JSON.stringify({ uid: D.uid, name: D.name, parts, bad })); }
+  catch { sessionStorage.removeItem(KEY + '.fit'); if (add) { toast('形が細かすぎて、取付確認に渡せませんでした'); return; } }
+  if (add && !parts.some((p) => p.id === add)) { toast('このボディの形は、取付確認に渡せませんでした'); return; }
+  location.href = 'fit.html' + (add ? '#add=' + encodeURIComponent(add) : '');
+}
 // このアプリについて（左上のロゴをクリック。2D 版と同じ）
 function aboutDialog() {
   dlg.innerHTML = `<div class="about"><div class="about-head"><img src="../cad/logo.svg" alt=""><div><b>LOCKSMITHCAD 3D</b><span>${esc($('ver').textContent)}${IS_PREVIEW ? '（試し版）' : ''}</span></div></div>
@@ -712,7 +802,7 @@ function aboutDialog() {
   dlg.showModal();
 }
 { const t = document.querySelector('.app-title'); t.style.cursor = 'pointer'; t.title = 'このアプリについて'; t.addEventListener('click', () => { if (!sketching) aboutDialog(); }); }
-$('b-undo').addEventListener('click', undo); $('b-redo').addEventListener('click', redo); $('b-finish').addEventListener('click', finishSketch);
+$('b-undo').addEventListener('click', undo); $('b-redo').addEventListener('click', redo); $('b-finish').addEventListener('click', finishSketch); $('b-paste2d').addEventListener('click', () => { if (document.body.classList.contains('sketching')) from2dDialog(); });
 $('dname').addEventListener('change', (e) => { D.name = e.target.value.trim() || '名称未設定'; commit(); });
 const ver = /v=(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(document.querySelector('script[type=module]').src);
 if (ver) $('ver').textContent = verText('cad3d', ver.slice(1));
@@ -731,6 +821,6 @@ try {
   // インストールしたアプリ: .lsc3 のファイルをダブルクリックで開いたとき
   if ('launchQueue' in window) window.launchQueue.setConsumer(async (q) => {
     const h = q.files?.[0]; if (!h) return; if (sketching) { toast('先にスケッチを終了してから、ファイルを開き直してください'); return; }
-    try { const old = D; await openDesign(await h.getFile()); if (D !== old && old.feats.length) toast('開きました。前のデザインには「元に戻す」で戻れます'); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); }
+    try { const old = D; await openDesign(await h.getFile()); if (D !== old && old.feats.length) toast('新しいタブで開きました'); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); }
   });
 } catch (e) { console.error(e); $('busy').innerHTML = '<p>3D を表示できませんでした。</p><p class="s">通信を確かめて読み込み直すか、別のブラウザで開いてください。</p>'; }

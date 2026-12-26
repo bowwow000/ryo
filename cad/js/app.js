@@ -2387,6 +2387,7 @@ TOOLS.mirror = () => {
 function pasteAt(o, after) {
   let ids = [];
   if (!commit(() => { ids = insertClip(clipboard, o.x, o.y, after); })) return;
+  if (EMBED) window.SKETCH.onpasted?.();
   setTool('select'); sel = new Set(ids.map((i) => 'e:' + i)); renderLayers(); redraw();
   const tip = settings.layerColor || EMBED ? '' : '。線の色をレイヤーの色にするには、「レイヤーの色で表示」にチェックを入れてください';
   if (!clipboard.layers && tip) toast(`レイヤー「${layerById(doc.curLayer).name}」に貼り付けました${tip}`);
@@ -2399,7 +2400,7 @@ TOOLS.paste = (after) => {
     hint: 'クリックで貼り付け位置を指定（左下の基準点がマウス位置になります）。Enter で、コピー元と同じ位置',
     move(sx, sy) { const sn = snapPoint(sx, sy); snapNow = sn; off = { x: sn.x - bb.x, y: sn.y - bb.y }; redraw(); },
     down(ev) { if (ev.button === 0 && off) pasteAt(off, after); },
-    enter() { pasteAt({ x: 0, y: 0 }, after); },
+    enter() { pasteAt(clipboard.at || { x: 0, y: 0 }, after); },
     draw() {
       if (!off) return;
       for (const id in clipboard.ents) {
@@ -3317,6 +3318,7 @@ window.addEventListener('keydown', (ev) => {
     else if (kl === 'g') { ev.preventDefault(); if (ev.shiftKey) ungroupSel(); else groupSel(); }
     else if (kl === 'c') { if (copySel()) ev.preventDefault(); }
     else if (kl === 'x') { if (copySel()) { ev.preventDefault(); deleteSelection(); } }
+    else if (kl === 'v' && EMBED && !clipboard) { ev.preventDefault(); window.SKETCH.onpastekey?.(); }   // 3D 版: 2D の図面を選ぶ画面を出す
     else if (kl === 'v') { if (tool?.name === 'image' || !clipboard) return; ev.preventDefault(); pasteClip(); }   // それ以外は、画像の貼り付け（images.js）
     return;
   }
@@ -3465,6 +3467,13 @@ function renderTabs() {
 // 3D 版へ切り替える。図面はブラウザに残るので、戻ってくると続きから
 function go3d() { if (textDraft) closeTextEditor(true); closeMenu(); closeNewDialog(); saveTabDoc(); saveTabIndex(); try { if (!sessionStorage.getItem(TO3D_KEY)) sessionStorage.setItem(TO3D_KEY, '{"ask":1}'); } catch { /* */ } location.href = '../cad3d/'; }
 // 選んだ図形（なければ全部）を 3D 版へ渡す。受け取りは cad3d/js/app.js
+// 選んでいる図形を覚えておく（3D 版の「選択中だけ」で使う）。画面を離れるとき・ほかの窓に移るときに書く
+function keepSel() {
+  if (EMBED || !tabs[tabIdx]) return; const ids = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
+  try { if (ids.length) localStorage.setItem(TABS_KEY + '.sel', JSON.stringify({ tab: tabs[tabIdx].id, ids })); else localStorage.removeItem(TABS_KEY + '.sel'); } catch { /* */ }
+}
+for (const k of ['pagehide', 'blur']) window.addEventListener(k, keepSel);
+document.addEventListener('visibilitychange', () => { if (document.hidden) keepSel(); });
 function to3d() {
   if (textDraft) closeTextEditor(true);
   const ok = (e) => e && ['line', 'circle', 'arc', 'text'].includes(e.type) && !e.cons && entVisible(e) && !entLayer(e).frame, ids = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
