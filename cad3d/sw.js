@@ -7,7 +7,7 @@ const CACHE = 'locksmithcad3d-' + SCOPE;
 const SHELL = [
   './index.html', './fit.html', './notes.html', './style.css', './fit.css', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
-  './js/app.js', './js/kernel.js', './js/regions.js', './js/text.js', './js/view.js', './js/export.js', './js/case-data.js',
+  './js/app.js', './js/kernel.js', './js/regions.js', './js/text.js', './js/pivot.js', './js/view.js', './js/export.js', './js/case-data.js',
   './js/fit.js', './js/profile.js', './js/solid.js', './js/step.js',
   '../cad/logo.svg', '../cad/js/geom.js', '../cad/js/model.js', '../cad/js/dxf.js', '../cad/js/esc-data.js', '../cad/js/strike-data.js', '../cad/js/case-tpl.js', '../cad/js/ribbon.js', '../cad/ribbon.css',
 ];

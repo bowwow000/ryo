@@ -283,6 +283,7 @@ cad3d/js/kernel.js      履歴の計算（OpenCascade）。面や角は位置と
 cad3d/js/regions.js     スケッチの線から囲まれた領域を見つける
 cad3d/js/text.js        文字の輪郭（押し出し用）
 cad3d/js/view.js        3D の表示・拾い上げ・ビューキューブ
+cad3d/js/pivot.js       掴んだ所を支点に回す（3D の画面と「合うか調べる」で共通）
 cad3d/js/case-data.js   錠前ケースの寸法
 cad/js/embed.js         2D 版をスケッチ画面として使うための受け渡し（cad/?embed=1）
 cad3d/fit.html          取付確認の画面（js/fit.js・profile.js・solid.js・step.js・export.js）

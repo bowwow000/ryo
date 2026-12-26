@@ -93,3 +93,4 @@ dialog table { border-collapse: collapse; width: 100%; } dialog td { padding: 4p
   .ur { font-size: 0; gap: 0; padding: 3px 9px; } body.sketching .ur, body.sketching #links { display: none; }   /* スケッチ中の「元に戻す」は、スケッチのメニューにある */
   body.sketching #b-file, body.sketching #dname, #ver { display: none; } #links { margin-left: auto; } #b-help span { display: none; } .b-notes .l { display: none; } .b-notes .s { display: inline; } .app-title .wm { display: none; } .finish { margin-left: auto; } .finish:not([hidden]) ~ #links { margin-left: 0; }
 }
+.pivot { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; border-radius: 50%; background: #1d6ad6; border: 1.5px solid #fff; box-shadow: 0 0 3px rgba(0,0,0,.4); pointer-events: none; }   /* 回しているときの支点 */

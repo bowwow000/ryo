@@ -1,11 +1,12 @@
 // ============================================================
 // 3D 表示: カメラ・ビューキューブ・ボディ/スケッチ/平面の描画・拾い上げ・矢印
 //   操作は Fusion と同じ: ホイール = 拡大縮小、中ドラッグ = 画面移動、Shift+中ドラッグ = 回転
-//   （左ドラッグ・指 1 本でも回転、指 2 本で移動と拡大）
+//   （左ドラッグ・指 1 本でも回転、指 2 本で移動と拡大）。回転の支点は掴んだ所（pivot.js）
 //   タッチパッド: 二本指でなぞる = 移動、つまむ・広げる = 拡大縮小、Shift + 二本指 = 回転、Space + 動かす = 移動（cad/js/geom.js の padNav）
 // ============================================================
 import * as TH from '#three';
 import { V, meshOf, faceInfo, edgeInfo, toWorld, toLocal } from '#kernel';
+import { grabPivot } from '#pivot';
 import { regionsOf, inRegion, piecePts } from '#regions';
 
 const v3 = (p) => new TH.Vector3(p[0], p[1], p[2]);
@@ -23,6 +24,7 @@ export class View {
     this.g = {}; for (const k of ['grid', 'planes', 'bodies', 'tool', 'sketches', 'hi', 'mark', 'arrow']) { this.g[k] = new TH.Group(); this.scene.add(this.g[k]); }
     const c = (this.ctl = new TH.OrbitControls(this.cam, cv)); c.addEventListener('end', () => this.onturn?.()); c.zoomToCursor = true; c.enableDamping = false; c.mouseButtons = { LEFT: 0, MIDDLE: 2, RIGHT: null };
     c.addEventListener('change', () => this.draw());
+    grabPivot({ cv, cam: this.cam, ctl: c, hit: (x, y) => this.hitBody(x, y)?.p, center: () => this.box().getCenter(new TH.Vector3()) });   // padNav より先に（どちらもホイールを見る）
     padNav(cv, { ok: () => c.enabled, pan: (x, y) => this.panBy(x, y), rotate: (x, y) => { this.rotateBy(x, y); this.onturn?.(); }, zoom: (f, e) => { this.zoomAt(f, e); this.onturn?.(); } });
     this.half = 150; this.pickList = []; this.regions = []; this.planes = []; this.points = [];
     this.buildCube(cubeEl); this.buildGrid();

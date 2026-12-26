@@ -3,6 +3,7 @@
 //   座標（mm）: x = 横（扉の先端が 0）/ y = 高さ（ハンドル中心が 0）/ z = 厚み（扉の中央が 0、外側が +）
 // ============================================================
 import * as TH from '#three';
+import { grabPivot } from '#pivot';
 import * as P from '#profile';
 import * as S from '#solid';
 import { stepFile } from '#step';
@@ -366,6 +367,8 @@ function initView() {
   ctl = new TH.OrbitControls(cam, cv); ctl.addEventListener('change', draw); ctl.zoomToCursor = true;
   const mm = () => (cam.right - cam.left) / cam.zoom / (stage.clientWidth || 1), col = (i, k) => new TH.Vector3().setFromMatrixColumn(cam.matrixWorld, i).multiplyScalar(k);
   const pan = (x, y) => { const v = col(0, -x * mm()).add(col(1, y * mm())); cam.position.add(v); ctl.target.add(v); ctl.update(); draw(); };
+  grabPivot({ cv, cam, ctl, center: () => { const b = new TH.Box3(); for (const m of shown) b.expandByObject(m); return b.isEmpty() ? ctl.target.clone() : b.getCenter(new TH.Vector3()); },
+    hit: (x, y) => { const rc = new TH.Raycaster(); rc.setFromCamera(new TH.Vector2((x / stage.clientWidth) * 2 - 1, 1 - (y / stage.clientHeight) * 2), cam); return rc.intersectObjects(shown, false)[0]?.point.toArray(); } });
   padNav(cv, { ok: () => ctl.enabled, pan,
     zoom: (f, e) => { const r = cv.getBoundingClientRect(), z = cam.zoom, z1 = Math.max(0.01, Math.min(200, z * f)); cam.zoom = z1; cam.updateProjectionMatrix(); const k = 1 - z1 / z; pan((e.clientX - r.left - r.width / 2) * k, (e.clientY - r.top - r.height / 2) * k); },
     rotate: (x, y) => { const o = cam.position.clone().sub(ctl.target), r = o.length(), az = Math.atan2(o.x, o.z) - x * 0.006, el = Math.max(-1.57, Math.min(1.57, Math.asin(Math.max(-1, Math.min(1, o.y / r))) + y * 0.006)); cam.position.copy(ctl.target).add(new TH.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).multiplyScalar(r)); ctl.update(); draw(); } });

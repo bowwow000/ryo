@@ -21,7 +21,7 @@ if (IS_PREVIEW) document.querySelector('.wm').insertAdjacentHTML('beforeend', '<
 // アイコン
 // ============================================================
 const IC = {
-  sketch: '<path d="M4 20V6l8-3 8 3v14z" fill="#e3eefc"/><path d="M8 16l7-7 2 2-7 7H8z" fill="#fff"/>', extrude: '<path d="M4 15l8 4 8-4v4l-8 4-8-4z" fill="#dfe6ee"/><path d="M12 14V2M8.5 5.5L12 2l3.5 3.5"/>',
+  sketch: '<path d="M4 20V6l8-3 8 3v14z" fill="#e3eefc"/><path d="M8 16l7-7 2 2-7 7H8z" fill="#fff"/>', extrude: '<path d="M3 13.5L12 9l9 4.5v5L12 23l-9-4.5z" fill="#dfe6ee"/><path d="M3 13.5l9 4.5 9-4.5M12 18v5"/><path d="M12 13.5V1.5M8.5 5L12 1.5 15.5 5"/>',
   revolve: '<path d="M12 2v20" stroke-dasharray="3 2"/><path d="M15 6h4v8h-4z" fill="#dfe6ee"/><path d="M5 9c-3 5 2 9 8 9M10.5 15.5L13 18l-2.5 2.5"/>', hole: '<path d="M3 9l9-5 9 5v7l-9 5-9-5z" fill="#dfe6ee"/><ellipse cx="12" cy="10" rx="4" ry="2.2" fill="#fff"/>',
   fillet: '<path d="M4 21V12a8 8 0 0 1 8-8h9v17z" fill="#dfe6ee"/>', chamfer: '<path d="M4 21V11l7-7h10v17z" fill="#dfe6ee"/>', shell: '<path d="M3 5v15h18V5h-3v12H6V5z" fill="#dfe6ee"/>',
   move: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>', mirror: '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M9 6L3 18h6z" fill="#dfe6ee"/><path d="M15 6l6 12h-6z"/>',
@@ -784,7 +784,7 @@ function exportDialog(pre) {
   for (const b of dlg.querySelectorAll('[data-x]')) b.addEventListener('click', () => { const r = exportFile(b.dataset.x, picks(), inp.value); if (!r) { toast('ボディを選んでください'); return; } if (typed) expNames.set(key(), fileTitle(inp.value)); save(r.data, r.name, 'application/octet-stream'); toast(`${r.name} を書き出しました`); dlg.close(); }); dlg.showModal(); inp.focus(); inp.select();
 }
 function helpDialog() {
-  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
+  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '掴んだ所を中心に回す（右上のキューブでも）'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
   dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。スケッチ中の操作は 2D 版と同じです。</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><p class="row"><span>ホイール・二本指の動き</span>${wheelSelect()}</p><p class="note">自動でうまく見分けられないとき（なぞると拡大する、ホイールで動いてしまうなど）に変えてください。2D・「合うか調べる」にも効きます。</p><div class="btns"><button class="cancel">閉じる</button></div>`; dlg.showModal();
 }
 
