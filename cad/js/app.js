@@ -289,17 +289,19 @@ function outTangent(eid, pid) {
 // ============================================================
 // 寸法の形状
 // ============================================================
+// 円のふちまでの寸法: f = 点 p が中心の円、g = 点 q が中心の円、fk・gk = ふちの側（寸法の向きに +1 か -1）。中心までの寸法にはない
+const rimAt = (P, c, ent, k, u) => (c[ent] ? G.add(P, G.mul(u, c[k] * radius(ENT(c[ent])))) : P), rimLen = (c) => (c.g ? c.gk * radius(ENT(c.g)) : 0) - (c.f ? c.fk * radius(ENT(c.f)) : 0);
 function dimFrame(c) {
   const X = { x: 1, y: 0 }, Y = { x: 0, y: 1 };
   switch (c.type) {
     case 'dist': {
-      const p = PT(c.p), q = PT(c.q); const d = G.sub(q, p);
-      const u = G.len(d) < 1e-12 ? X : G.norm(d);
+      let p = PT(c.p), q = PT(c.q); const d = G.sub(q, p);
+      const u = G.len(d) < 1e-12 ? X : G.norm(d); p = rimAt(p, c, 'f', 'fk', u); q = rimAt(q, c, 'g', 'gk', u);
       return { o: G.mid(p, q), u, n: G.perp(u), P1: p, P2: q };
     }
-    case 'hdist': case 'vdist': { const p = PT(c.p), q = PT(c.q); return { o: G.mid(p, q), u: X, n: Y, P1: p, P2: q }; }
+    case 'hdist': case 'vdist': { const u = c.type === 'hdist' ? X : Y, p = rimAt(PT(c.p), c, 'f', 'fk', u), q = rimAt(PT(c.q), c, 'g', 'gk', u); return { o: G.mid(p, q), u: X, n: Y, P1: p, P2: q }; }
     case 'pldist': {
-      const p = PT(c.p), e = ENT(c.e); const a = PT(e.a), b = PT(e.b);
+      const e = ENT(c.e), a = PT(e.a), b = PT(e.b), p = rimAt(PT(c.p), c, 'f', 'fk', G.perp(G.norm(G.sub(b, a))));
       const f = G.lineFoot(p, a, b); const d = G.sub(f, p);
       const u = G.len(d) < 1e-9 ? G.perp(G.norm(G.sub(b, a))) : G.norm(d);
       return { o: G.mid(p, f), u, n: G.perp(u), P1: p, P2: f };
@@ -405,10 +407,10 @@ function dimGeom(c, k) {
 // 現在の形から寸法値を測る（新しく寸法を付けるとき）
 function measureDim(c) {
   switch (c.type) {
-    case 'dist': c.v = G.dist(PT(c.p), PT(c.q)); break;
-    case 'hdist': { const d = PT(c.q).x - PT(c.p).x; c.s = d < 0 ? -1 : 1; c.v = Math.abs(d); break; }
-    case 'vdist': { const d = PT(c.q).y - PT(c.p).y; c.s = d < 0 ? -1 : 1; c.v = Math.abs(d); break; }
-    case 'pldist': { const d = lineDistW(PT(c.p), ENT(c.e)); c.s = d < 0 ? -1 : 1; c.v = Math.abs(d); break; }
+    case 'dist': { const d = G.dist(PT(c.p), PT(c.q)) + rimLen(c); if (c.f || c.g) c.s = d < 0 ? -1 : 1; c.v = Math.abs(d); break; }
+    case 'hdist': { const d = PT(c.q).x - PT(c.p).x + rimLen(c); c.s = d < 0 ? -1 : 1; c.v = Math.abs(d); break; }
+    case 'vdist': { const d = PT(c.q).y - PT(c.p).y + rimLen(c); c.s = d < 0 ? -1 : 1; c.v = Math.abs(d); break; }
+    case 'pldist': { const d = lineDistW(PT(c.p), ENT(c.e)) - rimLen(c); c.s = d < 0 ? -1 : 1; c.v = Math.abs(d); break; }
     case 'rad': c.v = radius(ENT(c.e)); break;
     case 'dia': c.v = 2 * radius(ENT(c.e)); break;
     case 'ang': {
@@ -553,6 +555,7 @@ function render() {
   if (settings.dims) drawDims(); else dimBoxes = [];
   if (settings.glyphs) drawGlyphs(); else glyphBoxes = [];
 
+  if (window.lessonMarks) { ctx.save(); lessonMarks(); ctx.restore(); }
   if (tool && tool.draw) { ctx.save(); tool.draw(); ctx.restore(); }
   if (textDraft && textDraft.str) {
     drawText({ type: 'text', str: textDraft.str, h: textDraft.h, ang: textDraft.ang, p: '__draft' }, COL.preview, true, textDraft.pos);
@@ -836,6 +839,16 @@ function strokePreview(sh, color = COL.preview, dash = []) {
   traceShape(sh); ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
 }
 function dotS(p, color = COL.preview) { const s = toS(p); ctx.fillStyle = '#fff'; ctx.strokeStyle = color; ctx.lineWidth = 1.3; ctx.fillRect(s.x - 2.5, s.y - 2.5, 5, 5); ctx.strokeRect(s.x - 2.5, s.y - 2.5, 5, 5); }
+// 円の中心の印（寸法を付ける間）
+function drawCenters() {
+  ctx.lineWidth = 1.5; ctx.setLineDash([]);
+  for (const id in doc.ents) {
+    const e = doc.ents[id]; if (e.type !== 'circle' || !entVisible(e) || !entEditable(e)) continue;
+    const s = toS(PT(e.c)), on = hoverKey === 'p:' + e.c, h = on ? 9 : Math.max(3, Math.min(6, e.r * view.s * 0.6)); ctx.strokeStyle = on ? COL.snap : COL.sel;
+    ctx.beginPath(); ctx.moveTo(s.x - h, s.y); ctx.lineTo(s.x + h, s.y); ctx.moveTo(s.x, s.y - h); ctx.lineTo(s.x, s.y + h); ctx.stroke();
+    if (on) { ctx.beginPath(); ctx.arc(s.x, s.y, 6, 0, TAU); ctx.stroke(); }
+  }
+}
 function inferBadge(p, text) {
   const s = toS(p);
   ctx.font = '11px system-ui, sans-serif'; const w = ctx.measureText(text).width + 8;
@@ -944,6 +957,15 @@ function dimMenu(cid, x, y) {
     { row: '大きさ', opts: END_SIZES.map((z) => ({ label: z.label, on: (c.endSz || 1) === z.v, act: () => setAll(opt('endSz', z.v, 1)) })) },
     { row: '文字の向き', opts: [['', '線に沿う'], ['h', '水平'], ['v', '垂直']].map(([v, l]) => ({ label: l, on: (c.tdir || '') === v, act: () => setAll(opt('tdir', v, '')) })) },
   ];
+  if (!circ && c.type !== 'ang') {   // 円の、中心・手前のふち・向こうのふちのどこまで測るか
+    const cs = [['p', 'f', 'fk'], ['q', 'g', 'gk']].map((x) => [...x, Object.values(doc.ents).find((e) => e.type === 'circle' && e.c === c[x[0]] && (!c[x[1]] || c[x[1]] === e.id)) || ENT(c[x[1]])]).filter((x) => c[x[0]] && x[3]);
+    const F = dimFrame({ ...c, f: undefined, g: undefined }), dir = c.type === 'hdist' ? { x: 1, y: 0 } : c.type === 'vdist' ? { x: 0, y: 1 } : c.type === 'pldist' ? G.perp(G.norm(G.sub(PT(ENT(c.e).b), PT(ENT(c.e).a)))) : F.u;
+    cs.forEach(([p, ent, k, e], i) => {
+      const near = G.dot(G.sub(p === 'p' ? F.P2 : F.P1, PT(c[p])), dir) < 0 ? -1 : 1;
+      style.unshift({ row: cs.length > 1 ? `円 ${i + 1}` : '測る所', opts: [[0, '円の中心'], [near, '手前のふち'], [-near, '向こうのふち']].map(([v, l]) => ({ label: l, on: (c[ent] ? c[k] : 0) === v,
+        act: () => commit(() => { const at = dimLabel(c); if (v) { c[ent] = e.id; c[k] = v; } else { delete c[ent]; delete c[k]; } if (c.type === 'dist') delete c.s; measureDim(c); setDimLabel(c, at); }) })) });
+    });
+  }
   if (circ) {
     const C = PT(ENT(c.e).c);
     const ang0 = G.ang(G.sub(dimLabel(c), C));
@@ -1354,6 +1376,7 @@ TOOLS.line = () => {
   const T = {
     hint: 'クリックで始点 → クリックで連続線。数字キーで長さ入力（Tabで角度）。Shift を押しながらで角度が 15° 刻み。終点からドラッグで接線円弧。Esc／右クリックで終了',
     reset() { chain = null; pv = null; arc = null; hud.close(); },
+    get n() { return chain ? 1 : 0; },   // クリックした数（練習の案内用。ほかの道具も同じ）
     curPos() { return chain.cur ? PT(chain.cur) : chain.startSnap; },
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
@@ -1492,6 +1515,7 @@ TOOLS.rect = (center) => {
   let p0 = null, pv = null;
   const T = {
     hint: center ? '中心をクリック → 角をクリック（数字キーで幅・高さ入力）' : '1つ目の角をクリック → 対角をクリック（数字キーで幅・高さ入力）',
+    get n() { return p0 ? 1 : 0; },
     reset() { p0 = null; pv = null; hud.close(); },
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
@@ -1562,6 +1586,7 @@ TOOLS.circle = () => {
   let c0 = null, pv = null;
   const T = {
     hint: '中心をクリック → 円周上をクリック（数字キーで直径入力）',
+    get n() { return c0 ? 1 : 0; },
     reset() { c0 = null; pv = null; hud.close(); },
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
@@ -1848,35 +1873,46 @@ TOOLS.dim = () => {
   let picks = [];   // { k, w }
   let temp = null;
   const T = {
-    hint: '寸法を付ける線・円・点をクリック（2点、2本の線、線→円の中心でも可）→ 配置位置をクリック → 値を入力して Enter。付けた寸法の数値をクリックすると値を変更',
+    hint: '寸法を付ける線・円・点をクリック（2つ続けて押すと、その間の寸法。円は中心まで。Shift を押しながら円を押すと、ふちまで）→ 配置位置をクリック → 値を入力して Enter。付けた寸法の数値をクリックすると値を変更',
+    get n() { return picks.length; },
     reset() { picks = []; temp = null; sel.clear(); },
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
       if (ev.button !== 0) return;
-      let k = pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo });
+      const k = T.pick(sx, sy);
       const w = toW(sx, sy);
+      const pk = { k, w, rim: ev.shiftKey };
       if (temp) {
-        if (k && k[0] === 'e' && isCirc(ENT(k.slice(2)))) k = 'p:' + ENT(k.slice(2)).c;   // 線のあとに円を押したら、円の中心までの寸法
-        if (k && T.canExtend(k)) { picks.push({ k, w }); sel.add(k); T.build(w); redraw(); return; }
+        if (k && T.canExtend(pk)) { picks.push(pk); sel.add(k); T.build(w); redraw(); return; }
         T.create(); return;
       }
       const kd = !picks.length && pickDim(sx, sy);
       if (kd) { openDim(kd.slice(2)); return; }   // 付けてある寸法をクリック → 値を変更
-      if (!k) return;
-      picks.push({ k, w }); sel.add(k);
+      if (!k || (picks.length && T.canExtend(pk) === false)) return;
+      picks.push(pk); sel.add(k);
       T.build(w); redraw();
     },
-    canExtend(k) {
-      if (picks.length !== 1) return false;
-      const [t0, id0] = splitKey(picks[0].k), [t, id] = splitKey(k);
-      if (t0 !== 'e' || ENT(id0).type !== 'line') return false;
-      if (t === 'e') return id !== id0 && ENT(id).type === 'line';
-      if (t === 'p') { const e = ENT(id0); const A = PT(e.a); return id !== e.a && id !== e.b && Math.abs(G.cross(G.norm(G.sub(PT(e.b), A)), G.sub(PT(id), A))) > 1e-6; }
-      return false;
+    // 2 つの間の寸法では、円は中心のことにする。Shift を押しながら押した円だけ、ふち
+    pair(l) { return l.length < 2 ? l : l.map((p) => (p.k[0] === 'e' && isCirc(ENT(p.k.slice(2))) && !p.rim ? { ...p, k: 'p:' + ENT(p.k.slice(2)).c } : p)); },
+    canExtend(pk) {
+      if (picks.length !== 1 || pk.k === picks[0].k) return false;
+      const raw = [picks[0], pk].map((p) => (p.k[0] === 'e' ? ENT(p.k.slice(2)).type : 'p')); if (raw[0] === 'arc' || (raw[1] === 'arc' && !pk.rim)) return false;   // 角の丸みは、寸法を置くときにうっかり押しやすいので除く
+      const [a, b] = T.pair([picks[0], pk]).map((p) => splitKey(p.k)), c = ([t, id]) => (t === 'p' ? id : isCirc(ENT(id)) ? ENT(id).c : null), p = c(a), q = c(b);
+      if (p && q) return G.dist(PT(p), PT(q)) > 1e-6;
+      if (!p && !q) return true;   // 線と線
+      const e = ENT((p ? b : a)[1]), A = PT(e.a), o = p || q; if (o === e.a || o === e.b) return false;
+      return (p ? a : b)[0] === 'e' || Math.abs(G.cross(G.norm(G.sub(PT(e.b), A)), G.sub(PT(o), A))) > 1e-6;
     },
-    build(w) {
+    // 円の中心の点は、小さい円でもふちを押せるように、中心に近いときだけ
+    pick(sx, sy) {
+      const k = pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo }); if (!k || k[0] !== 'p') return k;
+      const p = k.slice(2), e = Object.values(doc.ents).find((q) => q.type === 'circle' && q.c === p && entEditable(q)); if (!e) return k;
+      const s = toS(PT(p)), r = e.r * view.s; return Math.hypot(s.x - sx, s.y - sy) > r / 2 && r > 5 ? 'e:' + e.id : k;
+    },
+    // next = 今カーソルを乗せているもの（押したらこうなる、の見本）
+    build(w, next) {
       temp = null;
-      const ks = picks.map((p) => splitKey(p.k));
+      const list = T.pair(next ? [...picks, next] : picks), ks = list.map((p) => splitKey(p.k));
       const types = ks.map(([t, id]) => (t === 'p' ? 'p' : ENT(id).type));
       const twoPt = (p, q) => {
         const P = PT(p), Q = PT(q);
@@ -1896,7 +1932,15 @@ TOOLS.dim = () => {
         if (t1 === 'p' && t2 === 'p') temp = twoPt(i1, i2);
         else if (t1 === 'p' && types[1] === 'line') temp = { type: 'pldist', p: i1, e: i2 };
         else if (types[0] === 'line' && t2 === 'p') temp = { type: 'pldist', p: i2, e: i1 };
-        else if (types[0] === 'line' && types[1] === 'line') {
+        else if ([0, 1].some((i) => types[i] === 'circle' || types[i] === 'arc')) {
+          // 円のふち: 中心どうしの寸法に、押した側の半径を足し引きする
+          const li = types.indexOf('line'), side = (i, u) => (G.dot(G.sub(list[i].w, PT(ENT(ks[i][1]).c)), u) < 0 ? -1 : 1), P = (i) => (ks[i][0] === 'p' ? ks[i][1] : ENT(ks[i][1]).c);
+          if (li >= 0) { const e = ENT(ks[li][1]); temp = { type: 'pldist', p: P(1 - li), e: ks[li][1], f: ks[1 - li][1], fk: side(1 - li, G.perp(G.norm(G.sub(PT(e.b), PT(e.a))))) }; }
+          else {
+            temp = twoPt(P(0), P(1)); const u = temp.type === 'hdist' ? { x: 1, y: 0 } : temp.type === 'vdist' ? { x: 0, y: 1 } : G.norm(G.sub(PT(temp.q), PT(temp.p)));
+            if (ks[0][0] === 'e') { temp.f = ks[0][1]; temp.fk = side(0, u); } if (ks[1][0] === 'e') { temp.g = ks[1][1]; temp.gk = side(1, u); }
+          }
+        } else if (types[0] === 'line' && types[1] === 'line') {
           const e = ENT(i1), f = ENT(i2);
           const d1 = G.norm(G.sub(PT(e.b), PT(e.a))), d2 = G.norm(G.sub(PT(f.b), PT(f.a)));
           if (Math.abs(G.cross(d1, d2)) < 1e-6) temp = { type: 'pldist', p: f.a, e: i1 };
@@ -1911,8 +1955,10 @@ TOOLS.dim = () => {
     },
     move(sx, sy) {
       const w = toW(sx, sy);
-      if (temp) { T.build(w); }
-      else hoverKey = (!picks.length && pickDim(sx, sy)) || pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo });
+const k = T.pick(sx, sy), pk = k && { k, w, rim: mouse.shift };
+      if (temp && pk && T.canExtend(pk)) { hoverKey = k; T.build(w, pk); temp.pos = { t: 0, h: px(26) }; }   // 数字がカーソルの下を隠さないように、少し離して見せる
+      else if (temp) { hoverKey = null; T.build(w); }
+      else hoverKey = (!picks.length && pickDim(sx, sy)) || k;
       redraw();
     },
     create() {
@@ -1930,6 +1976,10 @@ TOOLS.dim = () => {
     },
     esc() { if (picks.length) { T.reset(); redraw(); return true; } return false; },
     draw() {
+      drawCenters();
+      const [t, id] = hoverKey ? splitKey(hoverKey) : [];   // 円は、ふちと中心のどちらを押すことになるかを出す
+      const at = t === 'p' && Object.values(doc.ents).some((e) => e.type === 'circle' && e.c === id) ? PT(id) : t === 'e' && ENT(id).type === 'circle' ? toW(mouse.sx, mouse.sy) : null;
+      if (at) inferBadge(at, t !== 'p' && !picks.length ? '円の直径' : t !== 'p' && mouse.shift ? '円のふちまで' : '円の中心まで');
       if (!temp) return;
       const dg = dimGeom(temp, px(1));
       if (dg) drawDimGeom(dg, COL.sel, null);
@@ -2197,6 +2247,7 @@ TOOLS.fillet = () => {
   const lineOnly = { pts: false, glyphs: false, dims: false, entFilter: (e) => e.type === 'line' };
   const T = {
     hint: '角をつくる2本の線分をクリック → 半径を入力して Enter（またはクリック）',
+    get n() { return l2 ? 2 : l1 ? 1 : 0; },
     reset() { l1 = l2 = pv = null; hud.close(); sel.clear(); },
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
@@ -2264,6 +2315,7 @@ TOOLS.mirror = () => {
   let objs = new Set([...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2)));
   let stage2 = objs.size > 0;
   const T = {
+    get stage2() { return stage2; },
     get hint() { return stage2 ? '対称軸にする線分をクリック' : 'ミラーする図形をクリックで選択 → Enter（または右クリック）で対称軸の選択へ'; },
     start() { setHint(T.hint); },
     down(ev, sx, sy) {
@@ -3195,7 +3247,7 @@ cv.addEventListener('pointerup', (ev) => {
   if (tool && tool.up) tool.up(ev, sx, sy);
 });
 // Shift を押した・離した瞬間に、引いている線へ反映する
-const setShift = (on) => { if (mouse.shift === on) return; mouse.shift = on; if (tool?.name === 'line' && mouse.inside) tool.move(mouse.sx, mouse.sy); };
+const setShift = (on) => { if (mouse.shift === on) return; mouse.shift = on; if (['line', 'dim'].includes(tool?.name) && mouse.inside) tool.move(mouse.sx, mouse.sy); };
 addEventListener('keydown', (ev) => { if (ev.key === 'Shift') setShift(true); }, true);
 addEventListener('keyup', (ev) => { if (ev.key === 'Shift') setShift(false); }, true);
 addEventListener('blur', () => setShift(false));

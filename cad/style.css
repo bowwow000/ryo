@@ -394,4 +394,5 @@ html.embed .app-title, html.embed #tabs, html.embed #sheet-edit, html.embed #st-
 #lesson.hit { animation: ls-hit .7s; } @keyframes ls-hit { 30% { border-color: #2b8a3e; box-shadow: 0 0 0 5px rgba(43, 138, 62, .35); } } .ls-glow { animation: ls-glow 1.4s infinite; } @keyframes ls-glow { 50% { box-shadow: inset 0 0 0 2px #e8590c; } } @media (prefers-reduced-motion: reduce) { #lesson.hit { animation: none; } .ls-glow { animation: none; box-shadow: inset 0 0 0 2px #e8590c; } }
 @media (max-width: 640px) { .hp-les button { padding: 7px 8px; } .hp-l { height: 45vh; } #lesson { left: 6px; bottom: 44px; padding: 6px 10px 9px; font-size: 12px; line-height: 1.55; max-width: calc(100% - 12px); } #lesson h4 { font-size: 13.5px; margin-top: 5px; } #lesson figure { display: none; } }
 @media print { #lesson { display: none; } }
-#lesson .ls-hid { margin-top: 4px; color: #c2410c; font-size: 12px; }
+#lesson .ls-now { margin-top: 7px; padding: 6px 9px; border-radius: 5px; background: #fff1e8; color: #b23c06; font-weight: 600; } #lesson .ls-now b { margin-right: 8px; padding: 1px 7px; border-radius: 9px; background: #e8590c; color: #fff; font-size: 11px; }
+#lesson.up { bottom: auto; top: 46px; } @media (max-width: 640px) { #lesson .ls-d:not(:last-child) { display: none; } }

@@ -71,6 +71,7 @@ function buildSystem(lock) {
   };
   const push = (cid, deps, f) => { const i = isInner(cid); if (i) inner++; (deps.length && !i ? eqs : consts).push({ cid, vars: deps, f }); };
 
+  const rim = (c) => (c.g ? c.gk * R(c.g) : 0) - (c.f ? c.fk * R(c.f) : 0);   // 円のふちまでの寸法: 中心どうしの寸法との差
   for (const cid in doc.cons) {
     const c = doc.cons[cid];
     if (c.ref) continue;   // 参照寸法は形を決めない（測って表示するだけ）
@@ -139,16 +140,16 @@ function buildSystem(lock) {
       }
       // ---- 寸法 ----
       case 'dist':
-        push(cid, deps, () => Math.hypot(x(c.p) - x(c.q), y(c.p) - y(c.q)) - c.v);
+        push(cid, deps, () => (c.s || 1) * (Math.hypot(x(c.p) - x(c.q), y(c.p) - y(c.q)) + rim(c)) - c.v);
         break;
       case 'hdist':
-        push(cid, deps, () => (c.s || 1) * (x(c.q) - x(c.p)) - c.v);
+        push(cid, deps, () => (c.s || 1) * (x(c.q) - x(c.p) + rim(c)) - c.v);
         break;
       case 'vdist':
-        push(cid, deps, () => (c.s || 1) * (y(c.q) - y(c.p)) - c.v);
+        push(cid, deps, () => (c.s || 1) * (y(c.q) - y(c.p) + rim(c)) - c.v);
         break;
       case 'pldist':
-        push(cid, deps, () => (c.s || 1) * lineDist(c.p, c.e) - c.v);
+        push(cid, deps, () => (c.s || 1) * (lineDist(c.p, c.e) - rim(c)) - c.v);
         break;
       case 'rad':
         push(cid, deps, () => R(c.e) - c.v);

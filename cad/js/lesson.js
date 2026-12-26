@@ -1,51 +1,83 @@
 'use strict';
 // ============================================================
 // 練習: 指示どおりに描いて覚える。新しいタブで始め、図面の形を見て、できたら自動で次へ進む
-//   手順 { t 見出し, d 説明（HTML。文字列か関数）, b 光らせるアイコンの id, ok(m) できたか }。最初の「できていない手順」が今の手順（元に戻すと、手順も戻る）
+//   手順 { t 見出し, d 説明（HTML。文字列か関数）, ok(m) できたか, g(m) 次に触る所 }。最初の「できていない手順」が今の手順（元に戻すと、手順も戻る）
 // ============================================================
 const lsEq = (a, b) => Math.abs(a - b) < 0.02;
 // 板（四角）と穴を、左上から測った値にする
 function lessonModel() {
   const es = Object.values(doc.ents).filter((e) => !e.cons), ln = es.filter((e) => e.type === 'line').map((e) => [PT(e.a), PT(e.b)]), v = ln.filter(([a, b]) => lsEq(a.x, b.x) && !lsEq(a.y, b.y)), h = ln.filter(([a, b]) => lsEq(a.y, b.y) && !lsEq(a.x, b.x)), m = { W: 0, H: 0, r: [], c: [], ax: [] };
   if (v.length < 2 || h.length < 2) return m;
-  const xs = v.map((l) => l[0].x), ys = h.map((l) => l[0].y), x0 = Math.min(...xs), y1 = Math.max(...ys); m.W = Math.max(...xs) - x0; m.H = y1 - Math.min(...ys);
-  m.r = es.filter((e) => e.type === 'arc').map(radius); m.c = es.filter((e) => e.type === 'circle').map((e) => ({ x: PT(e.c).x - x0, y: y1 - PT(e.c).y, d: radius(e) * 2 }));
+  m.solid = ln; const xs = v.map((l) => l[0].x), ys = h.map((l) => l[0].y), x0 = Math.min(...xs), y1 = Math.max(...ys); m.W = Math.max(...xs) - x0; m.H = y1 - Math.min(...ys); m.x0 = x0; m.y1 = y1;
+  m.r = es.filter((e) => e.type === 'arc').map(radius); m.c = es.filter((e) => e.type === 'circle').map((e) => ({ id: e.id, x: PT(e.c).x - x0, y: y1 - PT(e.c).y, d: radius(e) * 2 }));
   m.ax = Object.values(doc.ents).filter((e) => e.type === 'line' && e.cons).map((e) => { const a = PT(e.a), b = PT(e.b); return lsEq(a.x, b.x) ? { v: a.x - x0 } : lsEq(a.y, b.y) ? { h: y1 - a.y } : {}; });
   return m;
 }
 const lsHole = (m, d, x, y) => m.c.some((c) => lsEq(c.d, d) && (x === undefined || lsEq(c.x, x)) && (y === undefined || lsEq(c.y, y)));
 const lsN = (m, d) => m.c.filter((c) => lsEq(c.d, d)).length;
+// 次に触る所（板の左上から測った位置）。k: l 線 / c 円 / p 置く所（dx・dy は画面の px）/ s 画面の割合の位置
+const lsTop = (m, t = '上の線') => ({ k: 'l', a: [0, 0], b: [m.W, 0], t }), lsLeft = (m, t = '左の線') => ({ k: 'l', a: [0, 0], b: [0, m.H], t }), lsBot = (m) => ({ k: 'l', a: [0, m.H], b: [m.W, m.H], t: '下の線' }), lsRight = (m) => ({ k: 'l', a: [m.W, 0], b: [m.W, m.H], t: '右の線' });
+const lsC = (c, t) => ({ k: 'c', a: [c.x, c.y], r: c.d / 2, t }), lsP = (x, y, t = 'ここでクリック', dx = 0, dy = 0) => ({ k: 'p', a: [x, y], dx, dy, t });
+const lsNew = (x, y, d) => ({ b: 'circle', v: d, m: [lsP(x, y, 'このあたりをクリック')] }), lsNear = (m, d, x, y) => m.c.filter((c) => lsEq(c.d, d)).sort((p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y))[0];
+// 穴 c を、左から x・上から y（下の穴は、下から）に置く。横が済んでいれば縦
+const lsPut = (m, c, x, y, t) => {
+  if (Object.values(doc.cons).some((q) => (q.f && ENT(q.f).c === ENT(c.id).c && q.type !== 'ang') || (q.g && isDim(q) && ENT(q.g).c === ENT(c.id).c))) return { icon: 'undo', say: '円のふちまでの寸法になっています。「元に戻す」を押して、＋（中心）で付け直す' };
+  const low = y > m.H / 2; if (!lsEq(c.x, x)) return { b: 'dim', v: x, m: [lsLeft(m), lsP(c.x, c.y, t), lsP(c.x / 2, c.y + (low ? -1 : 1) * (c.d > 9 ? -40 : 22))] };
+  return { b: 'dim', v: low ? m.H - y : y, m: [low ? lsBot(m) : lsTop(m), lsP(c.x, c.y, t), lsP(c.x + m.W * 0.28, low ? (c.y + m.H) / 2 : c.y / 2)] };
+};
+// 中心線を引いて作図線にする。a → b = まん中どうし、at(線の両端) = 引いた線かどうか
+const lsAxis = (m, up) => {
+  const mid = up ? m.x0 + m.W / 2 : m.y1 - m.H / 2, e = Object.values(doc.ents).find((q) => q.type === 'line' && !q.cons && [q.a, q.b].every((p) => Math.abs((up ? PT(p).x : PT(p).y) - mid) < 0.02));
+  if (!e) return { b: 'line', m: up ? [lsP(m.W / 2, 0, '上の線のまん中'), lsP(m.W / 2, m.H, '下の線のまん中')] : [lsP(0, m.H / 2, '左の線のまん中'), lsP(m.W, m.H / 2, '右の線のまん中')] };
+  if (tool.name === 'line') return { say: 'Esc を押す（線を引き終わる）' };
+  if (!sel.has('e:' + e.id)) return { b: 'select', m: [up ? { k: 'l', a: [m.W / 2, m.H * 0.55], b: [m.W / 2, m.H * 0.9], t: '引いた線' } : { k: 'l', a: [m.W * 0.55, m.H / 2], b: [m.W * 0.95, m.H / 2], t: '引いた線' }] };
+  return { icon: 'cons' };
+};
+const lsMirror = (m, l, up) => {
+  const t = tool.name === 'mirror' && tool.stage2, i = l.findIndex((c) => !sel.has('e:' + c.id));
+  return { b: 'mirror', m: [...l.map((c) => lsC(c, 'ビス穴')), { say: 'Enter を押す' }, up ? { k: 'l', a: [m.W / 2, m.H * 0.55], b: [m.W / 2, m.H * 0.9], t: 'まん中の点線' } : { k: 'l', a: [m.W * 0.55, m.H / 2], b: [m.W * 0.95, m.H / 2], t: 'まん中の点線' }], i: t ? l.length + 1 : i < 0 ? l.length : i };
+};
+// まだ丸くない角
+const lsCorner = (m) => {
+  const arc = Object.values(doc.ents).filter((e) => e.type === 'arc').map((e) => [PT(e.c).x - m.x0, m.y1 - PT(e.c).y]);
+  const [x, y] = [[0, 0], [1, 0], [0, 1], [1, 1]].find(([a, b]) => !arc.some((c) => Math.hypot(c[0] - a * m.W, c[1] - b * m.H) < 12)) || [0, 0], X = x * m.W, Y = y * m.H, sx = x ? -1 : 1, sy = y ? -1 : 1;
+  return { b: 'fillet', v: 5, m: [{ k: 'l', a: [X + sx * 8, Y], b: [X + sx * 38, Y], t: y ? '下の線' : '上の線' }, { k: 'l', a: [X, Y + sy * 8], b: [X, Y + sy * 60], t: x ? '右の線' : '左の線' }] };
+};
+// 寸法の数字の位置（幅 W の寸法）
+const lsDimAt = (m) => { const c = Object.values(doc.cons).find((q) => q.type === 'hdist' && !q.ref && lsEq(q.v, m.W)); if (!c) return null; const F = dimFrame(c), p = G.add(F.o, G.add(G.mul(F.u, c.pos.t), G.mul(F.n, c.pos.h))); return [p.x - m.x0, m.y1 - p.y]; };
+// テンプレートの画面・左の欄の中の、押す所
+const lsTpl = (id) => { const d = $('#new-dlg form.tpl'); if (!d) return { icon: 'tpl' }; if (tplCls !== 'prod') return { el: d.querySelector('[data-cls=prod]'), say: '「製品」を押す' }; const q = d.querySelector(`input[name=t][value="${id}"]`); if (!q) return { el: d.querySelector('[name=q]'), say: `${id.slice(4)} と入れて探す` }; return q.checked ? { el: d.querySelector('.ok'), say: '「今の図面に追加」を押す' } : { el: q.closest('label'), say: `${id.slice(4)} を選ぶ` }; };
 const LS_DIM = '「<b>寸法</b>」を押して、';
 const LESSONS = [
   { id: 'a', level: '初級', title: '四角いエスカを 1 枚描く', min: 5, goal: { W: 90, H: 250, r: 5, c: [[45, 100, 35], [45, 10, 4], [45, 240, 4]] }, steps: [
-    { t: '四角を描く', b: 'rect', d: '「<b>長方形</b>」を押して、図面の上で 1 回クリック。右下へ動かして、もう 1 回クリック。<br>大きさは、だいたいで大丈夫です。あとで寸法で決めます。', ok: (m) => m.W > 3 && m.H > 3 },
-    { t: '幅を 90 にする', b: 'dim', d: LS_DIM + '四角の<b>上の線</b>をクリック。少し上でもう 1 回クリックすると、数字を入れられます。<br><b>90</b> と入れて <kbd>Enter</kbd>。', ok: (m) => lsEq(m.W, 90) },
-    { t: '高さを 250 にする', b: 'dim', d: '同じように<b>左の線</b>をクリックし、少し左でクリック。<b>250</b> と入れて <kbd>Enter</kbd>。<br>はみ出したら「<b>全体表示</b>」（F6）を押します。', ok: (m) => lsEq(m.H, 250) },
-    { t: '四隅を R5 で丸くする', b: 'fillet', d: (m) => `「<b>フィレット</b>」を押して、角を作る 2 本の線を続けてクリック。<b>5</b> と入れて <kbd>Enter</kbd>。<br>四隅ともやります（あと <b>${Math.max(0, 4 - m.r.filter((r) => lsEq(r, 5)).length)}</b> か所）。`, ok: (m) => m.r.filter((r) => lsEq(r, 5)).length >= 4 },
-    { t: 'シリンダーの穴 φ35 を描く', b: 'circle', d: '「<b>円</b>」を押して、板の中の上寄りをクリック。そのまま <b>35</b> と入れて <kbd>Enter</kbd>。<br>CAD では、直径を φ（ファイ）と書きます。', ok: (m) => lsHole(m, 35) },
-    { t: '穴を、左から 45 の所に置く', b: 'dim', d: LS_DIM + '<b>左の線</b> → <b>円</b> の順にクリック。上の方でクリックして、<b>45</b>、<kbd>Enter</kbd>。<br>円がちょうどまん中に来ます。', ok: (m) => lsHole(m, 35, 45) },
-    { t: '穴を、上から 100 の所に置く', b: 'dim', d: '今度は、<b>上の線</b> → <b>円</b>。横でクリックして、<b>100</b>、<kbd>Enter</kbd>。', ok: (m) => lsHole(m, 35, 45, 100) },
-    { t: '上のビス穴 φ4 を描く', b: 'circle', d: '「<b>円</b>」で、板の上の端の近くをクリック。<b>4</b>、<kbd>Enter</kbd>。<br>小さいときは、ホイールで大きくします。', ok: (m) => lsN(m, 4) > 0 },
-    { t: 'ビス穴を、左から 45・上から 10 に', b: 'dim', d: 'さっきと同じやり方です。<b>左の線</b> → <b>小さい円</b> で <b>45</b>、<b>上の線</b> → <b>小さい円</b> で <b>10</b>。', ok: (m) => lsHole(m, 4, 45, 10) },
-    { t: '下にもビス穴を 1 つ', b: 'circle', d: '下の端の近くにも φ<b>4</b> の円を描き、<b>左の線</b>から <b>45</b>、<b>下の線</b>から <b>10</b> に。', ok: (m) => lsHole(m, 4, 45, 240) },
+    { t: '四角を描く', g: (m) => ({ b: 'rect', m: [{ k: 's', a: [0.4, 0.2], t: '最初の角' }, { k: 's', a: [0.55, 0.6], t: '反対の角' }] }), d: '「<b>長方形</b>」を押して、図面の上で 1 回クリック。右下へ動かして、もう 1 回クリック。<br>大きさは、だいたいで大丈夫です。あとで寸法で決めます。', ok: (m) => m.W > 3 && m.H > 3 },
+    { t: '幅を 90 にする', g: (m) => ({ b: 'dim', v: 90, m: [lsTop(m), lsP(m.W / 2, 0, 'ここでクリック', 0, -45)] }), d: LS_DIM + '四角の<b>上の線</b>をクリック。少し上でもう 1 回クリックすると、数字を入れられます。<br><b>90</b> と入れて <kbd>Enter</kbd>。', ok: (m) => lsEq(m.W, 90) },
+    { t: '高さを 250 にする', g: (m) => ({ b: 'dim', v: 250, m: [lsLeft(m), lsP(0, m.H / 2, 'ここでクリック', -45, 0)] }), d: '同じように<b>左の線</b>をクリックし、少し左でクリック。<b>250</b> と入れて <kbd>Enter</kbd>。<br>はみ出したら「<b>全体表示</b>」（F6）を押します。', ok: (m) => lsEq(m.H, 250) },
+    { t: '四隅を R5 で丸くする', g: lsCorner, d: (m) => `「<b>フィレット</b>」を押して、角を作る 2 本の線を続けてクリック。<b>5</b> と入れて <kbd>Enter</kbd>。<br>四隅ともやります（あと <b>${Math.max(0, 4 - m.r.filter((r) => lsEq(r, 5)).length)}</b> か所）。`, ok: (m) => m.r.filter((r) => lsEq(r, 5)).length >= 4 },
+    { t: 'シリンダーの穴 φ35 を描く', g: (m) => lsNew(m.W * 0.45, m.H * 0.36, 35), d: '「<b>円</b>」を押して、板の中の上寄りをクリック。そのまま <b>35</b> と入れて <kbd>Enter</kbd>。<br>CAD では、直径を φ（ファイ）と書きます。', ok: (m) => lsHole(m, 35) },
+    { t: '穴を、左から 45 の所に置く', g: (m) => lsPut(m, lsNear(m, 35, 45, 100), 45, 100, '円の中心'), d: LS_DIM + '<b>左の線</b> → <b>円の中心（＋）</b> の順にクリック。上の方でクリックして、<b>45</b>、<kbd>Enter</kbd>。<br>円がちょうどまん中に来ます。', ok: (m) => lsHole(m, 35, 45) },
+    { t: '穴を、上から 100 の所に置く', g: (m) => lsPut(m, lsNear(m, 35, 45, 100), 45, 100, '円の中心'), d: '今度は、<b>上の線</b> → <b>円の中心（＋）</b>。横でクリックして、<b>100</b>、<kbd>Enter</kbd>。', ok: (m) => lsHole(m, 35, 45, 100) },
+    { t: '上のビス穴 φ4 を描く', g: (m) => lsNew(m.W * 0.42, 16, 4), d: '「<b>円</b>」で、板の上の端の近くをクリック。<b>4</b>、<kbd>Enter</kbd>。<br>小さいときは、ホイールで大きくします。', ok: (m) => lsN(m, 4) > 0 },
+    { t: 'ビス穴を、左から 45・上から 10 に', g: (m) => lsPut(m, lsNear(m, 4, 45, 10), 45, 10, '小さい円の中心'), d: 'さっきと同じやり方です。<b>左の線</b> → <b>小さい円の中心</b> で <b>45</b>、<b>上の線</b> → <b>小さい円の中心</b> で <b>10</b>。', ok: (m) => lsHole(m, 4, 45, 10) },
+    { t: '下にもビス穴を 1 つ', g: (m) => (lsN(m, 4) < 2 ? lsNew(m.W * 0.42, m.H - 16, 4) : lsPut(m, lsNear(m, 4, 45, 240), 45, 240, '小さい円の中心')), d: '下の端の近くにも φ<b>4</b> の円を描き、<b>左の線</b>から <b>45</b>、<b>下の線</b>から <b>10</b> に。', ok: (m) => lsHole(m, 4, 45, 240) },
   ], end: 'エスカが 1 枚描けました。大きさも、穴の位置も、全部寸法で決まっています。<br>寸法をダブルクリックして値を変えると、形が付いてきます。「<b>保存</b>」でファイルに残せます。' },
   { id: 'b', level: '中級', title: '四隅のビス穴を、鏡写しで作る', min: 5, goal: { W: 100, H: 250, r: 5, c: [[45, 100, 35], [10, 10, 4], [90, 10, 4], [10, 240, 4], [90, 240, 4]] }, setup: () => { buildTemplate({ id: 'lesson', name: '練習', outline: { type: 'rect', W: 90, H: 250 }, features: [{ type: 'circle', d: 35, x: 45, y: 150 }], screws: false });
     // 幅 90・高さ 250 を直に変えられるように、右の 45 と下の 150 の代わりに、全体の寸法で決める
     const d = Object.values(doc.cons).filter(isDim), mx = (c) => PT(c.p).x + PT(c.q).x, r = d.filter((c) => c.type === 'hdist' && c.v === 45).sort((p, q) => mx(q) - mx(p))[0];
     for (const c of [r, d.find((c) => c.v === 150)]) delete doc.cons[c.id]; for (const c of d) delete c.ref; for (const k in doc.ents) if (ENT(k).type === 'text') delete doc.ents[k]; cleanup(); }, steps: [
-    { t: '左上に、ビス穴 φ4 を 1 つ描く', b: 'circle', d: '板はもう描いてあります。「<b>円</b>」で、左上の角の近くに φ<b>4</b> の穴を描きます。', ok: (m) => lsN(m, 4) > 0 },
-    { t: '左から 10・上から 10 に置く', b: 'dim', d: LS_DIM + '<b>左の線</b> → <b>小さい円</b> で <b>10</b>、<b>上の線</b> → <b>小さい円</b> で <b>10</b>。', ok: (m) => lsHole(m, 4, 10, 10) },
-    { t: '縦の中心線を引く', b: 'line', d: '「<b>線分</b>」で、<b>上の線のまん中</b>（△ が出る所）→ <b>下の線のまん中</b>をクリックし、<kbd>Esc</kbd>。<br>引いた線をクリックで選び、「<b>作図線</b>」（<kbd>X</kbd>）を押して点線にします。作図線は下書き用で、印刷には出ません。', ok: (m) => m.ax.some((a) => lsEq(a.v, m.W / 2)) },
-    { t: 'ビス穴を、右へ写す', b: 'mirror', d: '「<b>ミラー</b>」を押して、<b>ビス穴</b>をクリック → <kbd>Enter</kbd> → <b>縦の中心線</b>をクリック。', ok: (m) => lsHole(m, 4, 10, 10) && lsHole(m, 4, m.W - 10, 10) },
-    { t: '横の中心線を引く', b: 'line', d: '同じように、<b>左の線のまん中</b> → <b>右の線のまん中</b>に線を引いて、<b>作図線</b>にします。', ok: (m) => m.ax.some((a) => lsEq(a.h, m.H / 2)) },
-    { t: '上の 2 つを、下へ写す', b: 'mirror', d: '「<b>ミラー</b>」で、<b>上のビス穴 2 つ</b>をクリック → <kbd>Enter</kbd> → <b>横の中心線</b>。', ok: (m) => lsN(m, 4) >= 4 && lsHole(m, 4, 10, m.H - 10) && lsHole(m, 4, m.W - 10, m.H - 10) },
-    { t: '幅を 100 に変えてみる', b: 'select', d: '「<b>選択</b>」に戻して、上の <b>90</b> の寸法をダブルクリック。<b>100</b> にして <kbd>Enter</kbd>。<br>右のビス穴が、端から 10 のまま付いてきます。', ok: (m) => lsEq(m.W, 100) && lsHole(m, 4, 90, 10) && lsHole(m, 4, 90, 240) },
+    { t: '左上に、ビス穴 φ4 を 1 つ描く', g: (m) => lsNew(15, 15, 4), d: '板はもう描いてあります。「<b>円</b>」で、左上の角の近くに φ<b>4</b> の穴を描きます。', ok: (m) => lsN(m, 4) > 0 },
+    { t: '左から 10・上から 10 に置く', g: (m) => lsPut(m, lsNear(m, 4, 10, 10), 10, 10, '小さい円の中心'), d: LS_DIM + '<b>左の線</b> → <b>小さい円の中心</b> で <b>10</b>、<b>上の線</b> → <b>小さい円の中心</b> で <b>10</b>。', ok: (m) => lsHole(m, 4, 10, 10) },
+    { t: '縦の中心線を引く', g: (m) => lsAxis(m, true), d: '「<b>線分</b>」で、<b>上の線のまん中</b>（△ が出る所）→ <b>下の線のまん中</b>をクリックし、<kbd>Esc</kbd>。<br>引いた線をクリックで選び、「<b>作図線</b>」（<kbd>X</kbd>）を押して点線にします。作図線は下書き用で、印刷には出ません。', ok: (m) => m.ax.some((a) => lsEq(a.v, m.W / 2)) },
+    { t: 'ビス穴を、右へ写す', g: (m) => lsMirror(m, [lsNear(m, 4, 10, 10)], true), d: '「<b>ミラー</b>」を押して、<b>ビス穴</b>をクリック → <kbd>Enter</kbd> → <b>縦の中心線</b>をクリック。', ok: (m) => lsHole(m, 4, 10, 10) && lsHole(m, 4, m.W - 10, 10) },
+    { t: '横の中心線を引く', g: (m) => lsAxis(m, false), d: '同じように、<b>左の線のまん中</b> → <b>右の線のまん中</b>に線を引いて、<b>作図線</b>にします。', ok: (m) => m.ax.some((a) => lsEq(a.h, m.H / 2)) },
+    { t: '上の 2 つを、下へ写す', g: (m) => lsMirror(m, [lsNear(m, 4, 10, 10), lsNear(m, 4, m.W - 10, 10)], false), d: '「<b>ミラー</b>」で、<b>上のビス穴 2 つ</b>をクリック → <kbd>Enter</kbd> → <b>横の中心線</b>。', ok: (m) => lsN(m, 4) >= 4 && lsHole(m, 4, 10, m.H - 10) && lsHole(m, 4, m.W - 10, m.H - 10) },
+    { t: '幅を 100 に変えてみる', g: (m) => { const a = lsDimAt(m); return { b: 'select', v: 100, m: a ? [{ k: 'p', a, t: 'ダブルクリック', dbl: true }] : [] }; }, d: '「<b>選択</b>」に戻して、上の <b>90</b> の寸法をダブルクリック。<b>100</b> にして <kbd>Enter</kbd>。<br>右のビス穴が、端から 10 のまま付いてきます。', ok: (m) => lsEq(m.W, 100) && lsHole(m, 4, 90, 10) && lsHole(m, 4, 90, 240) },
   ], end: '1 つ描いて写すと、直すのも 1 か所で済みます。左上の <b>10</b> を変えると、4 つの穴が全部動きます。試してみてください。' },
   { id: 'c', level: '上級', title: '錠を替えて、元の穴を隠すエスカを選ぶ', min: 5, steps: [
-    { t: '前に付いていた錠 LA を入れる', b: 'tpl', d: '「<b>テンプレ</b>」→「<b>製品</b>」で <b>LA</b> を探して選び、「<b>今の図面に追加</b>」。', ok: () => lsLock('LA') },
-    { t: '新しい錠 AU も入れる', b: 'tpl', d: '同じように、<b>AU</b> を「<b>今の図面に追加</b>」。横に並びます。', ok: () => lsLock('LA') && lsLock('AU') },
-    { t: '2 つを重ねる', b: 'place', d: '「<b>おすすめ配置</b>」を押し、向きが <b>LA → AU</b> になっているのを見て、いちばん上の候補をクリック。<br>扉の先端と高さを合わせて重なります。', ok: () => { const a = lsLock('LA'), b = lsLock('AU'); return a && b && isOver(a, b); } },
-    { t: '元の穴が隠れるエスカを選ぶ', b: 'recommend', d: '「<b>おすすめエスカ</b>」を押すと、合いそうな順に並びます。どれかを選んで、「<b>図面に追加</b>」。<br>合う品がないときは「自作する」で板を作れます。', ok: () => lsLock('LA') && lsLock('AU') && doc.layers.some((l) => Object.values(doc.ents).some((e) => e.layer === l.id) && (/自作/.test(l.name) || TEMPLATES.some((t) => t.kind === 'エスカッション' && l.name.startsWith(t.layer || t.name)))) },
+    { t: '前に付いていた錠 LA を入れる', g: () => lsTpl('caseLA'), d: '「<b>テンプレ</b>」→「<b>製品</b>」で <b>LA</b> を探して選び、「<b>今の図面に追加</b>」。', ok: () => lsLock('LA') },
+    { t: '新しい錠 AU も入れる', g: () => lsTpl('caseAU'), d: '同じように、<b>AU</b> を「<b>今の図面に追加</b>」。横に並びます。', ok: () => lsLock('LA') && lsLock('AU') },
+    { t: '2 つを重ねる', g: () => { const q = tool.name === 'place' && $('#tidy-opts [data-at="0"]'); return q ? { el: q, say: 'いちばん上の候補を押す' } : { icon: 'place' }; }, d: '「<b>おすすめ配置</b>」を押し、向きが <b>LA → AU</b> になっているのを見て、いちばん上の候補をクリック。<br>扉の先端と高さを合わせて重なります。', ok: () => { const a = lsLock('LA'), b = lsLock('AU'); return a && b && isOver(a, b); } },
+    { t: '元の穴が隠れるエスカを選ぶ', g: () => { const q = tool.name === 'recommend' && $('#tidy-opts .go'); return q ? { el: q, say: '一覧から選んで「図面に追加」を押す' } : { icon: 'recommend' }; }, d: '「<b>おすすめエスカ</b>」を押すと、合いそうな順に並びます。どれかを選んで、「<b>図面に追加</b>」。<br>合う品がないときは「自作する」で板を作れます。', ok: () => lsLock('LA') && lsLock('AU') && doc.layers.some((l) => Object.values(doc.ents).some((e) => e.layer === l.id) && (/自作/.test(l.name) || TEMPLATES.some((t) => t.kind === 'エスカッション' && l.name.startsWith(t.layer || t.name)))) },
   ], end: '錠の交換の下調べができました。レイヤーの目の印で、錠やエスカを 1 つずつ隠して見比べられます。<br>実際の加工の前には、必ず実物とメーカーの資料で寸法を確かめてください。' },
 ];
 const lsLock = (s) => findLocks().find((l) => l.short.split(' ')[0] === s);
@@ -84,22 +116,59 @@ function lessonTick() {
   lessonDraw();
 }
 function lessonDraw() {
-  const s = lesson, st = s.l.steps, here = tabs[tabIdx].id === s.tab, end = s.i >= st.length, x = st[s.i], head = `<header><b>練習：${s.l.level}</b><span>${end ? '完成' : `${s.i + 1} / ${st.length}`}</span><button data-l="fold" aria-label="${s.fold ? '広げる' : 'たたむ'}">${s.fold ? '▲' : '▼'}</button><button data-l="stop" aria-label="練習をやめる" title="練習をやめる（図面は残ります）">×</button></header>`;
+  const s = lesson, st = s.l.steps, here = tabs[tabIdx].id === s.tab, end = s.i >= st.length, x = st[s.i], G1 = here && !end ? lessonGuide() : null; s.say = G1?.say; s.cur = G1?.cur;
+  const head = `<header><b>練習：${s.l.level}</b><span>${end ? '完成' : `${s.i + 1} / ${st.length}`}</span><button data-l="fold" aria-label="${s.fold ? '広げる' : 'たたむ'}">${s.fold ? '▲' : '▼'}</button><button data-l="stop" aria-label="練習をやめる" title="練習をやめる（図面は残ります）">×</button></header>`;
   const n = LESSONS.indexOf(s.l);
   const html = head + (s.fold ? '' : `<div class="ls-bar"><i style="width:${(s.i / st.length) * 100}%"></i></div>` + (!here ? '<p>別のタブを開いています。</p><button class="go" data-l="back">練習のタブに戻る</button>'
     : end ? `<h4>できました！</h4><p>${s.l.end}</p>${LESSONS[n + 1] ? `<button class="go" data-l="next">次は「${LESSONS[n + 1].level}」へ</button>` : ''}`
-      : `<div class="ls-b"><div><h4>${x.t}</h4><p>${typeof x.d === 'function' ? x.d(lessonModel()) : x.d}</p>${lessonHid(x.b)}</div>${s.l.goal ? lessonGoal(s.l.goal) : ''}</div>`));
+      : `<div class="ls-b"><div><h4>${x.t}</h4><p class="ls-d">${typeof x.d === 'function' ? x.d(lessonModel()) : x.d}</p>${s.say ? `<p class="ls-now"><b>いま</b>${escHtml(s.say)}</p>` : ''}</div>${s.l.goal ? lessonGoal(s.l.goal) : ''}</div>`));
   if (html !== s.html) { s.html = html; s.box.innerHTML = html; }
-  lessonPlace(); lessonGlow(here && !end ? x.b : null);
+  lessonPlace(); lessonGlow(G1?.icon, G1?.el); redraw();
 }
 // 左の欄（おすすめ配置など）が出ている間は、その右へよける
-function lessonPlace() { const p = $('#tidy-opts') || $('#kt-bar'), w = p && innerWidth > 900 ? p.offsetLeft + p.offsetWidth + 8 : 0; lesson.box.style.left = w ? `${w}px` : ''; }
-// 狭くてアイコンが隠れているときの案内
-const lessonHid = (id) => { const b = $(`.rbtn.off[data-id="${id}"]`); return b ? `<p class="ls-hid">「${escHtml(b.getAttribute('aria-label'))}」は、上の「<b>${escHtml(b.closest('.rgroup').dataset.group)}</b>」を押すと出てきます。</p>` : ''; };
+function lessonPlace() { const p = $('#tidy-opts') || $('#kt-bar'), w = p && innerWidth > 900 ? p.offsetLeft + p.offsetWidth + 8 : 0; lesson.box.style.left = w ? `${w}px` : '';
+  // 触る所が欄の下に隠れるときは、欄を上と下で入れ替える
+  const c = lesson.cur, b = lesson.box; if (!c || lesson.fold) return; const q = lsScr(c), at = q[1] ? { x: (q[0].x + q[1].x) / 2, y: (q[0].y + q[1].y) / 2 } : q[0];
+  const hit = (top) => at.x > b.offsetLeft - 16 && at.x < b.offsetLeft + b.offsetWidth + 16 && at.y > top - 16 && at.y < top + b.offsetHeight + 16;
+  b.classList.toggle('up', hit(cv.clientHeight - 48 - b.offsetHeight) && !hit(46)); }
 // できあがりの見本
 const lessonGoal = (g) => `<figure><svg viewBox="-3 -3 ${g.W + 6} ${g.H + 6}" aria-hidden="true"><rect width="${g.W}" height="${g.H}" rx="${g.r}"/>${g.c.map(([x, y, d]) => `<circle cx="${x}" cy="${y}" r="${d / 2}"/>`).join('')}</svg><figcaption>できあがり</figcaption></figure>`;
-// 使うアイコンを光らせる。狭くて隠れているときは、欄の名前を光らせる
-function lessonGlow(id) {
-  const b = id && $(`.rbtn[data-id="${id}"]`), el = b && (b.classList.contains('off') ? b.closest('.rgroup').querySelector('.rlabel') : b);
-  document.querySelectorAll('.ls-glow').forEach((x) => { if (x !== el) x.classList.remove('ls-glow'); }); el?.classList.add('ls-glow');
+// 次に触る所を決める。戻り値 { icon 光らせるアイコン, el 光らせる画面の部品, marks 図面に出す印, i 今の印, say 「いま」に出す文 }
+function lessonGuide() {
+  const x = lesson.l.steps[lesson.i]; let q; try { q = x.g(lessonModel()); } catch (e) { console.error(e); return {}; }
+  const num = `数字の ${q.v} を入れて Enter`, name = (id) => $(`.rbtn[data-id="${id}"]`).getAttribute('aria-label');
+  if (q.el || (q.say && !q.m)) return q;
+  if (dimEdit) return { say: num };
+  const icon = q.icon || (tool.name !== q.b ? q.b : null);
+  if (icon) { const b = $(`.rbtn[data-id="${icon}"]`), off = b.classList.contains('off'); return { icon, say: off && !$('#rib-menu') ? `上の「${b.closest('.rgroup').dataset.group}」を押して、「${name(icon)}」を選ぶ` : `「${name(icon)}」を押す` }; }
+  const i = q.i ?? tool.n ?? 0, c = q.m[i]; if (!c) return { say: q.v ? num : '' }; if (c.say) return { say: c.say };
+  const p = lsScr(c), out = c.k === 's' ? false : c.k === 'l' ? Math.max(p[0].x, p[1].x) < 0 || Math.min(p[0].x, p[1].x) > W || Math.max(p[0].y, p[1].y) < 0 || Math.min(p[0].y, p[1].y) > H : p[0].x < 0 || p[0].x > W || p[0].y < 0 || p[0].y > H;
+  if (out && !c.dx && !c.dy) return { icon: 'fit', say: '画面からはみ出しています。「全体表示」を押す' };
+  return { marks: q.m.filter((t) => !t.say), cur: c, say: c.dbl ? `光っている ${q.v === 100 ? '90' : ''} の数字をダブルクリック` : /クリック$/.test(c.t) ? '光っている所をクリック' : `光っている「${c.t}」をクリック` };
+}
+// 印の画面の位置
+function lsScr(c) {
+  if (c.k === 's') return [{ x: W * c.a[0], y: H * c.a[1] }]; const m = lessonModel(), at = ([x, y]) => toS({ x: m.x0 + x, y: m.y1 - y });
+  if (c.k === 'l') return [at(c.a), at(c.b)]; const s = at(c.a); return c.dx || c.dy ? [{ x: Math.min(W - 60, Math.max(60, s.x + c.dx)), y: Math.min(H - 60, Math.max(30, s.y + c.dy)) }] : [s];
+}
+// 図面の上の印（render から呼ぶ）。今触る所は太く光らせ、そのあとの所は薄く番号だけ
+function lessonMarks() {
+  const s = lesson; if (!s || s.fold || tabs[tabIdx].id !== s.tab || s.i >= s.l.steps.length || s.l.id === 'c') return;
+  const q = lessonGuide(); if (!q.marks) return; const still = matchMedia('(prefers-reduced-motion: reduce)').matches, w = still ? 1 : 0.6 + 0.4 * Math.sin(Date.now() / 190), done = q.marks.indexOf(q.cur);
+  q.marks.forEach((c, i) => {
+    if (i < done) return; const on = c === q.cur, p = lsScr(c); ctx.strokeStyle = '#e8590c'; ctx.fillStyle = '#e8590c'; ctx.lineCap = 'round'; ctx.setLineDash([]);
+    let lx, ly; const line = (a, lw) => { ctx.globalAlpha = a; ctx.lineWidth = lw; ctx.beginPath(); if (c.k === 'l') { ctx.moveTo(p[0].x, p[0].y); ctx.lineTo(p[1].x, p[1].y); } else ctx.arc(p[0].x, p[0].y, c.k === 'c' ? Math.max(9, c.r * view.s) : 13, 0, TAU); ctx.stroke(); };
+    if (on) { line(0.15 + 0.3 * w, 12); line(1, 3); if (c.k !== 'l' && c.k !== 'c') { ctx.beginPath(); ctx.arc(p[0].x, p[0].y, 4, 0, TAU); ctx.fill(); } } else line(0.35, 3);
+    const f = 0.3; if (c.k === 'l') { const up = Math.abs(p[0].x - p[1].x) < 2; lx = p[0].x + (p[1].x - p[0].x) * f + (up ? 14 : 0); ly = p[0].y + (p[1].y - p[0].y) * f + (up ? 0 : 18); } else { lx = p[0].x + (c.k === 'c' ? Math.max(9, c.r * view.s) : 13) + 8; ly = p[0].y; }
+    const t = `${q.marks.length > 1 ? i + 1 + '  ' : ''}${on ? c.t : ''}`; if (!t) return;
+    ctx.globalAlpha = on ? 1 : 0.6; ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; const tw = ctx.measureText(t.trim()).width;
+    ctx.beginPath(); ctx.roundRect(lx, ly - 11, tw + 14, 22, 11); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(t.trim(), lx + 7, ly + 0.5);
+  });
+  ctx.globalAlpha = 1;
+}
+// アイコン（隠れているときは欄の名前、一覧を開いていればその行）か、画面の部品を光らせる
+function lessonGlow(id, part) {
+  const b = id && $(`.rbtn[data-id="${id}"]`), el = part || (b && (b.classList.contains('off') ? $(`#rib-menu [data-run="${id}"]`) || b.closest('.rgroup').querySelector('.rlabel') : b));
+  document.querySelectorAll('.ls-glow').forEach((x) => { if (x !== el) x.classList.remove('ls-glow'); });
+  if (el && !el.classList.contains('ls-glow')) { el.classList.add('ls-glow'); if (part) el.scrollIntoView({ block: 'nearest' }); }
 }
