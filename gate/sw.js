@@ -1,5 +1,5 @@
 // オフライン対応（アプリ本体をキャッシュ）
-const VERSION = 'v15';
+const VERSION = 'v16';
 // 旧版（/ryo/ 直下にあったころ）の genba-pin-* とは別の名前にする（同じサイトでキャッシュを共有するため）
 const CACHE = `gate-${VERSION}`;
 const SHELL = [

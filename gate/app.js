@@ -21,6 +21,8 @@ const STATUSES = [
 const KINDS = ['扉', '窓', 'シャッター', '点検口', 'その他'];
 const OPEN_TYPES = ['片開き', '親子', '両開き', '片引き', '引違い', '引込み', '折戸', '自動ドア', 'その他'];
 const FIRE = ['なし', '防火設備', '特定防火設備'];
+// 錠前メーカー（ほかは手入力の値もそのまま残る）
+const LOCK_MAKERS = ['MIWA', 'GOAL', 'SHOWA', 'ALPHA', 'WEST', 'KABA', 'NAGASAWA', 'その他'];
 
 // 項目（扉など）の入力欄。CSV・レポートもこの定義から作られる
 const FIELDS = [
@@ -32,9 +34,10 @@ const FIELDS = [
   { k: 'w', label: 'W (mm)', num: true, third: true },
   { k: 'h', label: 'H (mm)', num: true, third: true },
   { k: 't', label: '扉厚 (mm)', num: true, third: true },
-  { k: 'hardware', label: '錠・金物', ph: '例: MIWA LA / クローザー', wide: true },
+  { k: 'maker', label: 'メーカー', options: LOCK_MAKERS, third: true },
+  { k: 'model', label: '品番', ph: '例: U9LA-1', third: true },
   { k: 'bs', label: 'BS (mm)', ph: '例: 64', num: true, third: true },
-  { k: 'maker', label: 'メーカー・品番', full: true },
+  { k: 'otherHw', label: 'その他金物', ph: '例: ドアクローザー交換、ストライク調整', textarea: true, rows: 3 },
   { k: 'status', label: '状態', status: true },
   { k: 'note', label: 'メモ', textarea: true },
 ];
@@ -866,7 +869,7 @@ async function viewDrawing(id, q, stale) {
           const last = projectItems.sort((a, b) => b.createdAt - a.createdAt)[0];
           const now = Date.now();
           const it = {
-            id: uid(), projectId: d.projectId, drawingId: d.id, x: nx, y: ny,
+            id: uid(), projectId: d.projectId, drawingId: d.id, x: nx, y: ny, _hw2: 1,
             code: nextCode(last?.code), kind: last?.kind || '扉', status: 'todo',
             createdAt: now, updatedAt: now,
           };
@@ -911,14 +914,14 @@ function fieldHtml(f, it) {
     </div></div>`;
   }
   if (f.options) {
-    return `<label class="fld ${f.full ? 'full' : ''}"><span>${f.label}</span><select name="${f.k}">
+    return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : ''}"><span>${f.label}</span><select name="${f.k}">
       <option value=""></option>
       ${f.options.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}
       ${v && !f.options.includes(v) ? `<option selected>${esc(v)}</option>` : ''}
     </select></label>`;
   }
   if (f.textarea) {
-    return `<label class="fld full"><span>${f.label}</span><textarea name="${f.k}" rows="4" placeholder="${esc(f.ph || '')}">${esc(v)}</textarea></label>`;
+    return `<label class="fld full"><span>${f.label}</span><textarea name="${f.k}" rows="${f.rows || 4}" placeholder="${esc(f.ph || '')}">${esc(v)}</textarea></label>`;
   }
   return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : f.wide ? 'wide' : ''}"><span>${f.label}</span><input name="${f.k}" value="${esc(v)}"
     placeholder="${esc(f.ph || '')}" autocomplete="off" ${f.num ? 'inputmode="numeric"' : ''}></label>`;
@@ -1319,6 +1322,7 @@ async function importBackup() {
       }
       await db.putMany(s, rows);
     }
+    await migrateItems();
     toast('復元しました');
     route();
   } catch (e) {
@@ -1451,11 +1455,47 @@ window.addEventListener('hashchange', route);
 
 cloud.setThumbMaker(async (blob, max) => (await resizeToBlob(await loadImageFromBlob(blob), max, 'image/jpeg', 0.8)).blob);
 cloud.onStatus(() => { const el = document.getElementById('cloudLine'); if (el) el.innerHTML = cloudText(); });
-cloud.onRemoteChange(() => {
+cloud.onRemoteChange(async () => {
+  await migrateItems().catch(console.error);
   if (sheetRoot.children.length || document.querySelector('.photo-view')) return; // 操作中は画面を変えない
   if (viewRefresh) viewRefresh(); else route();
 });
+// 前の形（「錠・金物」「メーカー・品番」の自由入力）を、メーカー・品番・BS・その他金物に分ける。1件1回だけ
+function splitMaker(text) {
+  const m = String(text || '').trim().match(/^(\S+)\s*(.*)$/);
+  if (!m) return { maker: '', rest: '' };
+  const hit = LOCK_MAKERS.find((x) => x !== 'その他' && x.toLowerCase() === m[1].toLowerCase());
+  return hit ? { maker: hit, rest: m[2] } : { maker: '', rest: String(text).trim() };
+}
+async function migrateItems() {
+  const items = await db.all('items');
+  for (const it of items) {
+    if (it._hw2) continue;
+    const oldHw = String(it.hardware || '').trim();
+    const oldMk = String(it.maker || '').trim();
+    if (!oldHw && !oldMk) continue; // 書き換えるものがない
+    {
+      const a = splitMaker(oldHw);
+      const b = splitMaker(oldMk);
+      let maker = '', model = '', other = '';
+      if (a.maker) { maker = a.maker; model = a.rest; if (oldMk && !oldHw.includes(oldMk)) other = oldMk; }
+      else if (b.maker) { maker = b.maker; model = b.rest; other = oldHw; } // 「錠・金物」はクローザーなどの金物だった
+      else { model = oldMk || oldHw; if (oldMk && oldHw) other = oldHw; }
+      const bsHit = model.match(/\s*BS\s*(\d+)\s*/i);
+      if (bsHit) { if (!it.bs) it.bs = bsHit[1]; model = model.replace(bsHit[0], ' ').trim(); }
+      it.legacy = { hardware: oldHw, maker: oldMk };
+      it.maker = maker;
+      it.model = it.model || model;
+      if (other) it.otherHw = [it.otherHw, other].filter(Boolean).join('\n');
+      delete it.hardware;
+    }
+    it._hw2 = 1;
+    await db.put('items', it);
+  }
+}
+
 (async () => {
+  await migrateItems().catch((e) => console.error('移行', e));
   try {
     if (await cloud.handleRedirect()) toast('OneDrive にログインしました', 3000);
   } catch (e) {
