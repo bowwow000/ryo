@@ -34,9 +34,9 @@ function laySelMove() {
 function laySelCopy() {
   const ls = doc.layers.filter((l) => laySel.has(l.id) && !l.frame), ids = new Set(ls.map((l) => l.id)), pl = userPtLayers();
   if (!ls.length) { toast('図枠のレイヤーはコピーできません'); return false; }
-  const own = Object.values(doc.ents).filter((e) => ids.has(entLayer(e).id)).map((e) => e.id), clip = extract(own, [...pl].filter(([p, l]) => p !== 'O' && ids.has(l)).map(([p]) => p));
+  const own = Object.values(doc.ents).filter((e) => ids.has(entLayer(e).id)).map((e) => e.id), clip = extract(own, linkedPts(own, [...pl].filter(([p, l]) => p !== 'O' && ids.has(l)).map(([p]) => p)));
   for (const id in clip.ents) clip.ents[id].layer = entLayer(clip.ents[id]).id;
-  for (const id in clip.pts) if (clip.pts[id].user) clip.pts[id].layer = pl.get(id);
+  for (const id in clip.pts) if (clip.pts[id].user) clip.pts[id].layer = pl.get(id) ?? clip.layers?.[0]?.id ?? ls[0].id;
   clip.layers = ls.map((l) => ({ id: l.id, name: l.name, aci: l.aci, dash: l.dash, of: l.of, kb: l.kb, lk: l.lk })); clipboard = clip; laySelReset(); sel.clear(); renderLayers(); redraw();   // チェックは外す（次に、貼る所のレイヤーを選べるように）
   const lost = own.length - Object.keys(clip.ents).length;
   toast(`レイヤーを ${ls.length} 個コピーしました。貼る所のレイヤーを選んで「貼り付け」（別のタブにも貼れます。Ctrl+V はいちばん下に）${lost ? `（囲む線が別のレイヤーにあるハッチ ${lost} 個は入りません）` : ''}`, 5000);

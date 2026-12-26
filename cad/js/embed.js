@@ -49,7 +49,7 @@ if (EMBED) {
     },
     // 図面データ（take の戻り値）を、描いているスケッチに貼り付ける。置く場所はクリックで決める（Enter なら at だけずらす = 図面の全部を入れたときと同じ位置）
     paste(d, at) {
-      const keep = doc; try { doc = d; ensureLayers(); clipboard = extract(Object.keys(doc.ents)); } finally { doc = keep; } delete clipboard.layers; clipboard.at = at;
+      const keep = doc; try { doc = d; ensureLayers(); const ids = Object.keys(doc.ents); clipboard = extract(ids, linkedPts(ids, [], true)); } finally { doc = keep; } delete clipboard.layers; clipboard.at = at;
       const p = Object.values(clipboard.pts), r = Object.values(clipboard.ents).reduce((m, e) => Math.max(m, e.type === 'circle' ? e.r : 0), 0), xs = p.map((q) => q.x), ys = p.map((q) => q.y);
       const s = Math.min((W - 80) / (Math.max(...xs) - Math.min(...xs) + 2 * r + 1), (H - 80) / (Math.max(...ys) - Math.min(...ys) + 2 * r + 1)) * 0.8; if (s < view.s) view.s = Math.max(0.05, s);   // 貼り付ける図面が画面に収まるように
       pasteClip(); redraw(); cv.focus();

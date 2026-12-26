@@ -2600,7 +2600,7 @@ function copySel() {
   if (laySelWhole()) return laySelCopy();
   const ents = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
   if (!ents.length) return false;
-  clipboard = extract(ents); renderLaySel(); toast(`${ents.length} 個の図形をコピーしました${tabs.length > 1 ? '（別のタブでも Ctrl+V で貼り付けられます）' : ''}`);
+  clipboard = extract(ents, linkedPts(ents)); renderLaySel(); toast(`${ents.length} 個の図形をコピーしました${tabs.length > 1 ? '（別のタブでも Ctrl+V で貼り付けられます）' : ''}`);
   return true;
 }
 function pasteClip(after) { if (!clipboard) return; if (Object.keys(clipboard.pts).length) setTool('paste', after); else pasteAt({ x: 0, y: 0 }, after); }
