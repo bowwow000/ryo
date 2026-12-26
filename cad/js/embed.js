@@ -8,11 +8,16 @@ if (EMBED) {
   render = function () { draw0(); if (window.SKETCH?.onview) { const r = stage.getBoundingClientRect(); window.SKETCH.onview({ cx: view.cx, cy: view.cy, s: view.s, px: r.left + W / 2, py: r.top + H / 2, w: W, h: H }); } };
   // 文字は、立体にする時と同じ書体で見せる
   new FontFace('LSCAD Text', 'url(../cad3d/vendor/mplus1p-bold.ttf?v=1)').load().then((f) => { document.fonts.add(f); TEXT_FONT = '"LSCAD Text", ' + TEXT_FONT; _measureCtx = null; redraw(); }).catch((e) => console.error(e));
+  // 線の色: レイヤーが 1 枚のうちは 青 = まだ動く・黒 = 決まった（Fusion と同じ）。2 枚以上ならレイヤーの色。パレットで選んだら、その方を覚える（2D 版の設定とは別）
+  const COLOR_KEY = 'sketchcad.embed.layerColor', colorBox = document.querySelector('[data-setting="layerColor"]');
+  const skColor = () => { let v = null; try { v = localStorage.getItem(COLOR_KEY); } catch { /* */ } colorBox.checked = settings.layerColor = v ? v === '1' : doc.layers.filter((l) => !l.frame).length > 1; };
+  colorBox.addEventListener('change', () => { try { localStorage.setItem(COLOR_KEY, colorBox.checked ? '1' : '0'); } catch { /* */ } });
+  const lay0 = renderLayers; renderLayers = function () { lay0(); const was = settings.layerColor; skColor(); if (was !== settings.layerColor) redraw(); };
   window.SKETCH = {
     onview: null,
     start(d, v) {
       closeMenu(); tabs.length = 0; tabs.push(newTabRec('スケッチ', d)); tabIdx = 0; doc = d; fileName = 'スケッチ';
-      ensureLayers(); undoStack.length = redoStack.length = 0; sel.clear(); hoverKey = null; settings.construction = false; settings.layerColor = false;   // 青 = まだ動く・黒 = 決まった（Fusion と同じ色分け）
+      ensureLayers(); undoStack.length = redoStack.length = 0; sel.clear(); hoverKey = null; settings.construction = false; skColor();
       resize(); if (v) Object.assign(view, v);
       try { solveAll(); } catch (e) { console.error(e); }
       setTool('select'); reanalyze(); renderLayers(); updateRibbon(); redraw(); cv.focus();
