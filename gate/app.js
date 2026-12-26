@@ -22,6 +22,14 @@ const KINDS = ['扉', '窓', 'シャッター', '点検口', 'その他'];
 const OPEN_TYPES = ['片開き', '親子', '両開き', '片引き', '引違い', '引込み', '折戸', '自動ドア', 'その他'];
 const FIRE = ['なし', '防火設備', '特定防火設備'];
 // 錠前メーカー（ほかは手入力の値もそのまま残る）
+// 変更予定の錠（選ぶ）。[メーカー, [品番…]]。リストにないものは「その他」を選んで、品番・メモの欄に書く
+const NEW_LOCKS = [
+  ['MIWA', ['LA', 'LAMA', 'LAF', 'LH', '6LH', 'DA', 'DAF', 'HM', 'BH', 'AL4M', 'ALN', 'AU', '6AU', 'U9 交換シリンダー', 'PR 交換シリンダー', 'TK5LT', 'ALV']],
+  ['GOAL', ['LX', 'LG', 'HD', 'EM', 'EU', 'V-LX 交換シリンダー']],
+  ['SHOWA', ['ユニロック', '交換シリンダー']],
+  ['ALPHA', ['交換シリンダー']],
+  ['その他', ['同じ品番で交換', 'その他（品番・メモに記入）']],
+];
 const LOCK_MAKERS = ['MIWA', 'GOAL', 'SHOWA', 'ALPHA', 'WEST', 'KABA', 'NAGASAWA', 'その他'];
 
 // 項目（扉など）の入力欄。CSV・レポートもこの定義から作られる
@@ -37,6 +45,9 @@ const FIELDS = [
   { k: 'maker', label: 'メーカー', options: LOCK_MAKERS, third: true },
   { k: 'model', label: '品番', ph: '例: U9LA-1', third: true },
   { k: 'bs', label: 'BS (mm)', ph: '例: 64', num: true, third: true },
+  { k: 'newLock', label: '変更予定の錠', groups: NEW_LOCKS, wide: true },
+  { k: 'newBs', label: '変更後 BS', options: ['51', '64', '76', '100', '同じ'], third: true },
+  { k: 'newNote', label: '変更予定の品番・メモ', ph: '例: U9LA-1 シルバー、シリンダー同一キー', full: true },
   { k: 'otherHw', label: 'その他金物', ph: '例: ドアクローザー交換、ストライク調整', textarea: true, rows: 3 },
   { k: 'status', label: '状態', status: true },
   { k: 'note', label: 'メモ', textarea: true },
@@ -913,8 +924,16 @@ function fieldHtml(f, it) {
       ${STATUSES.map((s) => `<label style="--c:${s.color}"><input type="radio" name="status" value="${s.v}" ${(v || 'todo') === s.v ? 'checked' : ''}><span>${s.label}</span></label>`).join('')}
     </div></div>`;
   }
+  if (f.groups) {
+    const all = f.groups.flatMap(([m, l]) => l.map((x) => (m === 'その他' ? x : `${m} ${x}`)));
+    return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : f.wide ? 'wide' : ''}"><span>${f.label}</span><select name="${f.k}">
+      <option value="">（変更なし・未定）</option>
+      ${f.groups.map(([m, l]) => `<optgroup label="${esc(m)}">${l.map((x) => { const o = m === 'その他' ? x : `${m} ${x}`; return `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o)}</option>`; }).join('')}</optgroup>`).join('')}
+      ${v && !all.includes(v) ? `<option selected>${esc(v)}</option>` : ''}
+    </select></label>`;
+  }
   if (f.options) {
-    return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : ''}"><span>${f.label}</span><select name="${f.k}">
+    return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : f.wide ? 'wide' : ''}"><span>${f.label}</span><select name="${f.k}">
       <option value=""></option>
       ${f.options.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}
       ${v && !f.options.includes(v) ? `<option selected>${esc(v)}</option>` : ''}

@@ -222,16 +222,16 @@ async function drawPlan(pg, d, its, deps) {
 
 function drawList(pg, rows, deps) {
   const cols = [
-    { label: '符号', w: 52 }, { label: '室名・場所', w: 92 }, { label: '種別', w: 34, align: 'center' },
-    { label: '開き方', w: 46, align: 'center' }, { label: 'W', w: 34, align: 'right' }, { label: 'H', w: 34, align: 'right' },
-    { label: '扉厚', w: 30, align: 'right' }, { label: '防火', w: 50, align: 'center' }, { label: 'メーカー・品番', w: 91 }, { label: 'BS', w: 26, align: 'right' },
-    { label: '状態', w: 50, align: 'center' },
+    { label: '符号', w: 46 }, { label: '室名・場所', w: 76 }, { label: '種別', w: 28, align: 'center' },
+    { label: '開き方', w: 40, align: 'center' }, { label: 'W', w: 30, align: 'right' }, { label: 'H', w: 30, align: 'right' },
+    { label: '扉厚', w: 28, align: 'right' }, { label: '防火', w: 42, align: 'center' }, { label: 'メーカー・品番', w: 78 }, { label: 'BS', w: 24, align: 'right' },
+    { label: '変更予定', w: 73 }, { label: '状態', w: 44, align: 'center' },
   ];
   table(pg.ctx, M, TOP, cols, rows.map((it) => {
     const st = deps.statusOf(it.status);
     return [
       { text: it.code || '(符号なし)', bold: true }, it.room, it.kind, it.openType, it.w, it.h, it.t,
-      it.fire && it.fire !== 'なし' ? it.fire : (it.fire || ''), [it.maker, it.model].filter(Boolean).join(' '), it.bs,
+      it.fire && it.fire !== 'なし' ? it.fire : (it.fire || ''), [it.maker, it.model].filter(Boolean).join(' '), it.bs, it.newLock || '',
       { text: st.label, color: st.v === 'todo' ? '#555' : st.color },
     ];
   }), { rowH: 20, headH: 20, size: 8.5 });
@@ -275,8 +275,8 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
     ['寸法 (mm)', dims],
     ['防火', it.fire],
     ['メーカー・品番', [[it.maker, it.model].filter(Boolean).join(' '), it.bs && `BS${it.bs}`].filter(Boolean).join(' / ')],
+    ['変更予定', [it.newLock, it.newBs && (it.newBs === '同じ' ? 'BS 同じ' : `BS${it.newBs}`), it.newNote].filter(Boolean).join(' / ')],
     ['その他金物', it.otherHw],
-    ['更新日', deps.fmtDate(it.updatedAt)],
   ];
   const rh = 17;
   let ry = by;
