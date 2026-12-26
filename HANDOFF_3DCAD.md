@@ -6,7 +6,7 @@
 
 ## 場所・公開の決まり
 - リポジトリ: `bowwow000/ryo`（公開リポジトリ）。作業ブランチ: `claude/charming-euler-uvrbjx`
-- 3D 版は同じリポジトリの新しいフォルダ `cad3d/` に作る（2D 版は `cad/`、直下は別アプリ「LOCKSMITH GATE」）
+- 3D 版は同じリポジトリの新しいフォルダ `cad3d/` に作る（2D 版は `cad/`、`gate/` は別アプリ「LOCKSMITH GATE」）
 - 公開は GitHub Pages
   - 正式版: https://bowwow000.github.io/ryo/cad/ （3D 版は /ryo/cad3d/ の予定）
   - 試し版: https://bowwow000.github.io/ryo/preview/cad/ （開発ブランチの cad/ を `.github/workflows/pages.yml` が /preview/cad/ に置く → cad3d/ も置くように足す）

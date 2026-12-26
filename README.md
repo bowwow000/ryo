@@ -1,4 +1,6 @@
-# LOCKSMITH GATE — 図面・建具管理アプリ（旧名: 現場ピン）
+# LOCKSMITH GATE（`gate/`）— 図面・建具管理アプリ（旧名: 現場ピン）
+
+開く場所: https://bowwow000.github.io/ryo/gate/ （2026-12-26 に `/ryo/` 直下から移動。直下はアプリ一覧のページ）
 
 iPhone で図面（PDF・画像・カメラ撮影）を取り込み、扉などの位置にピンを立てて、
 情報と写真をまとめて管理する現場用アプリです。
@@ -28,7 +30,7 @@ App Store や Mac は不要で、Safari で開いて「ホーム画面に追加�
 4. 「＋ 新規現場」→ 図面タブで「＋ 図面を取り込む」
 5. 図面を開き「＋ピン」→ 扉の位置をタップ → 情報入力・写真撮影
 
-くわしい使い方は、現場一覧の右上「**？ 説明書**」で開く図解の説明書（`manual.pdf`）を見てください。
+くわしい使い方は、現場一覧の右上「**？ 説明書**」で開く図解の説明書（`gate/manual.pdf`）を見てください。
 
 > **データ保存について**
 > データは iPhone 内（ブラウザのストレージ）に保存されます。ホーム画面に追加して使うと保持が安定します。
@@ -49,7 +51,7 @@ App Store や Mac は不要で、Safari で開いて「ホーム画面に追加�
 ### 設定（管理者が最初に1回）
 1. Microsoft Entra 管理センターで「アプリの登録」→ 新規登録
    - アカウントの種類: マルチテナント + 個人用 Microsoft アカウント
-   - リダイレクト URI: シングルページ アプリケーション (SPA) / `https://bowwow000.github.io/ryo/`
+   - リダイレクト URI: シングルページ アプリケーション (SPA) / `https://bowwow000.github.io/ryo/gate/`
 2. 「アプリケーション (クライアント) ID」を `cloud.js` の `CLIENT_ID` に設定
 3. 権限（Files.ReadWrite.All, User.Read, offline_access）はログイン時に利用者の同意を求めます
 
@@ -62,13 +64,13 @@ App Store や Mac は不要で、Safari で開いて「ホーム画面に追加�
 1. このブランチを `main` にマージ
 2. GitHub のリポジトリ → **Settings → Pages → Build and deployment → Source** を「**GitHub Actions**」に設定
 3. `main` に push すると `.github/workflows/pages.yml` により自動公開
-   （URL 例: `https://<ユーザー名>.github.io/ryo/`）
+   （URL 例: `https://<ユーザー名>.github.io/ryo/gate/`）
 
 ## ローカルでの確認
 
 ```bash
 python3 -m http.server 8000
-# → http://localhost:8000 を開く
+# → http://localhost:8000/gate/ を開く
 ```
 
 ## 構成
@@ -76,22 +78,24 @@ python3 -m http.server 8000
 ビルド不要の素の HTML / CSS / JavaScript です。
 
 ```
-index.html            画面の土台
-app.js                画面・機能（ルーティング、図面ビューア、入力、出力）
-db.js                 端末内データベース（IndexedDB）
-cloud.js              OneDrive 連携（サインイン・同期）
-report-pdf.js         報告書PDFの作成
-manual.pdf            図解の説明書（現場一覧の「？ 説明書」で開く）
-logo.png              ロゴ（扉・南京錠・鍵・寸法線のマーク）
-styles.css            デザイン（ダークモード対応）
-sw.js                 オフライン用 Service Worker
-manifest.webmanifest  ホーム画面アプリ設定
-vendor/pdfjs/         PDF 読み込み（pdf.js 3.11.174, Apache-2.0）
+index.html                 アプリ一覧のページ（前の URL・前のホーム画面アイコンから来たら gate/ へ送る）
+sw.js                      旧版の後始末（直下で動いていた古いオフライン用の仕組みを外す）
+gate/index.html            画面の土台
+gate/app.js                画面・機能（ルーティング、図面ビューア、入力、出力）
+gate/db.js                 端末内データベース（IndexedDB）
+gate/cloud.js              OneDrive 連携（サインイン・同期）
+gate/report-pdf.js         報告書PDFの作成
+gate/manual.pdf            図解の説明書（現場一覧の「？ 説明書」で開く）
+gate/logo.png              ロゴ（扉・南京錠・鍵・寸法線のマーク）
+gate/styles.css            デザイン（ダークモード対応）
+gate/sw.js                 オフライン用 Service Worker
+gate/manifest.webmanifest  ホーム画面アプリ設定
+gate/vendor/pdfjs/         PDF 読み込み（pdf.js 3.11.174, Apache-2.0）
 ```
 
 ### 入力項目を変える
 
-`app.js` の `FIELDS`（入力欄）・`KINDS`（種別）・`OPEN_TYPES`（開き方）・`STATUSES`（状態と色）を編集すると、
+`gate/app.js` の `FIELDS`（入力欄）・`KINDS`（種別）・`OPEN_TYPES`（開き方）・`STATUSES`（状態と色）を編集すると、
 入力画面・CSV・レポートにそのまま反映されます。
 
 > アプリを更新したら `sw.js` の `VERSION` を上げてください（端末側のキャッシュが更新されます）。

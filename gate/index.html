@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="LOCKSMITH GATE">
+  <meta name="theme-color" content="#f4f6f8">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+  <title>LOCKSMITH GATE</title>
+</head>
+<body>
+  <header id="bar">
+    <button id="back" class="back-btn" hidden aria-label="戻る">‹</button>
+    <a class="app-title" id="brand" href="#/" title="現場一覧へ"><img src="logo.png" alt="LOCKSMITH GATE"><span class="wm"><span>LOCKSMITH</span><b>GATE</b></span></a>
+    <h1 id="title">LOCKSMITH GATE</h1>
+    <div id="actions"></div>
+  </header>
+  <main id="app"></main>
+  <div id="sheet-root"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
