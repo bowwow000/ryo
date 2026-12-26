@@ -175,6 +175,7 @@ function okCmd() {
   if (cmd?.type !== 'sketch') { endCmd(true); return; }
   const f = cmd.feat, m = cmd; if (!f.plane) { toast('平面を選んでください'); return; }
   if (!m.isNew) { endCmd(true); return; }   // 平面の付け替え
+  if (m.give) { cmd = null; $('cmd').hidden = true; $('hint').textContent = ''; insert2d(m.give.d, m.give.name, f.plane, m.give.src); return; }   // 2D の図面を、選んだ面に
   try { f.doc = sketchDoc(m.base, f.plane); } catch (e) { toast(e.message); return; }
   cmd = null; $('cmd').hidden = true; $('hint').textContent = ''; D.seq++; openSketch(f, m.at, true);
 }
@@ -360,19 +361,22 @@ function pickFile(accept, fn) { const i = $('file'); i.accept = accept; i.value 
 // ============================================================
 // 2D 版の図面をスケッチとして入れる（2D 版の「3Dへ」と、ここの「2Dから」）
 // ============================================================
-function insert2d(d, name) {
-  insert({ type: 'sketch', name, plane: { kind: 'origin', p: 'XY' }, doc: d }); commit(); view.home();
+function insert2d(d, name, plane = { kind: 'origin', p: 'XY' }, src) {
+  insert({ type: 'sketch', name, plane, doc: d, ...(src ? { src } : {}) }); commit(); view.home();
   const go = () => {
     const n = regionsOf(d).length; if (!n) { toast(`「${name}」を入れました。囲まれた所がないので、立体にするには、スケッチを開いて線をつないでください`); return; }
     startCmd('extrude'); toast(n > 1 ? `「${name}」を入れました。厚みを付ける所をクリックしてください` : `「${name}」を入れました。厚みを入れて「OK」を押してください`);
   };
   if (Object.values(d.ents).some((e) => isTextProfile(d, e)) && !textReady()) needText().then(go, go); else go();
 }
-// 2D 版の「3Dへ」で渡された図形を受け取る（1 回だけ）
+// 2D 版から移ってきたとき（1 回だけ）: 「3Dへ」なら渡された図形、「3D」への切り替えなら開いていた図面を、どこに置くか聞く
 function take2d() {
-  let q = null; try { q = JSON.parse(sessionStorage.getItem(TO3D_KEY)); sessionStorage.removeItem(TO3D_KEY); } catch { /* */ } if (!q?.doc?.pts || !q.doc.ents || !q.doc.cons) return;
-  const d = SK.take(q.doc, q.ids); if (d) insert2d(d, q.name || '2D の図面'); else toast('立体にできる線・円・文字がありませんでした');
+  let q = null; try { q = JSON.parse(sessionStorage.getItem(TO3D_KEY)); sessionStorage.removeItem(TO3D_KEY); } catch { /* */ } if (!q) return;
+  if (q.ask) { if (!ask2d()) return; const l = list2d(), a = l[0]; if (a?.now && !D.feats.some((f) => f.src === a.src)) from2dDialog({ l, auto: true }); return; }   // もう入れた図面のままなら聞かない
+  if (!q.doc?.pts || !q.doc.ents || !q.doc.cons) return;
+  const d = SK.take(q.doc, q.ids); if (d) from2dDialog({ l: [{ name: q.name || '2D の図面', d }] }); else toast('立体にできる線・円・文字がありませんでした');
 }
+const ASK2D_KEY = 'sketchcad3d.ask2d', ask2d = () => localStorage.getItem(ASK2D_KEY) !== '0';   // 切り替えたときに聞くか
 const svg2d = (d) => {
   const P = (id) => d.pts[id], b = [Infinity, Infinity, -Infinity, -Infinity], out = [], add = (x, y) => { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], -y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], -y); };
   for (const e of Object.values(d.ents)) {
@@ -384,16 +388,37 @@ const svg2d = (d) => {
   if (!out.length) return '<svg viewBox="0 0 24 24"><text x="12" y="17" font-size="15" text-anchor="middle">あ</text></svg>';
   const m = Math.max(b[2] - b[0], b[3] - b[1], 1) * 0.05; return `<svg viewBox="${b[0] - m} ${b[1] - m} ${b[2] - b[0] + 2 * m} ${b[3] - b[1] + 2 * m}"><path d="${out.join('')}" fill="none" stroke="#1d4f91" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>`;
 };
-function from2dDialog() {
-  if (!SK) { toast('準備中です。少し待ってからもう一度押してください'); return; }
-  const js = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, l = [];
-  for (const t of js(TABS2D_KEY)?.tabs || []) {
-    const d = js(TABS2D_KEY + '.' + t.id); if (!d?.pts || !d.ents || !d.cons) continue; const name = t.name || '図面', all = SK.take(clone(d)); if (!all) continue; l.push({ name, d: all });
-    const by = (d.layers || []).filter((y) => y.visible !== false && !y.frame).map((y, i) => [y, SK.take(clone(d), Object.values(d.ents).filter((e) => (e.layer || d.layers[0].id) === y.id).map((e) => e.id))]).filter((x) => x[1]);
-    if (by.length > 1) for (const [y, q] of by) l.push({ name: `${name} / ${y.name}`, d: q });
+// 2D 版で開いている図面（いま見ていたタブを先頭に）と、そのレイヤーごと
+function list2d() {
+  const js = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, ix = js(TABS2D_KEY), l = [], now = ix?.tabs?.[ix.active | 0], hash = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
+  for (const t of [...(ix?.tabs || [])].sort((a, b) => (b === now) - (a === now))) {
+    const d = js(TABS2D_KEY + '.' + t.id); if (!d?.pts || !d.ents || !d.cons) continue; const name = t.name || '図面', all = SK.take(clone(d)); if (!all) continue; const src = `${t.id}:${hash(JSON.stringify([d.pts, d.ents, d.cons]))}`; l.push({ name, d: all, now: t === now, src });
+    const by = (d.layers || []).filter((y) => y.visible !== false && !y.frame).map((y) => [y, SK.take(clone(d), Object.values(d.ents).filter((e) => (e.layer || d.layers[0].id) === y.id).map((e) => e.id))]).filter((x) => x[1]);
+    if (by.length > 1) for (const [y, q] of by) l.push({ name: `${name} / ${y.name}`, d: q, src });
   }
-  dlg.innerHTML = `<h3>2D の図面を入れる</h3><p class="note">2D 版で開いている図面（タブ）を、寸法ごとスケッチとして入れます。レイヤーが分かれている図面は、レイヤーごとにも選べます。2D の図面は変わりません。</p><div class="grid">${l.map((x, i) => `<button data-i="${i}">${svg2d(x.d)}<span>${esc(x.name)}</span></button>`).join('') || '<p class="note">使える図面がありません。2D 版で形を描いてから、もう一度開いてください。</p>'}</div><div class="btns"><button class="cancel">閉じる</button></div>`;
-  dlg.querySelector('.grid').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b) return; dlg.close(); insert2d(l[+b.dataset.i].d, l[+b.dataset.i].name); }); dlg.showModal();
+  return l;
+}
+// 置く平面の絵: 立方体のどの面か
+const PLANES2D = [['XY', '水平', '床に寝かせる（上から見た図）', '12,3 21,7.5 12,12 3,7.5'], ['XZ', '正面', '立てる（前から見た図）', '3,7.5 12,12 12,21 3,16.5'], ['YZ', '側面', '横向きに立てる（右から見た図）', '21,7.5 12,12 12,21 21,16.5']];
+let plane2d = 'XY';   // 前に選んだ平面
+// どの図面を、どの平面に置くか。o.l = 候補（なければ全部のタブ）、o.auto = 切り替えたときに自動で出した
+function from2dDialog(o = {}) {
+  if (!SK) { toast('準備中です。少し待ってからもう一度押してください'); return; }
+  const l = o.l || list2d(), one = l.length === 1; let cur = 0;
+  const cube = (pt) => `<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="${pt}" fill="#8db8f2"/><path d="M12 3l9 4.5v9L12 21l-9-4.5v-9zM3 7.5l9 4.5 9-4.5M12 12v9" fill="none" stroke="#1B2A4A" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+  dlg.innerHTML = `<h3>${o.auto ? '2D の図面を使いますか？' : '2D の図面を入れる'}</h3><p class="note">${one ? '' : '使う図面（レイヤーごとにも選べます）と、'}置く向きを選んでください。寸法ごとスケッチになり、続けて厚みを付けられます。2D の図面は変わりません。</p>
+    ${l.length ? `<div class="grid g2d">${l.map((x, i) => `<button type="button" data-i="${i}">${svg2d(x.d)}<span>${esc(x.name)}</span></button>`).join('')}</div><h4>どこに置くか</h4><div class="pl2d">${PLANES2D.map(([p, n, t, pt]) => `<button type="button" data-p="${p}">${cube(pt)}<b>${n}</b><small>${t}</small></button>`).join('')}<button type="button" data-p="pick">${cube('')}<b>画面で選ぶ</b><small>立体の面や、作った平面に置く</small></button></div>` : '<p class="note">使える図面がありません。2D 版で形を描いてから、もう一度開いてください。</p>'}
+    <label class="ask2d"><input type="checkbox"${ask2d() ? ' checked' : ''}> 「3D」に切り替えたときに、この画面を出す</label>
+    <div class="btns"><button type="button" class="cancel">${o.auto ? '使わずに 3D を開く' : '閉じる'}</button>${l.length ? '<button type="button" class="primary put">この図面を入れる</button>' : ''}</div>`;
+  const on = () => { dlg.querySelectorAll('[data-i]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.i === cur)); dlg.querySelectorAll('[data-p]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.p === plane2d)); }; on();
+  dlg.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => { cur = +b.dataset.i; on(); }));
+  dlg.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { plane2d = b.dataset.p; on(); }));
+  dlg.querySelector('.ask2d input').addEventListener('change', (e) => { try { localStorage.setItem(ASK2D_KEY, e.target.checked ? '1' : '0'); } catch { /* */ } });
+  dlg.querySelector('.put')?.addEventListener('click', () => {
+    const x = l[cur]; dlg.close(); if (plane2d !== 'pick') { insert2d(x.d, x.name, { kind: 'origin', p: plane2d }, x.src); return; }
+    sel = []; startCmd('sketch'); if (cmd) { cmd.give = x; $('hint').textContent = `「${x.name}」を置く平面か、立体の平らな面をクリックしてください（Esc でやめる）`; }
+  });
+  dlg.showModal(); dlg.querySelector('.put')?.focus();
 }
 
 // ============================================================
