@@ -3012,7 +3012,7 @@ const RIBBON = [
   ] },
   { group: '系統図', items: [
     { id: 'ktsym', label: '記号', icon: 'ktsym', tool: 'ktsym', tip: '電気錠・リーダー・制御盤などの記号を選んで置く（ダブルクリックで文字や名前を変更）' },
-    { id: 'ktwire', label: '配線', icon: 'ktwire', tool: 'ktwire', tip: '記号 → 記号と押して線でつなぐ。何もない所を押すと「XA-02へ」のように行き先を書ける' },
+    { id: 'ktwire', label: '配線', icon: 'ktwire', tool: 'ktwire', tip: '記号 → 記号と押して線でつなぐ。何もない所を押すと「制御器へ」のように行き先を書ける' },
     { id: 'ktroom', label: '部屋', icon: 'ktroom', act: () => ktRoomAct(), tip: '選んだ記号を、部屋や階の名前つきで囲む（下のカッコ・枠）。記号を動かすと囲みも変わる' },
     { id: 'ktdup', label: '組で増やす', lines: '組で<br>増やす', icon: 'ktdup', tool: 'ktdup', act: () => ktDupAct(), keepFocus: true, tip: '選んだ記号・配線・囲みを、部屋や階ごとにまとめて増やす。名前の番号も順に増える' },
     { id: 'ktkb', label: '施工区分', lines: '施工<br>区分', icon: 'ktkb', tool: 'ktkb', tip: '記号・配線・文字を、建築・電気・システムなどの施工区分ごとに色分けする' },
