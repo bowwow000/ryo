@@ -233,9 +233,10 @@ const DO = {
     const q = caseBoxes(f), solid = (a) => { const b = R.makeBox(a[0], a[1]); return b; };
     const bore = (c) => (c.chain ? R.basicFaceExtrusion(regionFace({ outer: c.chain, holes: [] }, { ...ORIGIN.XZ, o: [0, c.y1, 0] }), new R.Vector([0, c.y0 - c.y1, 0])) : R.makeCylinder(c.d / 2, c.y1 - c.y0, [c.x, c.y0, c.z], [0, 1, 0]));
     const cut = (s, l) => l.reduce((x, y) => x.cut(y), s);
-    if (f.door) st.bodies.set(`b${f.id}_door`, occ(() => cut(solid(q.door), [solid(q.pocket), solid(q.recess), ...q.doorBores.map(bore)]), '扉を作れません。寸法を確かめてください'));
-    st.bodies.set(`b${f.id}_case`, occ(() => cut(solid(q.case), [...q.caseBores.map(bore), solid(q.spindle)]), 'ケースを作れません。寸法を確かめてください'));
+    if (f.door) st.bodies.set(`b${f.id}_door`, occ(() => cut(solid(q.door), [solid(q.pocket), solid(q.recess), ...q.doorBores.map(bore), ...q.doorBoxes.map(solid)]), '扉を作れません。寸法を確かめてください'));
+    st.bodies.set(`b${f.id}_case`, occ(() => cut(solid(q.case), [...q.caseBores.map(bore), ...(q.spindle ? [solid(q.spindle)] : [])]), 'ケースを作れません。寸法を確かめてください'));
     st.bodies.set(`b${f.id}_front`, solid(q.front));
+    if (q.upper) { st.bodies.set(`b${f.id}_upper`, solid(q.upper.case)); st.bodies.set(`b${f.id}_upfront`, solid(q.upper.front)); }   // 上に離れて付くケース
   },
 };
 export function moveCenter(st, f) { const all = f.bodies.map((b) => shapeInfo(bodyOf(st, b)).bb); return [0, 1, 2].map((i) => (Math.min(...all.map((q) => q[0][i])) + Math.max(...all.map((q) => q[1][i]))) / 2); }

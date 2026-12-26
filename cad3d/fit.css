@@ -51,6 +51,11 @@ main { flex: 1; min-height: 0; display: flex; }
 .note { color: var(--sub); font-size: 12px; line-height: 1.5; margin: 5px 0; }
 .plate { border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; margin: 7px 0; }
 .plate-head { display: flex; align-items: center; gap: 6px; } .plate-head b { flex: 1; font-weight: 600; line-height: 1.35; }
+.row select.wide, select.wide { width: 100%; max-width: none; padding: 6px; border: 1px solid #aeb8c2; border-radius: 4px; background: #fff; font: inherit; margin: 0 0 4px; }
+#panel .row.xname input, dialog .row.xname input[type=text] { flex: 1; width: auto; min-width: 0; text-align: left; } .xname > span:first-child { flex: none !important; }
+.row.bs { flex-wrap: wrap; } .row.bs > span:first-child { white-space: nowrap; }
+.swap .cnt { flex: 1; text-align: center; color: var(--sub); } .swap button { min-width: 38px; }
+.opt { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 13px; cursor: pointer; } .grid button.now { border-color: var(--accent); background: #e8f0fc; }
 .swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
 .x { border: 0; color: var(--sub); font-size: 16px; padding: 2px 7px; }
 .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }

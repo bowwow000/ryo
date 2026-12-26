@@ -7,7 +7,7 @@ import { View } from '#view';
 import { regionsOf, findRegion, inRegion } from '#regions';
 import { stlFile, mf3File } from '#export';
 import { textReady, loadText, isTextProfile, missingChars } from '#text';
-import { CASES, CASE_FIELDS, toB64, keepUndo } from '#cases';
+import { CASES, CASE_FIELDS, caseBy, caseFields, caseOptions, caseStart, caseBack, fileTitle, toB64, keepUndo } from '#cases';
 
 const $ = (id) => document.getElementById(id), { V } = K;
 const IS_PREVIEW = location.pathname.includes('/preview/');   // 試し版は本番と保存場所を分ける
@@ -59,7 +59,7 @@ const CMD = {
   combine: { title: '結合', hint: 'ターゲット、ツールの順にボディを選ぶ', def: () => ({ target: [], tools: [], op: 'join', keep: false }), fields: [{ sel: 'target', label: 'ターゲット', want: ['body'] }, { sel: 'tools', label: 'ツール', want: ['body'], multi: true }, { pop: 'op', label: '操作', opts: OPS.slice(1) }, { chk: 'keep', label: 'ツールを残す' }] },
   plane: { title: 'オフセット平面', hint: '元の平面か平らな面を選ぶ', def: () => ({ plane: null, d: 10 }), main: 'd', fields: [{ sel: 'plane', label: '平面', want: ['plane', 'face', 'flat'] }, { num: 'd', label: '距離' }] },
   lockset: { title: '扉と錠前ケース', hint: '外側は手前（前）。ハンドルの中心が高さ 0、扉の先端が X = 0', def: () => { const c = CASES[0]; return { cid: c.id, door: true, T: 40, bs: c.bs[0], side: 'R', dims: { ...c.dims }, prov: [...c.provisional] }; },
-    fields: [{ num: 'T', label: '扉の厚み' }, { seg: 'bs', label: 'バックセット', opts: CASES[0].bs.map((v) => [v, String(v)]) }, { num: 'bs', label: 'バックセット（数値）' }, { seg: 'side', label: '先端（外から見て）', opts: [['R', '右'], ['L', '左']] }, { chk: 'door', label: '扉も作る' }, { note: (f) => `${CASES.find((c) => c.id === f.cid).name} の寸法${f.prov.length ? '。<span class="prov">仮</span> は図面で確かめていない値です' : ''}` }, ...CASE_FIELDS.map(([k, l]) => ({ num: 'dims.' + k, label: l, prov: k }))] },
+    fields: [{ lock: true }, { num: 'T', label: '扉の厚み' }, { seg: 'bs', label: 'バックセット', opts: (f) => caseBy(f.cid).bs.map((v) => [v, String(v)]) }, { num: 'bs', label: 'バックセット（数値）' }, { seg: 'side', label: '先端（外から見て）', opts: [['R', '右'], ['L', '左']] }, { chk: 'door', label: '扉も作る' }, { note: (f) => `${caseBy(f.cid).bodies ? '扉の面に付く本体は作りません。<br>' : ''}${caseBy(f.cid).name} の寸法${f.prov.length ? '。<span class="prov">仮</span> は図面で確かめていない値です' : ''}` }, ...CASE_FIELDS.map(([k]) => ({ num: 'dims.' + k, label: (f) => caseFields(caseBy(f.cid)).find((q) => q[0] === k)?.[1], prov: k, show: (f) => caseFields(caseBy(f.cid)).some((q) => q[0] === k) }))] },
 };
 const RIB = [
   ['作成', [['sketch', 'スケッチ', 'S'], ['extrude', '押し出し', 'E'], ['revolve', '回転'], ['hole', '穴', 'H'], ['mirror', 'ミラー'], ['pattern', 'パターン']]],
@@ -154,7 +154,7 @@ const hasText = () => D.feats.some((f) => f.doc && Object.values(f.doc.ents).som
 const needText = () => loadText().catch((e) => { console.error(e); toast('文字の書体を読み込めませんでした。通信を確かめて、ページを読み込み直してください'); throw e; });
 function rebuild() { if (!textReady() && hasText()) needText().then(() => { K.forget(); rebuild(); }, () => {}); hist = K.runHistory(D.feats); if (cmd) { const m = cmd; m.base = stateAt(m.at); } show(); panels(); }
 function panels() { tabBar(); browser(); timeline(); $('dname').value = D.name; $('b-undo').disabled = !sketching && !undoS.length; $('b-redo').disabled = !sketching && !redoS.length; }
-const bodyName = (id) => D.names[id] || (() => { const m = /^b(\d+)(?:_(.+))?$/.exec(id), f = m && feat(+m[1]); if (f?.type === 'lockset') return { door: '扉', case: 'ケース', front: 'フロント' }[m[2]] || id; const l = [...stateAt(end()).bodies.keys()].filter((b) => !D.names[b] && feat(+/^b(\d+)/.exec(b)[1])?.type !== 'lockset'); const i = l.indexOf(id); return 'ボディ' + (i < 0 ? m?.[1] : i + 1); })();
+const bodyName = (id) => D.names[id] || (() => { const m = /^b(\d+)(?:_(.+))?$/.exec(id), f = m && feat(+m[1]); if (f?.type === 'lockset') return { door: '扉', case: 'ケース', front: 'フロント', upper: '上のケース', upfront: '上のフロント' }[m[2]] || id; const l = [...stateAt(end()).bodies.keys()].filter((b) => !D.names[b] && feat(+/^b(\d+)/.exec(b)[1])?.type !== 'lockset'); const i = l.indexOf(id); return 'ボディ' + (i < 0 ? m?.[1] : i + 1); })();
 const visible = (id) => D.vis[id] !== false;
 
 // ============================================================
@@ -166,7 +166,7 @@ function colorOf(id, n = 0) {
   const k = +(m[2] || 1), src = f.type === 'pattern' ? f.bodies[Math.floor((k - 1) / Math.max(1, Math.round(f.n) * Math.round(f.n2 || 1) - 1))] : ['move', 'mirror'].includes(f.type) ? f.bodies[k - 1] : null;
   if (src) return colorOf(src, n + 1); return /_\d+$/.test(id) ? colorOf(id.replace(/_\d+$/, ''), n + 1) : '';
 }
-const lookOf = (id) => { const c = colorOf(id), o = /_door$/.test(id) ? { color: '#c79b69', opacity: 0.4 } : /_(case|front)$/.test(id) ? { color: '#7d99bd' } : {}; return c ? { ...o, color: c } : o; };
+const lookOf = (id) => { const c = colorOf(id), o = /_door$/.test(id) ? { color: '#c79b69', opacity: 0.4 } : /_(case|front|upper|upfront)$/.test(id) ? { color: '#7d99bd' } : {}; return c ? { ...o, color: c } : o; };
 let sect = null;   // 断面表示 { axis, pos, flip }
 function show() {
   let base, disp, frames, toolShape = null, op = null;
@@ -213,6 +213,7 @@ const put = (o, p, v) => { const k = p.split('.'), l = k.pop(); k.reduce((x, y) 
 function startCmd(type, edit) {
   if (sketching) return; if (cmd) endCmd(false, true);
   if (SPECIAL[type] && !edit) { SPECIAL[type](); return; }
+  if (type === 'lockset') tplHideLoad();
   const c = CMD[type], at = edit ? D.feats.indexOf(edit) : end(), f = edit ? clone(edit) : { id: D.seq, type, name: `${NAMES[type]}${D.feats.filter((x) => x.type === type).length + 1}`, ...c.def() };
   cmd = { type, feat: f, at, isNew: !edit, base: stateAt(at), field: c.fields.find((q) => q.sel)?.sel, autoOp: !edit && 'op' in f && ['extrude', 'revolve'].includes(type) };
   if (!edit) f.skip = [...cmd.base.bodies.keys()].filter((b) => !visible(b));
@@ -311,7 +312,7 @@ function liveNum(inp, path) { live = { inp, path, cmd }; clearTimeout(liveT); li
 function flushNum() {
   clearTimeout(liveT); const q = live; live = null; if (!q || !cmd?.feat || q.cmd !== cmd) return;
   const f = cmd.feat, v = parse(q.inp.value); if (!isFinite(v) || Math.abs(v - K2(f, q.path)) < 1e-9) return;
-  put(f, q.path, v); if (q.path.startsWith('dims.')) { f.prov = f.prov.filter((x) => x !== q.path.slice(5)); q.inp.closest('label')?.querySelector('.prov')?.remove(); }
+  put(f, q.path, v); if (q.path === 'bs') caseBack(f.cid, f.dims, v); if (q.path.startsWith('dims.')) { f.prov = f.prov.filter((x) => x !== q.path.slice(5)); q.inp.closest('label')?.querySelector('.prov')?.remove(); }
   autoOp(); show();
   const el = $('cmd'); for (const i of el.querySelectorAll('[data-num]')) if (i !== q.inp) i.value = fmtNum(K2(f, i.dataset.num));
   for (const b of el.querySelectorAll('[data-seg]')) b.classList.toggle('on', same(K2(f, b.dataset.seg), JSON.parse(b.dataset.v)));
@@ -335,8 +336,9 @@ function cmdPanel() {
   const row = (q) => {
     if (q.show && !q.show(f)) return '';
     if (q.sel) { const n = Array.isArray(f[q.sel]) ? f[q.sel].length : f[q.sel] ? 1 : 0, ax = f[q.sel]?.o; return `<div class="row"><span>${q.label}</span><button class="selbox ${m.field === q.sel ? 'on' : ''}" data-field="${q.sel}">${ax ? ax + ' 軸' : n ? `${n} 個 選択` : m.field === q.sel ? 'クリックで選択' : '選択'}</button>${n ? `<button data-clear="${q.sel}" title="選択を外す" aria-label="選択を外す">×</button>` : ''}</div>${q.axes ? `<div class="row"><span></span>${AX.map(([a]) => `<button data-axis="${a}" class="${ax === a ? 'on' : ''}">${a}</button>`).join('')}</div>` : ''}`; }
-    if (q.num) return `<label class="row"><span>${q.label}${q.prov && f.prov.includes(q.prov) ? ' <span class="prov">仮</span>' : ''}</span><input type="text" inputmode="decimal" data-num="${q.num}" value="${fmtNum(K2(f, q.num))}"><span class="unit">${q.unit || 'mm'}</span></label>`;
-    if (q.seg) return `<div class="row"><span>${q.label}</span>${q.opts.map(([v, l]) => `<button data-seg="${q.seg}" data-v='${JSON.stringify(v)}' class="${same(K2(f, q.seg), v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    if (q.lock) return `<label class="row lock"><span>錠ケース</span><select data-lock aria-label="錠ケース">${caseOptions(f.cid, tplHide)}</select></label>`;
+    if (q.num) return `<label class="row"><span>${typeof q.label === 'function' ? q.label(f) : q.label}${q.prov && f.prov.includes(q.prov) ? ' <span class="prov">仮</span>' : ''}</span><input type="text" inputmode="decimal" data-num="${q.num}" value="${fmtNum(K2(f, q.num))}"><span class="unit">${q.unit || 'mm'}</span></label>`;
+    if (q.seg) return `<div class="row${q.seg === 'bs' ? ' bs' : ''}"><span>${q.label}</span>${(typeof q.opts === 'function' ? q.opts(f) : q.opts).map(([v, l]) => `<button data-seg="${q.seg}" data-v='${JSON.stringify(v)}' class="${same(K2(f, q.seg), v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     if (q.pop) return `<label class="row"><span>${q.label}</span><select data-pop="${q.pop}">${q.opts.map(([v, l]) => `<option value="${v}" ${f[q.pop] === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
     if (q.chk) return `<label class="row"><span>${q.label}</span><input type="checkbox" data-chk="${q.chk}" ${f[q.chk] ? 'checked' : ''}></label>`;
     if (q.act) return `<div class="row"><span></span><button data-act="${q.act}">⇅ ${q.label}</button></div>`;
@@ -354,12 +356,13 @@ $('cmd').addEventListener('click', (e) => {
   else if (d.field) { cmd.field = d.field; show(); cmdPanel(); }
   else if (d.clear) { f[d.clear] = Array.isArray(f[d.clear]) ? [] : null; cmd.field = d.clear; autoOp(); show(); cmdPanel(); }
   else if (d.axis) { f.axis = { o: d.axis }; nextField(); autoOp(); show(); cmdPanel(); }
-  else if (d.seg) { put(f, d.seg, JSON.parse(d.v)); autoOp(); show(); cmdPanel(); }
+  else if (d.seg) { put(f, d.seg, JSON.parse(d.v)); if (d.seg === 'bs') caseBack(f.cid, f.dims, f.bs); autoOp(); show(); cmdPanel(); }
   else if (d.act === 'flip') { f.dist = -f.dist; autoOp(); show(); cmdPanel(); }
   else cmd.click?.(d);
 });
 $('cmd').addEventListener('change', (e) => {
   const t = e.target, d = t.dataset; if (!cmd) return; if (cmd.change) { cmd.change(t); return; }
+  if (d.lock !== undefined) { const f = cmd.feat, old = f.bs; Object.assign(f, { cid: t.value }, caseStart(t.value, old)); show(); cmdPanel(); if (f.bs !== old) toast(`バックセットは ${f.bs} にしました（この錠に ${fmtNum(old)} はありません）`); return; }
   if (d.num) leaveNum(t, d.num); else if (d.pop) { cmd.feat[d.pop] = t.value; cmd.autoOp = false; show(); cmdPanel(); } else if (d.chk) { cmd.feat[d.chk] = t.checked; show(); cmdPanel(); }
 });
 $('cmd').addEventListener('input', (e) => { const t = e.target; if (cmd?.feat && t.dataset.num) liveNum(t, t.dataset.num); else cmd?.input?.(t); });
@@ -750,14 +753,19 @@ function go2d() {
 $('b-2d').addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); go2d(); });
 function openManual() { window.open('manual.pdf', '_blank', 'noopener'); }
 window.addEventListener('keydown', (e) => { if (e.key !== 'F1') return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) openManual(); }, true);
-function exportFile(kind, ids) {
+const expNames = new Map();   // 書き出しで付けた名前（選んだボディごとに、画面を開いている間おぼえる）
+const autoName = (ids) => (ids.length === 1 && (D.name === '名称未設定' || D.names[ids[0]]) ? bodyName(ids[0]) : D.name);
+function exportFile(kind, ids, title) {
   const st = stateAt(end()), l = ids.map((id) => ({ name: bodyName(id), shape: st.bodies.get(id), color: lookOf(id).color || '#b4bcc6', own: colorOf(id) })).filter((x) => x.shape); if (!l.length) return null;
-  const data = kind === 'step' ? K.stepBlob(l) : (kind === 'stl' ? stlFile : mf3File)(l.map((x) => ({ name: x.name, color: x.own, ...K.printMesh(x.shape) }))); return { data, name: `${l.length === 1 && D.name === '名称未設定' ? l[0].name : D.name}.${kind}` };
+  title = fileTitle(title) || autoName(l.length === 1 ? ids : []); if (l.length === 1) l[0].name = title;   // 1 個だけなら、開いたソフトに出る部品の名前も同じにする
+  const data = kind === 'step' ? K.stepBlob(l) : (kind === 'stl' ? stlFile : mf3File)(l.map((x) => ({ name: x.name, color: x.own, ...K.printMesh(x.shape) }))); return { data, name: `${title}.${kind}` };
 }
 function exportDialog(pre) {
   const ids = [...stateAt(end()).bodies.keys()]; if (!ids.length) { toast('書き出すボディがありません'); return; } const on = Array.isArray(pre) ? pre : ids.filter((b) => visible(b) && !/_door$/.test(b));
-  dlg.innerHTML = `<h3>書き出し</h3>${ids.map((b) => `<label class="row"><input type="checkbox" value="${b}" ${on.includes(b) ? 'checked' : ''}><span>${esc(bodyName(b))}</span></label>`).join('')}<p class="note">STL・3MF は 3D プリント用（mm、曲面の誤差 0.01mm）。STEP は Fusion などで続きを編集する用です。向きは画面のままなので、印刷の向きはスライサーで変えてください。</p><div class="btns"><button class="cancel">閉じる</button><button data-x="step">STEP</button><button data-x="stl">STL</button><button class="primary" data-x="3mf">3MF</button></div>`;
-  for (const b of dlg.querySelectorAll('[data-x]')) b.addEventListener('click', () => { const r = exportFile(b.dataset.x, [...dlg.querySelectorAll('input:checked')].map((i) => i.value)); if (!r) { toast('ボディを選んでください'); return; } save(r.data, r.name, 'application/octet-stream'); toast(`${r.name} を書き出しました`); dlg.close(); }); dlg.showModal();
+  dlg.innerHTML = `<h3>書き出し</h3>${ids.map((b) => `<label class="row"><input type="checkbox" value="${b}" ${on.includes(b) ? 'checked' : ''}><span>${esc(bodyName(b))}</span></label>`).join('')}<label class="row xname"><span>ファイル名</span><input type="text" id="xname" autocomplete="off"></label><p class="note">STL・3MF は 3D プリント用（mm、曲面の誤差 0.01mm）。STEP は Fusion などで続きを編集する用です。向きは画面のままなので、印刷の向きはスライサーで変えてください。</p><div class="btns"><button class="cancel">閉じる</button><button data-x="step">STEP</button><button data-x="stl">STL</button><button class="primary" data-x="3mf">3MF</button></div>`;
+  const inp = $('xname'), picks = () => [...dlg.querySelectorAll('input:checked')].map((i) => i.value), key = () => D.uid + '|' + picks().join(); let typed = false;
+  const fill = () => { if (!typed) inp.value = expNames.get(key()) || autoName(picks()); }; fill(); inp.addEventListener('input', () => { typed = true; }); for (const c of dlg.querySelectorAll('input[type=checkbox]')) c.addEventListener('change', fill);
+  for (const b of dlg.querySelectorAll('[data-x]')) b.addEventListener('click', () => { const r = exportFile(b.dataset.x, picks(), inp.value); if (!r) { toast('ボディを選んでください'); return; } if (typed) expNames.set(key(), fileTitle(inp.value)); save(r.data, r.name, 'application/octet-stream'); toast(`${r.name} を書き出しました`); dlg.close(); }); dlg.showModal(); inp.focus(); inp.select();
 }
 function helpDialog() {
   const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
