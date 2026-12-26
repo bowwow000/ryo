@@ -82,7 +82,7 @@ db.js                 端末内データベース（IndexedDB）
 cloud.js              OneDrive 連携（サインイン・同期）
 report-pdf.js         報告書PDFの作成
 manual.pdf            図解の説明書（現場一覧の「？ 説明書」で開く）
-logo.svg              ロゴ（LOCKSMITHCAD と同じ南京錠の形に、扉と図面のピン）
+logo.png              ロゴ（扉・南京錠・鍵・寸法線のマーク）
 styles.css            デザイン（ダークモード対応）
 sw.js                 オフライン用 Service Worker
 manifest.webmanifest  ホーム画面アプリ設定

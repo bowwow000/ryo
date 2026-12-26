@@ -56,7 +56,7 @@ input, select, textarea { font: inherit; color: inherit; }
 /* LOCKSMITH シリーズ共通のロゴ（LOCKSMITHCAD と同じ形）。現場一覧だけに出す */
 .app-title { display: none; align-items: center; gap: 5px; flex: none; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--barline); }
 body[data-view="home"] .app-title { display: flex; }
-.app-title img { width: 34px; height: 34px; flex: none; }
+.app-title img { width: auto; height: 38px; flex: none; }
 .app-title .wm { display: flex; flex-direction: column; line-height: 1; font-weight: 800; letter-spacing: -.2px; }
 .app-title .wm span { font-size: 11.5px; color: #1B2A4A; }
 .app-title .wm b { font-size: 15px; color: #0066FF; margin-top: 1px; }
