@@ -490,6 +490,7 @@ function render() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (EMBED) ctx.clearRect(0, 0, W, H); else { ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H); }   // 埋め込みのときは下の立体が透けて見える
   if (settings.grid) drawGrid();
+  window.drawImages?.();   // 下絵の画像は、いちばん下
   drawAxes();
   const hl = hoverRefs();
 
@@ -2604,7 +2605,7 @@ function copySel() {
 function pasteClip(after) { if (!clipboard) return; if (Object.keys(clipboard.pts).length) setTool('paste', after); else pasteAt({ x: 0, y: 0 }, after); }
 
 function fitView() {
-  const bb = docBBox(true);
+  const bb = withImgs(docBBox(true));
   if (!bb) { view.cx = 0; view.cy = 0; view.s = 3; redraw(); return; }
   const w = Math.max(bb.x1 - bb.x0, 1e-3), h = Math.max(bb.y1 - bb.y0, 1e-3);
   view.s = Math.min((W - 120) / w, (H - 120) / h);
@@ -2708,6 +2709,7 @@ function exportDxfFile() {
 // h = Chrome・Edge で開いたときの、上書き用のファイル（.lsc2 だけ）
 async function onFileChosen(file, h) {
   if (!file) return;
+  if (isImageFile(file)) { await imgAddFile(file); return; }
   const name = file.name.replace(/\.[^.]+$/, '');
   const buf = await file.arrayBuffer();
   if (/\.dxf$/i.test(file.name)) {
@@ -2723,6 +2725,7 @@ async function onFileChosen(file, h) {
     const d = safeJSON(new TextDecoder().decode(buf));
     if (d && Array.isArray(d.feats)) { toast('これは 3D 版のファイル（.lsc3）です。LOCKSMITHCAD 3D で開いてください'); return; }
     if (!d || !d.pts || !d.ents || !d.cons) { toast('LOCKSMITHCAD のファイルではありません'); return; }
+    await imgTake(d);
     const fresh = useTabFor(name);
     const before = snapshot();
     doc = d; if (!doc.pts.O) doc.pts.O = { id: 'O', x: 0, y: 0, fixed: true };
@@ -2933,6 +2936,7 @@ const SVG = {
   arc: '<path d="M4 18a9 9 0 0 1 16 0"/><rect x="2" y="16" width="4" height="4" fill="#fff"/><rect x="18" y="16" width="4" height="4" fill="#fff"/>',
   point: '<path d="M12 5v14M5 12h14"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/>',
   text: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
+  image: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17.5l5-4.5 3 2.5 4-4.5 4.5 5"/>',
   hatch: '<rect x="4" y="4" width="16" height="16"/><path d="M4 12l8-8M4 20L20 4M12 20l8-8"/>',
   trim: '<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M7.7 16L17 4M16.3 16L7 4"/>',
   offset: '<path d="M4 19V9a5 5 0 0 1 5-5h11"/><path d="M8.5 20v-9a3 3 0 0 1 3-3H20" stroke-dasharray="2.5 2"/>',
@@ -2966,6 +2970,7 @@ const RIBBON = [
   { group: 'ファイル', items: [
     { id: 'new', label: '新規', icon: 'new', act: newFile },
     { id: 'open', label: '開く', icon: 'open', act: openFile, key: 'Ctrl+O', tip: '図面（.lsc2・前の .json）または DXF を開く' },
+    { id: 'image', label: '画像', icon: 'image', tool: 'image', tip: '写真や紙の図面の画像を下絵に敷く。長さの分かる 2 点を押すと実寸になり、上からなぞれる' },
     { id: 'tpl', label: 'テンプレ', icon: 'tpl', act: () => templateDialog(), tip: 'テンプレート（エスカッションなど）を新しい図面で開く／今の図面に別レイヤーで追加' },
     { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S', tip: '前に保存したファイルに上書きする。まだ保存していない図面は、名前と場所を選ぶ' },
     { id: 'saveas', label: '別名で保存', lines: '別名で<br>保存', icon: 'saveas', act: saveFileAs, key: 'Ctrl+Shift+S', tip: '名前と場所を選んで、新しいファイルに保存する' },
@@ -3308,7 +3313,7 @@ window.addEventListener('keydown', (ev) => {
     else if (kl === 'g') { ev.preventDefault(); if (ev.shiftKey) ungroupSel(); else groupSel(); }
     else if (kl === 'c') { if (copySel()) ev.preventDefault(); }
     else if (kl === 'x') { if (copySel()) { ev.preventDefault(); deleteSelection(); } }
-    else if (kl === 'v') { ev.preventDefault(); pasteClip(); }
+    else if (kl === 'v') { if (tool?.name === 'image' || !clipboard) return; ev.preventDefault(); pasteClip(); }   // それ以外は、画像の貼り付け（images.js）
     return;
   }
   if (k === ' ') { spaceDown = true; ev.preventDefault(); return; }
@@ -3398,7 +3403,7 @@ function newTab(name, d) {
   tabs.push(newTabRec(name, d));
   loadTab(tabs.length - 1); saveTabDoc();
 }
-const isBlankDoc = () => !Object.keys(doc.ents).length;
+const isBlankDoc = () => !Object.keys(doc.ents).length && !doc.imgs;
 // ファイルを開く・新規作成の行き先: 今のタブが空ならそこ、何かあれば新しいタブ。新しいタブなら true
 function useTabFor(name) {
   if (isBlankDoc()) { unbindFile(); fileName = name; undoStack.length = 0; redoStack.length = 0; return true; }
@@ -3407,7 +3412,7 @@ function useTabFor(name) {
 function closeTab(i) {
   const t = tabs[i]; if (!t) return;
   const d = i === tabIdx ? doc : t.doc;
-  if (Object.keys(d.ents).length && !confirm(`「${i === tabIdx ? fileName : t.name}」を閉じますか？\n（保存していない内容は消えます）`)) return;
+  if ((Object.keys(d.ents).length || d.imgs) && !confirm(`「${i === tabIdx ? fileName : t.name}」を閉じますか？\n（保存していない内容は消えます）`)) return;
   unbindFile(t);
   try { localStorage.removeItem(tabDocKey(t)); } catch { /* */ }
   if (tabs.length === 1) {   // 最後の1枚は空の図面にする

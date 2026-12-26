@@ -47,7 +47,7 @@ function printLayout(pick = null, frame = true) {
     // 枠線の左下が原点。用紙の左下はそこから余白分だけ外
     return { w: S.w, h: S.h, N, ox: -SHEET_MARGIN * N, oy: -SHEET_MARGIN * N, label: S.label + '・' + scaleLabel(N), pick, frame: true };
   }
-  const bb = docBBox(false);
+  const bb = withImgs(docBBox(false), true);
   if (!bb) return null;
   const bw = Math.max(bb.x1 - bb.x0, 1e-6), bh = Math.max(bb.y1 - bb.y0, 1e-6);
   const S = bw >= bh ? SHEET_SIZES.A4 : SHEET_SIZES.A4P;
@@ -82,6 +82,7 @@ function buildPrintSVG(L, color = {}) {
   };
   const th = settings.textH * N;   // 寸法・矢印の基準の大きさ（図面の単位）
 
+  if (!L.pick) out.push(imgSVG(L));
   // 塗り・模様 → 線 → 文字 の順
   const ents = Object.values(doc.ents).filter((e) => !e.cons && entVisible(e) && (!L.pick || L.pick.ents.has(e.id) || (L.frame && entLayer(e).frame)));
   for (const e of ents) {
@@ -176,5 +177,5 @@ function printDrawing(L = printLayout()) {
   document.body.appendChild(f);
   const d = f.contentDocument; d.open(); d.write(html); d.close();
   toast(`印刷: ${L.label}${L.pick ? '（選択中の図形だけ）' : L.auto ? '（図枠がないので図形が収まる縮尺で）' : ''}。印刷の画面で「倍率: 100%（実際のサイズ）」「余白: なし」にしてください`);
-  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); }, 100);
+  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); }, !L.pick && imgPrint().length ? 700 : 100);   // 画像があるときは、出るまで待つ
 }

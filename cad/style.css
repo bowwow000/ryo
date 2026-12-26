@@ -416,3 +416,14 @@ form.tpl .tpl-list label.ls-glow { background: #ffe8d9; box-shadow: inset 0 0 0 
 @media print { .pz { display: none; } }
 #palette section.shut { padding: 0; border-bottom: 0; } #palette section.shut h3 { margin: 0; } #palette section.shut h3 > [role=button] { padding: 2px 0; line-height: 16px; } #palette details { padding-top: 3px; } #palette summary { line-height: 16px; }
 #layer-list { margin-bottom: 0; box-sizing: border-box; } #lay-grip { height: 11px; margin-bottom: 3px; cursor: ns-resize; touch-action: none; display: flex; align-items: center; justify-content: center; } #lay-grip::before { content: ''; width: 34px; height: 3px; border-radius: 2px; background: #b4c0cc; } #lay-grip:hover::before, #lay-grip.on::before { background: var(--accent); } @media (pointer: coarse) { #lay-grip { height: 20px; } }
+
+/* 画像（下絵） */
+#tidy-opts.imgp .big, #tidy-opts.imgp .add { display: block; width: 100%; margin: 0 0 6px; padding: 6px 0; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 12px; cursor: pointer; }
+#tidy-opts.imgp .big { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+#tidy-opts.imgp > select { width: 100%; margin-bottom: 6px; padding: 3px; font-size: 12px; }
+#tidy-opts.imgp .step { margin: 0 0 8px; padding: 8px; border-radius: 5px; background: #fff4e6; font-size: 12px; line-height: 1.6; } #tidy-opts.imgp .step p { margin: 0 0 4px; } #tidy-opts.imgp .step .big { margin: 6px 0 0; }
+#tidy-opts.imgp .step input { flex: 1; min-width: 0; width: 80px; padding: 4px 6px; border: 1px solid #c8d1da; border-radius: 4px; font-size: 14px; text-align: right; } #tidy-opts.imgp .step .lv { margin: 6px 0; }
+#tidy-opts.imgp .cmp-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; } #tidy-opts.imgp .turn button { padding: 3px 8px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 12px; cursor: pointer; }
+#tidy-opts.imgp input[type=range] { flex: 1; min-width: 0; }
+#img-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 4px 0 6px; font-size: 12px; } #img-row label { margin: 0; } #img-row button { padding: 3px 8px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; color: var(--accent); font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+@media (max-width: 760px) { #tidy-opts.imgp.work > :not(.ttl):not(.lv):not(.step) { display: none; } #tidy-opts.imgp.work .btns { display: flex; } }

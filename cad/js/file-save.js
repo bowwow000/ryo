@@ -30,16 +30,16 @@ async function writeFile(h, text) {
   if (h.queryPermission && await h.queryPermission({ mode: 'readwrite' }) !== 'granted' && await h.requestPermission({ mode: 'readwrite' }) !== 'granted') return false;
   const w = await h.createWritable(); await w.write(text); await w.close(); return true;
 }
-const docText = () => JSON.stringify(doc, null, 1);
-function downloadDoc() {
-  download(safeName(fileName) + FILE_EXT, docText(), 'application/octet-stream');   // application/json だと .json を付け足すブラウザがある
+const docText = async () => { await imgReady(); return imgDocText() || JSON.stringify(doc, null, 1); };   // 画像があれば中身も入れる
+async function downloadDoc() {
+  download(safeName(fileName) + FILE_EXT, await docText(), 'application/octet-stream');   // application/json だと .json を付け足すブラウザがある
   toast('保存しました（' + safeName(fileName) + FILE_EXT + '）');
 }
 async function saveFile() {
   if (!window.showSaveFilePicker) { if (isFirstName(fileName)) return saveFileAs(); downloadDoc(); return; }
   const h = await boundFile(); if (!h) return saveFileAs();
   try {
-    if (await writeFile(h, docText())) toast('上書き保存しました（' + h.name + '）'); else toast('保存していません（ファイルへの書き込みが許可されませんでした）');
+    if (await writeFile(h, await docText())) toast('上書き保存しました（' + h.name + '）'); else toast('保存していません（ファイルへの書き込みが許可されませんでした）');
   } catch (e) {
     console.warn(e); if (e.name === 'NotFoundError') toast('前に保存したファイルが見つかりません。保存する所を選んでください'); return saveFileAs();
   }
@@ -55,7 +55,7 @@ async function saveFileAs() {
   savePicking = true;
   try {
     const h = await window.showSaveFilePicker({ suggestedName: safeName(fileName) + FILE_EXT, types: FILE_TYPES([FILE_EXT]) });
-    if (!await writeFile(h, docText())) { toast('保存していません（ファイルへの書き込みが許可されませんでした）'); return; }
+    if (!await writeFile(h, await docText())) { toast('保存していません（ファイルへの書き込みが許可されませんでした）'); return; }
     rename(baseName(h.name)); bindFile(h); toast('保存しました（' + h.name + '）。次からは「保存」で上書きします');
   } catch (e) {
     if (e.name === 'AbortError') return;   // やめた
@@ -65,7 +65,7 @@ async function saveFileAs() {
 async function openFile() {
   if (!window.showOpenFilePicker) { $('#file-open').value = ''; $('#file-open').click(); return; }
   try {
-    const [h] = await window.showOpenFilePicker({ types: [{ description: '図面（.lsc2・.json）と DXF', accept: { 'application/octet-stream': [FILE_EXT, '.dxf'], 'application/json': ['.json'] } }] });
+    const [h] = await window.showOpenFilePicker({ types: [{ description: '図面（.lsc2・.json）と DXF・画像', accept: { 'application/octet-stream': [FILE_EXT, '.dxf'], 'application/json': ['.json'], 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'] } }] });
     await onFileChosen(await h.getFile(), h);
   } catch (e) { if (e.name !== 'AbortError') { console.warn(e); $('#file-open').value = ''; $('#file-open').click(); } }
 }
