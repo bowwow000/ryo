@@ -98,7 +98,7 @@ const LESSONS = [
     { t: '制御盤の電源を書く', g: () => {
       const f = $('#new-dlg form.kt [name=to]'); if (f) return f.value.trim() ? { el: $('#new-dlg .ok'), say: '「決定」を押す' } : { el: f, say: 'AC100V と入れる' };
       const e = lsKt('電気錠制御盤')[0], p = PT(e.p); return { b: 'ktwire', i: tool.name === 'ktwire' && tool.n ? 1 : 0, m: [lsKtC(e), lsKtZ(p.x + 40, p.y)] };
-    }, d: '「<b>配線</b>」のまま、<b>制御盤</b> → 右の<b>何もない所</b>をクリック。<br>行き先を聞かれるので、<b>AC100V</b> と入れて「<b>決定</b>」。別の盤へ行く線も、「制御器へ」のように書けます。', ok: () => Object.values(doc.ents).some((e) => e.type === 'wire' && !ktTied(e) && e.to) },
+    }, d: '「<b>配線</b>」のまま、<b>制御盤</b> → 右の<b>何もない所</b>をクリック。<br>行き先を聞かれるので、<b>AC100V</b> と入れて「<b>決定</b>」。電源の線には、配線種の印（斜線）は付きません。別の盤へ行く線は、「制御器へ」のように書けます。', ok: () => Object.values(doc.ents).some((e) => e.type === 'wire' && !ktTied(e) && e.to) },
     { t: '電気錠に、場所の名前を付ける', g: () => {
       const f = $('#new-dlg form.kt [name=lb]'); if (f) return f.value.trim() ? { el: $('#new-dlg .ok'), say: '「決定」を押す' } : { el: f, say: '「図に出す文字」に 通用口 と入れる' };
       return { b: 'select', m: [{ ...lsKtC(lsKt('電気錠')[0]), dbl: true }] };
@@ -152,25 +152,31 @@ function startLesson(n) {
   stopLesson(); setTool('select'); const l = LESSONS[n];
   if (isBlankDoc()) { useTabFor(`練習 ${l.level}`); renderTabs(); } else newTab(`練習 ${l.level}`);
   if (l.setup) { doc = newDoc(); l.setup(); solveAll(); undoStack.length = redoStack.length = 0; }
-  if (l.id === 'k1') ktPick = null;   // 記号を選ぶ所から練習する
   reanalyze(); renderLayers(); autosave(); if (l.setup) { fitView(); if (l.zoom) view.s = Math.min(view.s, l.zoom); } redraw();
   if (innerWidth <= 640) $('#palette').classList.add('collapsed');   // スマホでは、右の欄が図面を隠すので閉じる
   const box = document.createElement('section'); box.id = 'lesson'; box.setAttribute('aria-label', `練習 ${l.level}`); cv.parentElement.appendChild(box);
-  lesson = { l, tab: tabs[tabIdx].id, i: 0, seen: 0, base: undoStack.length, box, html: '', tmr: setInterval(lessonTick, 300) };
+  lesson = { l, tab: tabs[tabIdx].id, i: 0, seen: 0, marks: [undoStack.length], box, html: '', tmr: setInterval(lessonTick, 300) }; lsTools();
   box.addEventListener('click', (ev) => {
     const k = ev.target.closest('[data-l]')?.dataset.l; if (!k) return;
     if (k === 'stop') { stopLesson(); return; } if (k === 'fold') { lesson.fold = !lesson.fold; lessonDraw(); return; }
     if (k === 'back') { const i = tabs.findIndex((t) => t.id === lesson.tab); if (i >= 0) switchTab(i); lessonTick(); return; }
-    if (k === 'undo') { lessonUndo(); return; }
+    if (k === 'redo') { lessonReset(lesson.i); return; } if (k === 'prev') { lessonReset(lsPrev()); return; }
     if (k === 'next') startLesson(n + 1);
   });
   lessonTick();
 }
-// 「戻る」: 引きかけの配線などがあればそれをやめ、なければ直前にしたことを 1 つ取り消す
-const lsCanUndo = () => !!tool.n || undoStack.length > lesson.base;
-function lessonUndo() {
-  if (tool.n && !tool.drawn && tool.esc?.()) { /* やめただけ */ } else if (undoStack.length > lesson.base) undo();
+// やり直し: 手順ごとに、始めたときの「元に戻す」の数を marks に覚えておき、そこまで戻す
+const lsPrev = () => lesson.marks.slice(0, lesson.i).findLastIndex((m) => m < lesson.marks[lesson.i]);   // 1 つ前の手順（一度に済んだ手順は飛ばす）。なければ -1
+const lsDirty = () => undoStack.length > lesson.marks[lesson.i] || tool.name !== 'select' || !!sel.size;
+function lessonReset(i) {
+  const to = lesson.marks[i]; if (to === undefined) return;
+  if ($('#new-dlg')) closeNewDialog(); setTool('select'); while (undoStack.length > to) undo(); sel.clear(); lsTools();
   lesson.seen = -1; lessonTick(); lessonTick(); cv.focus();
+}
+// 道具の選び方も、練習の始めの状態に
+function lsTools() {
+  if (settings.construction) { settings.construction = false; saveSettings(); updateRibbon(); }
+  if (lesson.l.id === 'k1') { ktPick = null; ktCab = 'c1'; }   // 記号を選ぶ所から練習する
 }
 function stopLesson() { if (!lesson) return; clearInterval(lesson.tmr); lesson.box.remove(); lesson = null; lessonGlow(null); }
 function lessonTick() {
@@ -178,8 +184,10 @@ function lessonTick() {
   if (tabs[tabIdx].id === s.tab) {
     let i; try { const m = lessonModel(); i = s.l.steps.findIndex((x) => !x.ok(m)); } catch (e) { console.error(e); return; }
     if (i < 0) i = s.l.steps.length;
+    if (i !== s.seen) s.at = undoStack.length;   // 手順が変わったときの数
+    s.marks[s.i] = Math.min(s.marks[s.i], undoStack.length);
     if (i !== s.i && i === s.seen) {   // 2 回続けて同じときだけ進める（ドラッグの途中で行き来しないように）
-      const up = i > s.i; s.i = i; if (up) { s.fold = false; s.box.classList.remove('hit'); void s.box.offsetWidth; s.box.classList.add('hit'); }
+      const up = i > s.i; if (up) for (let n = s.i + 1; n <= i; n++) s.marks[n] = s.at; s.i = i; if (up) { s.fold = false; s.box.classList.remove('hit'); void s.box.offsetWidth; s.box.classList.add('hit'); }
       if (i === s.l.steps.length && !lessonDone(s.l.id)) try { localStorage.setItem(lsKey(), JSON.stringify([...LESSONS.map((x) => x.id).filter(lessonDone), s.l.id])); } catch { /* 印が残らないだけ */ }
     }
     s.seen = i;
@@ -189,10 +197,10 @@ function lessonTick() {
 function lessonDraw() {
   const s = lesson, st = s.l.steps, here = tabs[tabIdx].id === s.tab, end = s.i >= st.length, x = st[s.i], G1 = here && !end ? lessonGuide() : null; s.say = G1?.say; s.cur = G1?.cur;
   const head = `<header><b>練習：${s.l.level}</b><span>${end ? '完成' : `${s.i + 1} / ${st.length}`}</span><button data-l="fold" aria-label="${s.fold ? '広げる' : 'たたむ'}">${s.fold ? '▲' : '▼'}</button><button data-l="stop" aria-label="練習をやめる" title="練習をやめる（図面は残ります）">×</button></header>`;
-  const n = LESSONS.indexOf(s.l);
+  const n = LESSONS.indexOf(s.l), lsBack = (redo) => `<div class="ls-undo">${redo ? `<button data-l="redo"${lsDirty() ? '' : ' disabled'} title="今の手順だけを、始めからやり直します">↶ この手順をやり直す</button>` : ''}<button data-l="prev"${lsPrev() < 0 ? ' disabled' : ''} title="1 つ前の手順を、始めからやり直します">前の手順へ</button></div>`;
   const html = head + (s.fold ? '' : `<div class="ls-bar"><i style="width:${(s.i / st.length) * 100}%"></i></div>` + (!here ? '<p>別のタブを開いています。</p><button class="go" data-l="back">練習のタブに戻る</button>'
-    : end ? `<h4>できました！</h4><p>${s.l.end}</p>${LESSONS[n + 1] ? `<button class="go" data-l="next">次は「${LESSONS[n + 1].level}」へ</button>` : ''}`
-      : `<div class="ls-b"><div><h4>${x.t}</h4><p class="ls-d">${typeof x.d === 'function' ? x.d(lessonModel()) : x.d}</p>${s.say ? `<p class="ls-now"><b>いま</b>${escHtml(s.say)}</p>` : ''}</div>${s.l.goal ? lessonGoal(s.l.goal) : ''}</div><div class="ls-undo"><button data-l="undo"${lsCanUndo() ? '' : ' disabled'}>↶ 戻る</button><span>間違えたら、1 つ前に戻せます</span></div>`));
+    : end ? `<h4>できました！</h4><p>${s.l.end}</p>${LESSONS[n + 1] ? `<button class="go" data-l="next">次は「${LESSONS[n + 1].level}」へ</button>` : ''}${lsBack(false)}`
+      : `<div class="ls-b"><div><h4>${x.t}</h4><p class="ls-d">${typeof x.d === 'function' ? x.d(lessonModel()) : x.d}</p>${s.say ? `<p class="ls-now"><b>いま</b>${escHtml(s.say)}</p>` : ''}</div>${s.l.goal ? lessonGoal(s.l.goal) : ''}</div>${lsBack(true)}`));
   if (html !== s.html) { s.html = html; s.box.innerHTML = html; }
   lessonPlace(); lessonGlow(G1?.icon, G1?.el); redraw();
 }
