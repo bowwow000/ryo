@@ -11,9 +11,9 @@ const ktLim = (c, side) => (KT_U[side].x ? c.h : c.w) / ktZ() - 1;
 // ---------- 辺の上の位置 ----------
 // 記号の点 p の、辺 side を使っている線の位置（紙の mm）
 function ktUsed1(p, side, skip) {
-  const l = [], c = PT(p), j = ktJ(side), z = ktZ();
-  for (const [id, R] of ktRoutes()) { if (id === skip) continue; const e = ENT(id); if (!e.ja && e.a === p && R.sa === side) l.push((R.pts[0][j] - c[j]) / z); if (e.sb && e.b === p && R.sb === side) l.push((R.pts[R.pts.length - 1][j] - c[j]) / z); }
-  return l;
+  const l = [], au = [], c = PT(p), j = ktJ(side), z = ktZ();
+  for (const [id, R] of ktRoutes()) { if (id === skip) continue; const e = ENT(id); if (!e.ja && e.a === p && R.sa === side) au.push(e.pa === undefined) && l.push((R.pts[0][j] - c[j]) / z); if (e.sb && e.b === p && R.sb === side) au.push(e.pb === undefined) && l.push((R.pts[R.pts.length - 1][j] - c[j]) / z); }
+  return skip && l.length === 1 && au[0] ? [0] : l;   // 動かしている線を除くと 1 本だけなら、その線は中心に戻る
 }
 // つく位置。まだ線がなければ undefined（中心のまま）。to = 同じくらいなら寄せる向き（+1 / -1）
 function ktSlotOf(p, side, want, to, skip) {

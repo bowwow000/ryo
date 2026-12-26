@@ -29,17 +29,35 @@ function rightClick({ ev, sx, sy }) {
   // 描いている途中なら、これまでどおり終わるだけ。途中でなければメニューを出す
   if (['mirror', 'paste'].includes(tool.name)) { tool.down?.(ev, sx, sy); return; }
   const keep = new Set(sel); if (tool.esc && tool.esc()) { sel = keep; redraw(); return; }
+  if (['con', 'dim'].includes(tool.name) && conMenu(sx, sy, ev.clientX, ev.clientY)) return;
   quickMenu(ev.clientX, ev.clientY);
 }
 // 図形の上のメニュー（寸法 → 点 → 線・円の順に探す）。false = 出すものがない
 function shapeMenu(sx, sy, x, y) {
   const k = pick(sx, sy, { pts: false, ents: false, glyphs: false });
   if (k && isDim(doc.cons[k.slice(2)])) { dimMenu(k.slice(2), x, y); return true; }
+  if (conMenu(sx, sy, x, y)) return true;
   const kp = nearPt(sx, sy, 10); if (kp) { pointMenu(kp, x, y); return true; }
   const ke = pick(sx, sy, { pts: false, glyphs: false, dims: false });
   if (ke && isKt(ENT(ke.slice(2)))) { ktMenu(ke.slice(2), x, y); return true; }
   if (ke && ke[0] === 'e' && isGeo(ENT(ke.slice(2)))) { lineMenu(ke.slice(2), x, y); return true; }
   return false;
+}
+
+// 拘束の記号のメニュー: 名前と削除。ほかの記号も一緒に選んであれば、まとめて消せる
+const conName = (c) => ({ hor: c.e ? '水平' : '高さをそろえる', ver: c.e ? '垂直' : '左右をそろえる', on: '一致' })[c.type] || CON_INFO[c.type]?.label || '拘束';
+function conMenu(sx, sy, x, y) {
+  const k = settings.glyphs && pick(sx, sy, { pts: false, ents: false, dims: false }), c = k && doc.cons[k.slice(2)]; if (!c || isDim(c)) return false;
+  if (!sel.has(k)) { sel.clear(); sel.add(k); }
+  hoverKey = k; redraw();
+  const ids = [...sel].filter((s) => s[0] === 'k' && doc.cons[s.slice(2)] && !isDim(doc.cons[s.slice(2)]));
+  const del = (l) => { commit(() => { deleteItems(l); }); sel.clear(); hoverKey = null; redraw(); };
+  popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [
+    { note: `拘束: ${conName(c)}` },
+    { label: `「${conName(c)}」を削除`, key: ids.length > 1 ? '' : 'Delete', danger: true, act: () => del([k]) },
+    ...(ids.length > 1 ? [{ label: `選んだ ${ids.length} 個の拘束を削除`, key: 'Delete', danger: true, act: () => del(ids) }] : []),
+  ]);
+  return true;
 }
 
 // ---------- 何もない所のメニュー ----------

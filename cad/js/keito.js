@@ -162,13 +162,19 @@ function ktRoutes() {
     const own = l.filter((o) => o.r.e['p' + o.end] !== undefined).map((o) => o.r.e['p' + o.end]), a = l.filter((o) => o.r.e['p' + o.end] === undefined);   // own = 位置を決めてある線
     const st = a.map((o, i) => (straight(o) ? i : -1)).filter((i) => i >= 0), mid = st.length ? (st[0] + st[st.length - 1]) / 2 : (a.length - 1) / 2;
     const half = (lr ? me.h : me.w) - z, reach = Math.max(mid, a.length - 1 - mid), g = Math.min(3 * z, half / Math.max(reach, 0.5)), put = a.map((_, i) => (i - mid) * g);
+    if (a.length === 1) {   // 位置を決めてある線の、左右（上下）対称の所へ。両端ともそろえられるまっすぐな線は、まっすぐのまま動かす
+      const o = a[0], v = own.map((u) => -Math.sign(u) * Math.min(Math.abs(u), half / z)).filter((q) => own.every((u) => Math.abs(u - q) >= 0.7)).sort((p, q) => Math.abs(p) - Math.abs(q))[0], n = o.end === 'a' ? 'b' : 'a', R = n === 'a' ? o.r.A : o.r.B;
+      if (v !== undefined) {
+        if (!straight(o)) put[0] = v * z; else if (R.w > 0 && o.r.e['p' + n] === undefined && side.get(o.r.e[n] + o.r['s' + n])?.length === 1 && Math.abs(v) * z < (lr ? R.h : R.w) - z / 2) o.r['p' + o.end] = v;
+      }
+    }
     a.forEach((o, i) => {
       if (own.some((u) => Math.abs(u * z - put[i]) < 0.7 * z)) { const f = ktSlots(half / z, [...own, ...put.filter((_, n) => n !== i).map((n) => n / z)]); put[i] = z * f.reduce((p, q) => (Math.abs(q * z - put[i]) < Math.abs(p * z - put[i]) ? q : p)); }
       if (o.end === 'a' || !straight(o)) o.r[o.end === 'a' ? 'oa' : 'ob'] = put[i];
     });
     for (const up of [true, false]) l.filter((o) => !straight(o) && far(o) > c === up).sort((p, q) => Math.abs(far(p) - c) - Math.abs(far(q) - c)).forEach((o, i) => { (o.r.sh ||= [0, 0])[o.end === 'a' ? 0 : 1] = i * 3 * z; });
   }
-  const map = run((r, da, db) => { const keep = da || db; return { ...ktPath(r.A, r.B, r.rt, r.e.m, r.oa || 0, r.ob || 0, r.sh, keep ? (r.e.ja ? da : r.sa) : undefined, keep ? (r.e.jb ? db : ktTied(r.e) ? r.sb : undefined) : undefined, r.e.pa, r.e.pb), rt: r.rt, A: r.A }; });
+  const map = run((r, da, db) => { const keep = da || db || r.pa !== undefined || r.pb !== undefined; return { ...ktPath(r.A, r.B, r.rt, r.e.m, r.oa || 0, r.ob || 0, r.sh, keep ? (r.e.ja ? da : r.sa) : undefined, keep ? (r.e.jb ? db : ktTied(r.e) ? r.sb : undefined) : undefined, r.pa ?? r.e.pa, r.pb ?? r.e.pb), rt: r.rt, A: r.A }; });
   _kt = { sig, map }; return map;
 }
 // 線の途中につく端の点を、今の線の上へ（followAnno から）

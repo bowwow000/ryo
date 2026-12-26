@@ -155,14 +155,21 @@ function startLesson(n) {
   reanalyze(); renderLayers(); autosave(); if (l.setup) { fitView(); if (l.zoom) view.s = Math.min(view.s, l.zoom); } redraw();
   if (innerWidth <= 640) $('#palette').classList.add('collapsed');   // スマホでは、右の欄が図面を隠すので閉じる
   const box = document.createElement('section'); box.id = 'lesson'; box.setAttribute('aria-label', `練習 ${l.level}`); cv.parentElement.appendChild(box);
-  lesson = { l, tab: tabs[tabIdx].id, i: 0, seen: 0, box, html: '', tmr: setInterval(lessonTick, 300) };
+  lesson = { l, tab: tabs[tabIdx].id, i: 0, seen: 0, base: undoStack.length, box, html: '', tmr: setInterval(lessonTick, 300) };
   box.addEventListener('click', (ev) => {
     const k = ev.target.closest('[data-l]')?.dataset.l; if (!k) return;
     if (k === 'stop') { stopLesson(); return; } if (k === 'fold') { lesson.fold = !lesson.fold; lessonDraw(); return; }
     if (k === 'back') { const i = tabs.findIndex((t) => t.id === lesson.tab); if (i >= 0) switchTab(i); lessonTick(); return; }
+    if (k === 'undo') { lessonUndo(); return; }
     if (k === 'next') startLesson(n + 1);
   });
   lessonTick();
+}
+// 「戻る」: 引きかけの配線などがあればそれをやめ、なければ直前にしたことを 1 つ取り消す
+const lsCanUndo = () => !!tool.n || undoStack.length > lesson.base;
+function lessonUndo() {
+  if (tool.n && !tool.drawn && tool.esc?.()) { /* やめただけ */ } else if (undoStack.length > lesson.base) undo();
+  lesson.seen = -1; lessonTick(); lessonTick(); cv.focus();
 }
 function stopLesson() { if (!lesson) return; clearInterval(lesson.tmr); lesson.box.remove(); lesson = null; lessonGlow(null); }
 function lessonTick() {
@@ -184,7 +191,7 @@ function lessonDraw() {
   const n = LESSONS.indexOf(s.l);
   const html = head + (s.fold ? '' : `<div class="ls-bar"><i style="width:${(s.i / st.length) * 100}%"></i></div>` + (!here ? '<p>別のタブを開いています。</p><button class="go" data-l="back">練習のタブに戻る</button>'
     : end ? `<h4>できました！</h4><p>${s.l.end}</p>${LESSONS[n + 1] ? `<button class="go" data-l="next">次は「${LESSONS[n + 1].level}」へ</button>` : ''}`
-      : `<div class="ls-b"><div><h4>${x.t}</h4><p class="ls-d">${typeof x.d === 'function' ? x.d(lessonModel()) : x.d}</p>${s.say ? `<p class="ls-now"><b>いま</b>${escHtml(s.say)}</p>` : ''}</div>${s.l.goal ? lessonGoal(s.l.goal) : ''}</div>`));
+      : `<div class="ls-b"><div><h4>${x.t}</h4><p class="ls-d">${typeof x.d === 'function' ? x.d(lessonModel()) : x.d}</p>${s.say ? `<p class="ls-now"><b>いま</b>${escHtml(s.say)}</p>` : ''}</div>${s.l.goal ? lessonGoal(s.l.goal) : ''}</div><div class="ls-undo"><button data-l="undo"${lsCanUndo() ? '' : ' disabled'}>↶ 戻る</button><span>間違えたら、1 つ前に戻せます</span></div>`));
   if (html !== s.html) { s.html = html; s.box.innerHTML = html; }
   lessonPlace(); lessonGlow(G1?.icon, G1?.el); redraw();
 }
