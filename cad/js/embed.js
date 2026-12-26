@@ -22,6 +22,29 @@ if (EMBED) {
     fit: fitView,
     // スケッチ → DXF（投影した面の輪郭は出さない）
     dxf(d) { const keep = doc; try { doc = d; ensureLayers(); return exportDXF({ dims: false, textH: 2.5 }); } finally { doc = keep; } },
+    // 2D 版の図面 → スケッチ。見えている線・円・円弧・文字を、寸法・拘束ごと写す（ids = 図形を絞るとき）。形がなければ null
+    take(d, ids) {
+      const keep = doc, want = ids && new Set(ids);
+      try {
+        doc = d; ensureLayers();
+        const hid = (id) => { const l = doc.layers.find((x) => x.id === id); return !!l && (l.frame || l.visible === false); };
+        for (const id in doc.ents) { const e = doc.ents[id]; if (!['line', 'circle', 'arc', 'text'].includes(e.type) || !entVisible(e) || entLayer(e).frame || (want && !want.has(id))) delete doc.ents[id]; }
+        for (const id in doc.pts) if (id !== 'O' && doc.pts[id].user && hid(doc.pts[id].layer) && !Object.values(doc.ents).some((e) => entPts(e).includes(id))) delete doc.pts[id];
+        cleanup(); const l = Object.values(doc.ents); if (!l.some((e) => !e.cons)) return null;
+        // 図形に付かない点は、残した図形と寸法・拘束でつながるものだけ残す
+        const use = new Set(l.flatMap(entPts)); for (let n = -1; n !== use.size;) { n = use.size; for (const id in doc.cons) { const c = doc.cons[id], q = conPts(c); if (conEnts(c).length || q.some((p) => p !== 'O' && use.has(p))) q.forEach((p) => use.add(p)); } }
+        for (const id in doc.pts) if (id !== 'O' && !use.has(id)) delete doc.pts[id]; cleanup();
+        // 原点から決めた図面は位置もそのまま。決めていない図面は、まん中を原点に置く
+        if (!use.has('O')) {
+          const b = [Infinity, Infinity, -Infinity, -Infinity], add = (p, r = 0) => { b[0] = Math.min(b[0], p.x - r); b[1] = Math.min(b[1], p.y - r); b[2] = Math.max(b[2], p.x + r); b[3] = Math.max(b[3], p.y + r); }, sh = l.filter((e) => e.type !== 'text');
+          for (const e of sh.length ? sh : l) if (e.type === 'circle') add(PT(e.c), e.r); else if (e.type === 'text') add(PT(e.p)); else { add(PT(e.a)); add(PT(e.b)); }
+          const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2; for (const id in doc.pts) if (id !== 'O') { doc.pts[id].x -= x; doc.pts[id].y -= y; }
+        }
+        doc = { ...newDoc(), nid: doc.nid, pts: doc.pts, ents: doc.ents, cons: doc.cons };   // レイヤーは 1 枚にまとめる
+        for (const e of l) e.layer = doc.curLayer; for (const id in doc.pts) if (doc.pts[id].layer) doc.pts[id].layer = doc.curLayer;
+        return JSON.parse(snapshot());
+      } finally { doc = keep; }
+    },
     // テンプレートを寸法・拘束つきの図面データにする
     template(id, part) {
       const keep = doc; let out;

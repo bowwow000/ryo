@@ -25,3 +25,7 @@
 @media (pointer: coarse) { #rib-menu .rm-item { padding: 9px 8px; font-size: 14px; } #rib-menu .rm-grip { width: 36px; height: 40px; padding: 10px 8px; } #rib-menu .rm-pin { width: 40px; height: 40px; padding: 11px; } #rib-menu .rm-all { padding: 11px 8px; } }
 #rtip { position: fixed; z-index: 1000; max-width: 280px; padding: 7px 10px; border-radius: 5px; background: #26303a; color: #fff; font-size: 12px; line-height: 1.5; box-shadow: 0 3px 12px rgba(0,0,0,.25); pointer-events: none; }
 #rtip kbd { font: inherit; font-size: 11px; font-weight: 400; background: rgba(255,255,255,.18); border-radius: 3px; padding: 0 5px; margin-left: 4px; } #rtip div { color: #d6dde4; }
+/* 2D と 3D の切り替え（2D はタブの左端、3D・取付確認はロゴの右） */
+.d23 { display: inline-flex; flex: none; align-items: stretch; border: 1px solid #9cb6d8; border-radius: 7px; overflow: hidden; background: #fff; font-size: 13px; line-height: 1; user-select: none; }
+.d23 a, .d23 b { display: grid; place-items: center; min-width: 34px; min-height: 24px; padding: 0 4px; box-sizing: border-box; font-weight: 700; text-decoration: none; }
+.d23 b { background: #1d6ad6; color: #fff; } .d23 a { color: #1d5fbf; cursor: pointer; } .d23 a:hover { background: #e2edfc; } .d23 a:focus-visible { outline: 2px solid #1d6ad6; outline-offset: -2px; }

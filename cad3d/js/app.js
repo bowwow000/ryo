@@ -27,7 +27,7 @@ const IC = {
   move: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>', mirror: '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M9 6L3 18h6z" fill="#dfe6ee"/><path d="M15 6l6 12h-6z"/>',
   pattern: '<path d="M3 3h7v7H3z" fill="#dfe6ee"/><path d="M14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>', combine: '<circle cx="9" cy="12" r="6" fill="#dfe6ee"/><circle cx="15" cy="12" r="6"/>', plane: '<path d="M3 16l5-9h13l-5 9z" fill="#fde6c4"/>',
   measure: '<path d="M3 16L16 3l5 5L8 21z" fill="#fff"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>', section: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M12 4v16l8-4V8z" fill="#f3b7a4"/>', inter: '<path d="M3 3h12v12H3z"/><path d="M9 9h12v12H9z"/><path d="M9 9h6v6H9z" fill="#e0433f"/>',
-  dxf: '<path d="M6 2h8l4 4v16H6z" fill="#fff"/><path d="M12 9v8M9 14l3 3 3-3"/>', tpl: '<rect x="6" y="2" width="12" height="20" rx="1.5" fill="#dfe6ee"/><circle cx="12" cy="8" r="2.3" fill="#fff"/><circle cx="12" cy="15.5" r="3" fill="#fff"/>', lockset: '<path d="M4 2h13v20H4z" fill="#ecdcc5"/><path d="M9 7h8v11H9z" fill="#9db4d1"/><path d="M17 5h2v15h-2z" fill="#6f8db3"/>', fit: '<path d="M5 2h12v20H5z"/><path d="M8 12l3 3 7-8"/>',
+  from2d: '<path d="M3 5h9v9H3z" fill="#fff"/><circle cx="7.5" cy="9.5" r="2"/><path d="M15 9l6 3v6l-5 3-6-3v-1"/><path d="M16 21v-6l5-3M16 15l-3-1.5"/>', dxf: '<path d="M6 2h8l4 4v16H6z" fill="#fff"/><path d="M12 9v8M9 14l3 3 3-3"/>', tpl: '<rect x="6" y="2" width="12" height="20" rx="1.5" fill="#dfe6ee"/><circle cx="12" cy="8" r="2.3" fill="#fff"/><circle cx="12" cy="15.5" r="3" fill="#fff"/>', lockset: '<path d="M4 2h13v20H4z" fill="#ecdcc5"/><path d="M9 7h8v11H9z" fill="#9db4d1"/><path d="M17 5h2v15h-2z" fill="#6f8db3"/>', fit: '<path d="M5 2h12v20H5z"/><path d="M8 12l3 3 7-8"/>',
   export: '<path d="M12 3v11M8 7l4-4 4 4M4 13v7h16v-7"/>', color: '<path d="M12 3a9 9 0 1 0 0 18c2 0 2-1.5 1.5-2.5-.6-1.4.3-2.5 1.8-2.5H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10z" fill="#fff"/><circle cx="7.5" cy="11" r="1.6" fill="#e03131"/><circle cx="11" cy="7" r="1.6" fill="#f5c400"/><circle cx="16" cy="8.5" r="1.6" fill="#1c4fd0"/>', remove: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', eye: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.7"/>', eyeoff: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z" opacity=".35"/><path d="M4 20L20 4"/>',
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${IC[k] || ''}</svg>`;
@@ -64,7 +64,7 @@ const CMD = {
 const RIB = [
   ['作成', [['sketch', 'スケッチ', 'S'], ['extrude', '押し出し', 'E'], ['revolve', '回転'], ['hole', '穴', 'H'], ['mirror', 'ミラー'], ['pattern', 'パターン']]],
   ['修正', [['fillet', 'フィレット', 'F'], ['chamfer', '面取り'], ['shell', 'シェル'], ['combine', '結合'], ['move', '移動', 'M'], ['color', '色', 'A']]],
-  ['構築', [['plane', '平面']]], ['検査', [['measure', '測る', 'I'], ['section', '断面'], ['inter', '干渉']]], ['挿入', [['dxf', 'DXF']]],
+  ['構築', [['plane', '平面']]], ['検査', [['measure', '測る', 'I'], ['section', '断面'], ['inter', '干渉']]], ['挿入', [['from2d', '2Dから'], ['dxf', 'DXF']]],
   ['鍵屋', [['tpl', 'テンプレート'], ['lockset', '扉とケース'], ['fit', '取付確認']]], ['出力', [['export', '3D プリント']]],
 ];
 const NAMES = { sketch: 'スケッチ', extrude: '押し出し', revolve: '回転', hole: '穴', fillet: 'フィレット', chamfer: '面取り', shell: 'シェル', move: '移動', mirror: 'ミラー', pattern: 'パターン', combine: '結合', plane: '平面', lockset: '扉とケース', remove: '削除' };
@@ -338,6 +338,7 @@ const SPECIAL = {
     cmd = { type: 'inter', title: '干渉', html: () => (out.length ? `<p>重なっている所: ${out.length} か所</p>${out.map((o, i) => `<div class="row"><span>${esc(o.t)}<br><small>${fmtNum(o.vol, 2)} mm³</small></span><button data-n="${i}">見る</button></div>`).join('')}` : '<p>ボディどうしの重なりはありません。</p><p class="note">面がぴったり接しているだけの所は、重なりに数えません。</p>'), click: (d) => { if (d.n !== undefined) { view.setTool(out[+d.n].shape, 'cut'); view.setBodies(lastBodies.map((b) => ({ ...b, opacity: 0.25 }))); } } };
     cmdPanel(); if (out.length) cmd.click({ n: 0 });
   },
+  from2d() { from2dDialog(); },
   dxf() { pickFile('.dxf', async (f) => { const sh = importDXF(decodeDXF(await f.arrayBuffer())); const keep = doc; let d, n; try { doc = newDoc(); n = addShapes(sh); d = clone(doc); } finally { doc = keep; } if (!n) { toast('図形が見つかりませんでした'); return; } insert({ type: 'sketch', name: f.name.replace(/\.dxf$/i, ''), plane: { kind: 'origin', p: 'XY' }, doc: d }); commit(); view.home(); toast('DXF をスケッチとして入れました。「押し出し」で立体にできます' + skippedNote(sh)); }); },
   color() {   // ボディを選んで色を押す
     const bs = stateAt(end()).bodies; if (!bs.size) { toast('ボディがありません'); return; }
@@ -355,6 +356,45 @@ const SPECIAL = {
 };
 function insert(f) { const x = { id: D.seq++, ...f }; D.feats.splice(end(), 0, x); if (D.roll !== null) D.roll++; return x; }
 function pickFile(accept, fn) { const i = $('file'); i.accept = accept; i.value = ''; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { await fn(f); } catch (e) { console.error(e); toast('ファイルを読み込めませんでした'); } }; i.click(); }
+
+// ============================================================
+// 2D 版の図面をスケッチとして入れる（2D 版の「3Dへ」と、ここの「2Dから」）
+// ============================================================
+function insert2d(d, name) {
+  insert({ type: 'sketch', name, plane: { kind: 'origin', p: 'XY' }, doc: d }); commit(); view.home();
+  const go = () => {
+    const n = regionsOf(d).length; if (!n) { toast(`「${name}」を入れました。囲まれた所がないので、立体にするには、スケッチを開いて線をつないでください`); return; }
+    startCmd('extrude'); toast(n > 1 ? `「${name}」を入れました。厚みを付ける所をクリックしてください` : `「${name}」を入れました。厚みを入れて「OK」を押してください`);
+  };
+  if (Object.values(d.ents).some((e) => isTextProfile(d, e)) && !textReady()) needText().then(go, go); else go();
+}
+// 2D 版の「3Dへ」で渡された図形を受け取る（1 回だけ）
+function take2d() {
+  let q = null; try { q = JSON.parse(sessionStorage.getItem(TO3D_KEY)); sessionStorage.removeItem(TO3D_KEY); } catch { /* */ } if (!q?.doc?.pts || !q.doc.ents || !q.doc.cons) return;
+  const d = SK.take(q.doc, q.ids); if (d) insert2d(d, q.name || '2D の図面'); else toast('立体にできる線・円・文字がありませんでした');
+}
+const svg2d = (d) => {
+  const P = (id) => d.pts[id], b = [Infinity, Infinity, -Infinity, -Infinity], out = [], add = (x, y) => { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], -y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], -y); };
+  for (const e of Object.values(d.ents)) {
+    if (e.cons) continue;
+    if (e.type === 'circle') { const c = P(e.c); add(c.x - e.r, c.y - e.r); add(c.x + e.r, c.y + e.r); out.push(`M${c.x - e.r} ${-c.y}a${e.r} ${e.r} 0 1 0 ${2 * e.r} 0a${e.r} ${e.r} 0 1 0 ${-2 * e.r} 0`); }
+    else if (e.type === 'line') { const p = P(e.a), q = P(e.b); add(p.x, p.y); add(q.x, q.y); out.push(`M${p.x} ${-p.y}L${q.x} ${-q.y}`); }
+    else if (e.type === 'arc') { const c = P(e.c), p = P(e.a), q = P(e.b), r = G.dist(c, p), w = G.wrap2pi(G.ang(G.sub(q, c)) - G.ang(G.sub(p, c))); add(p.x, p.y); add(q.x, q.y); out.push(`M${p.x} ${-p.y}A${r} ${r} 0 ${w > Math.PI ? 1 : 0} 0 ${q.x} ${-q.y}`); }
+  }
+  if (!out.length) return '<svg viewBox="0 0 24 24"><text x="12" y="17" font-size="15" text-anchor="middle">あ</text></svg>';
+  const m = Math.max(b[2] - b[0], b[3] - b[1], 1) * 0.05; return `<svg viewBox="${b[0] - m} ${b[1] - m} ${b[2] - b[0] + 2 * m} ${b[3] - b[1] + 2 * m}"><path d="${out.join('')}" fill="none" stroke="#1d4f91" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>`;
+};
+function from2dDialog() {
+  if (!SK) { toast('準備中です。少し待ってからもう一度押してください'); return; }
+  const js = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, l = [];
+  for (const t of js(TABS2D_KEY)?.tabs || []) {
+    const d = js(TABS2D_KEY + '.' + t.id); if (!d?.pts || !d.ents || !d.cons) continue; const name = t.name || '図面', all = SK.take(clone(d)); if (!all) continue; l.push({ name, d: all });
+    const by = (d.layers || []).filter((y) => y.visible !== false && !y.frame).map((y, i) => [y, SK.take(clone(d), Object.values(d.ents).filter((e) => (e.layer || d.layers[0].id) === y.id).map((e) => e.id))]).filter((x) => x[1]);
+    if (by.length > 1) for (const [y, q] of by) l.push({ name: `${name} / ${y.name}`, d: q });
+  }
+  dlg.innerHTML = `<h3>2D の図面を入れる</h3><p class="note">2D 版で開いている図面（タブ）を、寸法ごとスケッチとして入れます。レイヤーが分かれている図面は、レイヤーごとにも選べます。2D の図面は変わりません。</p><div class="grid">${l.map((x, i) => `<button data-i="${i}">${svg2d(x.d)}<span>${esc(x.name)}</span></button>`).join('') || '<p class="note">使える図面がありません。2D 版で形を描いてから、もう一度開いてください。</p>'}</div><div class="btns"><button class="cancel">閉じる</button></div>`;
+  dlg.querySelector('.grid').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b) return; dlg.close(); insert2d(l[+b.dataset.i].d, l[+b.dataset.i].name); }); dlg.showModal();
+}
 
 // ============================================================
 // スケッチ（2D 版の画面を立体の上に重ねて使う）
@@ -598,7 +638,14 @@ const saveFile = () => { save(JSON.stringify(D), D.name + '.lsc3', 'application/
 const reset = (d) => { if (cmd) endCmd(false, true); sect = null; sel = []; D = d; commit(); view.home(); };
 const openDesign = async (f) => { const s = await f.text(), d = load(s); if (!d) { let q = null; try { q = JSON.parse(s); } catch { /* */ } toast(q?.pts && q.ents ? 'これは 2D 版の図面（.lsc2）です。LOCKSMITHCAD（2D）で開いてください' : 'LOCKSMITHCAD 3D のファイルではありません'); return; } reset(d); };
 const openFile = () => pickFile(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? '' : '.lsc3', openDesign);
-$('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => { if (!D.feats.length || confirm('今のデザインを閉じて新しく始めますか？（必要なら先に「保存」してください）')) reset(blank()); }], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ['2D 版を開く', () => { location.href = '../cad/'; }], null, ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
+$('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => { if (!D.feats.length || confirm('今のデザインを閉じて新しく始めますか？（必要なら先に「保存」してください）')) reset(blank()); }], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ['2D 版に切り替える', go2d], null, ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
+// 2D 版へ切り替える。デザインはブラウザに残る。描きかけのスケッチは、終了して残してから移る
+function go2d() {
+  if (sketching && !document.body.classList.contains('sketching')) return;   // 正面を向いている途中
+  if (cmd?.feat) { toast(`「${cmd.title || NAMES[cmd.type]}」の途中です。「OK」か「キャンセル」を押してから切り替えてください`); return; }
+  if (sketching) finishSketch(); location.href = '../cad/';
+}
+$('b-2d').addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); go2d(); });
 function openManual() { window.open('manual.pdf', '_blank', 'noopener'); }
 window.addEventListener('keydown', (e) => { if (e.key !== 'F1') return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) openManual(); }, true);
 function exportFile(kind, ids) {
@@ -620,7 +667,7 @@ function helpDialog() {
 // ============================================================
 let toastT = 0; function toast(s) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 4200); }
 // 上のメニューは 2D 版と同じ部品（cad/js/ribbon.js）。その部品が使う名前をここで渡す
-const RIB_TIP = { measure: '2 点をクリックして距離を測る', section: '切った断面を見る（形は変わりません）', inter: 'ボディどうしの重なりを探す', dxf: 'DXF をスケッチとして読み込む', color: 'ボディに色を付ける', tpl: 'エスカッションなどの板を寸法つきで作る', lockset: '扉と錠前ケースを置く', fit: '扉・ケース・板を重ねて取付を確かめる', export: 'STL・3MF・STEP で書き出す' };
+const RIB_TIP = { measure: '2 点をクリックして距離を測る', section: '切った断面を見る（形は変わりません）', inter: 'ボディどうしの重なりを探す', dxf: 'DXF をスケッチとして読み込む', from2d: '2D 版で開いている図面を、寸法ごとスケッチとして入れる', color: 'ボディに色を付ける', tpl: 'エスカッションなどの板を寸法つきで作る', lockset: '扉と錠前ケースを置く', fit: '扉・ケース・板を重ねて取付を確かめる', export: 'STL・3MF・STEP で書き出す' };
 Object.assign(globalThis, {
   $: (q, el = document) => el.querySelector(q), EMBED: false, SETTINGS_KEY: KEY.replace(/design$/, 'settings'), icon, toast, closeMenu, escHtml: esc,
   safeJSON: (t) => { try { return JSON.parse(t); } catch { return null; } },
@@ -651,7 +698,7 @@ try {
   view = new View(cv, $('viewcube')); view.onturn = () => { if (cmd?.feat?.edges && !drag) arrow(); }; view.onframe = () => { const a = view.arrow, b = $('dimbox'); if (!a || b.hidden) return; const s = view.screen(V.add(a.p, V.mul(a.dir, a.d + (a.d < 0 ? -1 : 1) * 40 * view.mmPerPx * view.stretch()))); const o = view.screen(V.add(a.p, V.mul(a.dir, a.d))); b.classList.toggle('left', s[0] < o[0] - 4); b.style.left = s[0] + 'px'; b.style.top = s[1] + 'px'; };
   listen(); try { rebuild(); } catch (e) { console.error(e); toast('前回のデザインを開けなかったので、新しく始めます'); D = blank(); rebuild(); }
   view.home(0); $('busy').hidden = true;
-  const fr = $('sk'), src = `../cad/?embed=1&v=${ver?.[1] ? ver[0].slice(2) : ''}`; let tries = 0; fr.hidden = false; fr.addEventListener('load', () => { SK = fr.contentWindow.SKETCH || null; if (!sketching && document.activeElement === fr) cv.focus(); if (!SK) { if (tries++ < 3) setTimeout(() => { fr.src = src + '&r=' + tries; }, 800 * tries); else toast('スケッチ画面を読み込めませんでした。ページを読み込み直してください'); } }); fr.src = src;
+  const fr = $('sk'), src = `../cad/?embed=1&v=${ver?.[1] ? ver[0].slice(2) : ''}`; let tries = 0; fr.hidden = false; fr.addEventListener('load', () => { SK = fr.contentWindow.SKETCH || null; if (SK && !sketching && !cmd) take2d(); if (!sketching && document.activeElement === fr) cv.focus(); if (!SK) { if (tries++ < 3) setTimeout(() => { fr.src = src + '&r=' + tries; }, 800 * tries); else toast('スケッチ画面を読み込めませんでした。ページを読み込み直してください'); } }); fr.src = src;
   window.cad3d = { K, get D() { return D; }, get view() { return view; }, get cmd() { return cmd; }, get SK() { return SK; }, get hist() { return hist; }, get sel() { return sel; }, stateAt, end, startCmd, okCmd, endCmd, exportFile, reset, blank, load, TPL, addTemplate, regionsOf };   // 動作確認用
   // アプリとしてインストール（PWA）・ネットがなくても開けるように。形の計算部品を読み終えてから始める（二重に取りに行かない）。
   // スケッチ画面は 2D 版なので、2D 版の分も入れておく
