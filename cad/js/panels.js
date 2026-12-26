@@ -38,6 +38,16 @@ function pzScan() {
 }
 pzSeen.observe(stage); new MutationObserver(pzScan).observe(stage, { childList: true }); pzScan();
 
+// ---------- レイヤーの一覧だけの高さ ----------
+(() => {
+  const list = $('#layer-list'), g = document.createElement('div'); g.id = 'lay-grip'; g.title = 'つかんで、レイヤーの一覧の高さを変える（ダブルクリックで元の高さ）'; list.after(g);
+  const show = () => { const h = +pzLoad().lay?.h; list.style.height = h > 0 ? `${Math.max(54, h)}px` : ''; list.style.maxHeight = h > 0 ? 'none' : ''; };
+  let d = null; const end = () => { d = null; g.classList.remove('on'); };
+  g.addEventListener('pointerdown', (ev) => { if (ev.button) return; ev.preventDefault(); g.setPointerCapture(ev.pointerId); d = { y: ev.clientY, h: list.offsetHeight }; g.classList.add('on'); });
+  g.addEventListener('pointermove', (ev) => { if (!d || (!d.moved && Math.abs(ev.clientY - d.y) < 3)) return; d.moved = true; pzSave((v) => { v.lay = { h: Math.round(Math.max(54, Math.min(stage.clientHeight, d.h + ev.clientY - d.y))) }; }); show(); });
+  g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end); g.addEventListener('dblclick', () => { pzSave((v) => { delete v.lay; }); show(); }); show();
+})();
+
 // ---------- パレットの設定を閉じる ----------
 (() => {
   const secs = [...document.querySelectorAll('#palette section')].filter((s) => !s.querySelector('.lay-head')), name = (s) => s.querySelector('h3').dataset.fold, all = document.createElement('button');
