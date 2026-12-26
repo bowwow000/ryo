@@ -2,7 +2,7 @@
 // ============================================================
 // 系統図の操作: 記号を置く・配線でつなぐ・凡例・配線種（データと描き方は keito.js）
 // ============================================================
-let ktPick = { ...KT_SYMS[0].items[0] }, ktCab = 'c1', ktLastTo = '';   // 最後に選んだ記号・配線種・行き先
+let ktPick = { ...KT_SYMS[0].items[0] }, ktCab = 'c1', ktLastTo = '';   // 最後に選んだ記号（練習の始めだけ null = まだ選んでいない）・配線種・行き先
 
 // ---------- ほかの機能から呼ばれるもの ----------
 // 記号が消えたら、つないでいた配線も消す
@@ -126,7 +126,7 @@ TOOLS.ktsym = () => {
     const mine = ktUsed().syms.map(({ k, t, n, m, old, nl, kb }) => ({ k, t, n, m, ...(old ? { old } : {}), ...(nl ? { nl } : {}), ...(kb ? { kb } : {}) })), gs = [...(mine.length ? [{ group: 'この図面で使った記号', items: mine }] : []), ...KT_SYMS]; list = gs.flatMap((g) => g.items); let i = 0;
     const top = $('#kt-bar .kt-l')?.scrollTop || 0;
     const d = ktBar(`<h4>記号を選ぶ</h4><div class="kt-l">${gs.map((g) => `<h5>${g.group}</h5><div class="kt-g">${g.items.map((s) => `<button type="button" data-i="${i++}" title="${escHtml([s.n, s.m, s.old ? '点線' : ''].filter(Boolean).join('・'))}">${ktSymSvg(s)}<span>${escHtml(s.n || s.t)}${s.m ? `<small>${escHtml(s.m)}</small>` : ''}</span></button>`).join('')}</div>`).join('')}</div>`);
-    const mark = () => { let hit = false; for (const b of d.querySelectorAll('button')) { const on = !hit && ktKey(list[b.dataset.i]) === ktKey(ktPick); hit ||= on; b.setAttribute('aria-pressed', on); } };
+    const mark = () => { let hit = false; for (const b of d.querySelectorAll('button')) { const on = !hit && !!ktPick && ktKey(list[b.dataset.i]) === ktKey(ktPick); hit ||= on; b.setAttribute('aria-pressed', on); } };
     d.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) { ktPick = { ...list[b.dataset.i] }; mark(); cv.focus(); } }); mark(); d.querySelector('.kt-l').scrollTop = top;
   };
   return {
@@ -136,9 +136,10 @@ TOOLS.ktsym = () => {
     down(ev, sx, sy) {
       if (ev.button !== 0) return; const q = ktAlign(toW(sx, sy)), at = toS(q);
       if (ktSymHit(at.x, at.y)) { toast('そこには記号があります。少し離して置いてください'); return; }
+      if (!ktPick) { toast('先に、左の欄で記号を選んでください'); return; }
       if (commit(() => { ktAddSym(ktPick, q); })) bar();
     },
-    draw() { if (cur && mouse.inside) { ctx.globalAlpha = 0.7; ktDraw({ ...ktPick, type: 'sym' }, COL.preview, false, cur); } },
+    draw() { if (cur && ktPick && mouse.inside) { ctx.globalAlpha = 0.7; ktDraw({ ...ktPick, type: 'sym' }, COL.preview, false, cur); } },
   };
 };
 function ktSymDialog(id) {

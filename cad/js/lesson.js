@@ -131,7 +131,7 @@ const lsKt = (n) => Object.values(doc.ents).filter((e) => e.type === 'sym' && e.
 const lsKtC = (e) => { const s = ktShape(e); return { k: 'c', w: PT(e.p), r: Math.hypot(s.w, s.h) / 2 * ktZ(), t: e.n }; };
 const lsKtZ = (x, y) => ({ k: 'z', w: { x, y }, dx: 0.01, dy: 0, t: 'この辺りをクリック' });   // dx = 画面からはみ出すときは、画面の中へ寄せる
 const lsKtTied = (a, b) => { const has = (n, p) => lsKt(n).some((e) => e.p === p); return Object.values(doc.ents).find((e) => e.type === 'wire' && e.sb && ((has(a, e.a) && has(b, e.b)) || (has(b, e.a) && has(a, e.b)))); };
-const lsKtPut = (n, at) => { if (tool.name === 'ktsym' && ktPick.n !== n) { const b = [...document.querySelectorAll('#kt-bar .kt-g button')].find((x) => x.querySelector('span').textContent === n); if (b) return { el: b, say: `左の欄で「${n}」を押す` }; } return { b: 'ktsym', m: [at] }; };
+const lsKtPut = (n, at) => { if (tool.name === 'ktsym' && ktPick?.n !== n) { const b = [...document.querySelectorAll('#kt-bar .kt-g button')].find((x) => x.querySelector('span').textContent === n); if (b) return { el: b, say: `左の欄で「${n}」を押す` }; } return { b: 'ktsym', m: [at] }; };
 // どちらの記号から押してもよい
 const lsKtWire = (a, b) => { const A = lsKt(a)[0], B = lsKt(b)[0], on = tool.name === 'ktwire' && tool.n, rev = on && tool.from === B.id; if (on && tool.from !== A.id && !rev) return { say: '別の所から引き始めています。Esc を押してやり直す' }; return { b: 'ktwire', i: on ? 1 : 0, m: rev ? [lsKtC(B), lsKtC(A)] : [lsKtC(A), lsKtC(B)] }; };
 // 色分けの練習で、次に塗る物。左の欄と右のパレットに隠れていない物を先に
@@ -152,6 +152,7 @@ function startLesson(n) {
   stopLesson(); setTool('select'); const l = LESSONS[n];
   if (isBlankDoc()) { useTabFor(`練習 ${l.level}`); renderTabs(); } else newTab(`練習 ${l.level}`);
   if (l.setup) { doc = newDoc(); l.setup(); solveAll(); undoStack.length = redoStack.length = 0; }
+  if (l.id === 'k1') ktPick = null;   // 記号を選ぶ所から練習する
   reanalyze(); renderLayers(); autosave(); if (l.setup) { fitView(); if (l.zoom) view.s = Math.min(view.s, l.zoom); } redraw();
   if (innerWidth <= 640) $('#palette').classList.add('collapsed');   // スマホでは、右の欄が図面を隠すので閉じる
   const box = document.createElement('section'); box.id = 'lesson'; box.setAttribute('aria-label', `練習 ${l.level}`); cv.parentElement.appendChild(box);
