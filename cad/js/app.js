@@ -1492,6 +1492,7 @@ TOOLS.line = () => {
       if (res.e === chain.first) T.reset(); else { chain.cur = res.e; chain.prev = res.id; }
     },
     enter() { if (chain && pv) T.place(); },
+    get drawn() { return !!chain?.prev; },   // 1 本でも引いたあとの Esc は「選択」に戻る（引いた線をすぐ選べる）。始点だけなら、始点をやめる。右クリックは区切るだけ
     esc() { if (chain) { T.reset(); redraw(); return true; } return false; },
     dbl() { T.reset(); redraw(); },
     draw() {
@@ -3314,7 +3315,7 @@ window.addEventListener('keydown', (ev) => {
   if (hud.isOpen() && /^[0-9.\-(]$/.test(k)) { ev.preventDefault(); hud.typeStart(k); return; }
   if (k === 'Tab' && hud.isOpen()) { ev.preventDefault(); hud.inputs[0].focus(); return; }
   if (k === 'Escape') {
-    if (tool && tool.esc && tool.esc()) return;
+    const drawn = tool?.drawn; if (tool && tool.esc && tool.esc() && !drawn) return;
     if (tool && tool.name !== 'select') setTool('select');
     else { sel.clear(); redraw(); }
     return;
