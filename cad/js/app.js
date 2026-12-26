@@ -31,7 +31,7 @@ function saveSettings() { if (EMBED) return; try { localStorage.setItem(SETTINGS
 
 const COL = {
   bg: '#fbfcfd', grid1: '#eef1f5', grid2: '#dde3ea', axisX: '#e46a6a', axisY: '#45ad65',
-  free: '#1d6ad6', full: '#16191d', cons: '#e0861b', sel: '#00a2ff', hover: '#6fb8ff',
+  free: '#1d6ad6', freeHalo: '#bfd4f2', full: '#16191d', cons: '#e0861b', sel: '#00a2ff', hover: '#6fb8ff',
   dim: '#30363d', refDim: '#6b7785', text: '#16191d', hatch: '#5d6b7a', preview: '#1d6ad6', fixed: '#c0392b', trim: '#e5242b', snap: '#ff8a00',
 };
 
@@ -498,7 +498,18 @@ function render() {
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const rank = (e) => (e.type === 'hatch' ? 0 : e.cons ? 1 : 2);
   const order = Object.values(doc.ents).sort((a, b) => rank(a) - rank(b));
+  // レイヤーの色で表示しているとき: まだ動く線を青くふちどる（位置が決まると消える）。ハッチングの上、線の下にまとめて描く
+  const halos = () => {
+    ctx.setLineDash([]); ctx.strokeStyle = COL.freeHalo; ctx.lineWidth = 7;
+    for (const e of order) {
+      if (!['line', 'circle', 'arc'].includes(e.type) || isFull(e)) continue; const lay = entLayer(e), k = 'e:' + e.id;
+      if (lay.visible === false || lay.frame || sel.has(k) || hoverKey === k || hl.has(k)) continue;
+      ctx.globalAlpha = lay.locked ? 0.4 : 1; tracePath(e); ctx.stroke();
+    }
+  };
+  let haloed = !settings.layerColor || !settings.freeMark;
   for (const e of order) {
+    if (!haloed && e.type !== 'hatch') { haloed = true; halos(); }
     const k = 'e:' + e.id;
     const lay = entLayer(e);
     if (lay.visible === false) continue;

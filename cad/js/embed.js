@@ -12,6 +12,9 @@ if (EMBED) {
   const COLOR_KEY = 'sketchcad.embed.layerColor', colorBox = document.querySelector('[data-setting="layerColor"]');
   const skColor = () => { let v = null; try { v = localStorage.getItem(COLOR_KEY); } catch { /* */ } colorBox.checked = settings.layerColor = v ? v === '1' : doc.layers.filter((l) => !l.frame).length > 1; };
   colorBox.addEventListener('change', () => { try { localStorage.setItem(COLOR_KEY, colorBox.checked ? '1' : '0'); } catch { /* */ } });
+  // まだ動く線のふちどりは、スケッチでは最初からオン（2D 版は、取り込んだ図面が青くなるので最初はオフ。設定も別）
+  const MARK_KEY = 'sketchcad.embed.freeMark', markBox = document.querySelector('[data-setting="freeMark"]'); settings.freeMark = true; try { settings.freeMark = localStorage.getItem(MARK_KEY) !== '0'; } catch { /* */ } markBox.checked = settings.freeMark;
+  markBox.addEventListener('change', () => { try { localStorage.setItem(MARK_KEY, markBox.checked ? '1' : '0'); } catch { /* */ } });
   const lay0 = renderLayers; renderLayers = function () { lay0(); const was = settings.layerColor; skColor(); if (was !== settings.layerColor) redraw(); };
   window.SKETCH = {
     onview: null,
