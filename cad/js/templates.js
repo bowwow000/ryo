@@ -12,12 +12,13 @@ const ESC_RULE = { cornerR: 5, screwEdge: 10, screwD: 4, screwCsk: 6, screwNote:
 const TEMPLATES = [...(typeof ESC_DATA !== 'undefined' ? ESC_DATA : []), ...(typeof STRIKE_DATA !== 'undefined' ? STRIKE_DATA : []), ...(typeof CASE_TPL !== 'undefined' ? CASE_TPL : [])];
 
 // 「caseLA@38」= LA のバックセット 38
-function templateById(id) { const [k, bs] = String(id).split('@'), t = TEMPLATES.find((x) => x.id === k); return bs ? caseVariant(t, bs) : t; }
+function templateById(id) { const [k, bs] = String(id).split('@'), t = allTpls().find((x) => x.id === k); return bs ? caseVariant(t, bs) : t; }
 const tplBs = new Map();   // 錠ケースごとに、前に選んだバックセット
 const tplPick = (t) => (tplBs.has(t.id) ? caseVariant(t, tplBs.get(t.id)) : t);
 
 // t を今の図面に描く。opt.at = 左下の位置（省略で原点にくっつけて完全拘束）。戻り値: 作った図形の id
 function buildTemplate(t, opt = {}) {
+  if (t.my) return buildMy(t, opt.at);
   const made = [];
   const ox = opt.at ? opt.at.x : 0, oy = opt.at ? opt.at.y : 0;
   const P = (x, y, extra) => addPt(ox + x, oy + y, extra);
@@ -519,6 +520,7 @@ function templateShapes(t) {
     out = [];
     for (const k in doc.ents) {
       const e = doc.ents[k];
+      if (isKt(e)) { for (const [a, b] of ktParts(e).lines) out.push({ t: 'l', a: { ...a }, b: { ...b } }); continue; }
       if (e.cons || !['line', 'circle', 'arc'].includes(e.type)) continue;
       if (e.type === 'line') out.push({ t: 'l', a: { ...PT(e.a) }, b: { ...PT(e.b) } });
       else { const g = arcInfo(e); out.push({ t: e.type === 'circle' ? 'c' : 'a', c: { ...g.c }, r: g.r, a0: g.a0, a1: g.a1 }); }
@@ -558,22 +560,22 @@ function drawTemplatePreview(cvs, t, extra = []) {
 // ---------- テンプレートを選ぶ画面 ----------
 function templateDialog() {
   closeNewDialog();
-  if (!TEMPLATES.length) { toast('テンプレートがありません'); return; }
+  let all = allTpls(); const base = () => all.filter((t) => !tplCls || tplClsOf(t) === tplCls);
   const dlg = document.createElement('div'); dlg.id = 'new-dlg';
   const size = (t) => t.outline.type === 'circle' ? `φ${t.outline.D}` : t.outline.type === 'taper' ? `${t.outline.Wt}/${t.outline.W}×${t.outline.H}` : `${t.outline.W}×${t.outline.H}`;
   dlg.innerHTML = `<form class="tpl">
     <h3>テンプレート</h3>
-    ${tplMakerSelect(TEMPLATES)}
+    ${tplTabsHtml()}${tplMakerSelect(all)}${myBarHtml()}
     <input name="q" placeholder="絞り込み（例: AU、LA、BS38、90×250、φ55）" autocomplete="off">
     <div class="tpl-body"><div class="tpl-list"></div><div class="tpl-prev"><canvas></canvas><p class="tpl-prev-name">カーソルを乗せると形を表示</p><label class="tpl-bs" hidden>バックセット <select name="bs"></select></label><label class="tpl-bs tpl-trim" hidden>外装 <select name="trim"></select></label></div></div>
-    <p class="note">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL の品と錠ケースは図面どおり）。寸法はあとから変えられます。</p>
+    <p class="note tpl-rule">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL の品と錠ケースは図面どおり）。寸法はあとから変えられます。</p>
     <div class="btns"><button type="button" class="cancel">閉じる</button><button type="button" class="new">新しい図面で開く</button><button type="submit" class="ok">今の図面に追加</button></div>
   </form>`;
   document.body.appendChild(dlg);
   const form = dlg.querySelector('form'), list = dlg.querySelector('.tpl-list');
   const pcv = dlg.querySelector('.tpl-prev canvas'), pname = dlg.querySelector('.tpl-prev-name');
   let cur = null, shown = null;
-  const trimBox = dlg.querySelector('.tpl-trim'), bsBox = dlg.querySelector('.tpl-bs'), pick = (id) => tplPick(TEMPLATES.find((t) => t.id === id)).id;
+  const trimBox = dlg.querySelector('.tpl-trim'), bsBox = dlg.querySelector('.tpl-bs'), pick = (id) => tplPick(all.find((t) => t.id === id)).id;
   // 絞り込みの言葉。「38」「BS38」「LA 38」の数字は、錠ケースではバックセットとして探す（bs = その値）
   const words = () => form.q.value.trim().toLowerCase().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[xｘ]/g, '×').replace(/(^|\s)(?:bs|バックセット)\s*(?=\d)/g, '$1bs').split(/\s+/).filter(Boolean);
   const wantBs = (t) => { const w = words().map((x) => /^(?:bs)?(\d+)$/.exec(x)).find(Boolean); return w && t.lock && t.lock.sets && t.lock.sets.some((v) => v[0] === +w[1]) ? +w[1] : null; };
@@ -581,7 +583,7 @@ function templateDialog() {
   // 錠ケースの名前: 代表の値だけ書くと「それしかない」と読めるので、選べるバックセットを全部並べる
   const rowName = (t) => (!t.lock ? escHtml(t.name) : `${escHtml(t.lock.name)} <em>BS ${t.lock.sets ? t.lock.sets.map((v) => `<button type="button" data-bs="${v[0]}" class="${t.id === cur && tplPick(t).lock.bs === v[0] ? 'on' : ''}" title="バックセット ${v[0]} を選ぶ">${v[0]}</button>`).join('') : `${t.lock.bs} のみ`}</em>`);
   const show = (id) => {
-    const t0 = id && TEMPLATES.find((x) => x.id === id), t = t0 && (id !== cur && wantBs(t0) ? caseVariant(t0, wantBs(t0)) : tplPick(t0)), sets = t && id === cur && t.lock && t.lock.sets;
+    const t0 = id && all.find((x) => x.id === id), t = t0 && (id !== cur && wantBs(t0) ? caseVariant(t0, wantBs(t0)) : tplPick(t0)), sets = t && id === cur && t.lock && t.lock.sets;
     bsBox.hidden = !sets; if (sets) form.bs.innerHTML = sets.map((v) => `<option value="${v[0]}" ${v[0] === t.lock.bs ? 'selected' : ''}>${v[0]} mm</option>`).join('');
     const trims = t && t.lock ? caseTrims(t.lock) : [], tr = trims.length ? trimOf(t.lock) : null, key = t && t.id + '/' + (tr ? tr.key : '');
     trimBox.hidden = !(trims.length && id === cur); if (!trimBox.hidden) form.trim.innerHTML = `<option value="">描かない</option>${trims.map((o) => `<option value="${o.key}" ${tr === o || (tr && tr.key === o.key) ? 'selected' : ''}>${escHtml(o.label)}</option>`).join('')}`;
@@ -591,27 +593,42 @@ function templateDialog() {
   };
   const relabel = tplFoldInit(list, form.querySelector('.tpl-fold'), () => !!form.q.value.trim());
   // 「38」で探して選んだら、バックセットも 38 にする
-  const useBs = () => { const t = cur && TEMPLATES.find((x) => x.id === cur), v = t && wantBs(t); if (v) tplBs.set(cur, v); };
+  const useBs = () => { const t = cur && all.find((x) => x.id === cur), v = t && wantBs(t); if (v) tplBs.set(cur, v); };
   const render = () => {
     const w = words(), q = w.length;
-    const hit = TEMPLATES.filter((t) => tplMakerHit(t) && w.every((x) => hay(t).includes(x)));
+    const hit = base().filter((t) => tplMakerHit(t) && w.every((x) => hay(t).includes(x)));
     for (const b of dlg.querySelectorAll('.new, .ok')) b.disabled = tplEdit;
     if (cur && (tplEdit || !hit.some((t) => t.id === cur && tplShown(t)))) { cur = null; show(null); }   // 見えていないものを入れないように
-    list.innerHTML = tplGroups(hit, (t) => `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${rowName(t)}</span>${t.lock ? '' : `<b>${size(t)}</b>`}${t.memo ? `<i title="${escHtml(t.memo)}">※</i>` : ''}</label>`, !!q) || '<p class="note">見つかりません</p>';
+    list.innerHTML = tplGroups(hit, (t) => `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${rowName(t)}</span>${t.lock ? '' : `<b>${size(t)}</b>`}${t.memo ? `<i title="${escHtml(t.memo)}">※</i>` : ''}${t.my && tplCls === 'my' ? myRowHtml(t, hit.indexOf(t), hit.length, !q) : ''}</label>`, !!q) || `<p class="note">${tplCls === 'my' && !q ? 'まだありません。図面で図形を選んでから、上の「選んだ図形を登録」か、右クリックの「テンプレートに登録…」を押してください。' : '見つかりません'}</p>`;
     relabel();
     list.querySelectorAll('input[name=t]').forEach((r) => r.addEventListener('change', () => { cur = r.value; useBs(); render(); show(cur); }));
     list.querySelectorAll('button[data-bs]').forEach((b) => b.addEventListener('click', (ev) => { ev.preventDefault(); cur = b.closest('label').querySelector('input').value; if (b.classList.contains('on')) return; tplBs.set(cur, +b.dataset.bs); render(); show(cur); }));   // 選んだ値をもう一度押したときは描き直さない（描き直すと dblclick が届かない）
     list.querySelectorAll('label').forEach((l) => l.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse') show(l.querySelector('input').value); }));
   };
+  // 部材・製品・カスタムの切り替え。メーカーの欄は、その中にあるものだけにする
+  const tabs = dlg.querySelector('.tpl-tabs'), bar = dlg.querySelector('.my-bar'), nSel = [...sel].filter((k) => k[0] === 'e').length;
+  const setCls = (v) => {
+    tplCls = v; tplAll = base(); tplEdit = false; if (tplMaker && !tplAll.some((t) => tplMakerOf(t) === tplMaker)) tplMaker = form.maker.value = '';
+    for (const b of tabs.children) b.setAttribute('aria-pressed', b.dataset.cls === v); for (const o of form.maker.options) o.hidden = !!o.value && !tplAll.some((t) => tplMakerOf(t) === o.value);
+    form.maker.parentElement.style.display = v === 'my' ? 'none' : 'flex'; bar.hidden = v !== 'my'; dlg.querySelector('.tpl-rule').hidden = v === 'my'; bar.querySelector('.my-add').disabled = !nSel; bar.querySelector('span').textContent = nSel ? `${nSel} 個の図形を選んでいます` : '先に、図面で図形を選んでください';
+    list.scrollTop = 0; render();
+  };
+  tabs.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) setCls(b.dataset.cls); });
+  bar.querySelector('.my-add').addEventListener('click', myAddDialog);
+  list.addEventListener('click', (ev) => {
+    const b = ev.target.closest('.my-b button'); if (!b) return; ev.preventDefault(); const id = b.closest('label').querySelector('input').value, mv = b.dataset.mv;
+    if (!myRowAct(id, mv)) return; const top = list.scrollTop; all = allTpls(); setCls('my'); list.scrollTop = top;
+    if (+mv) { const s = `input[value="${id}"]`, r = list.querySelector(s)?.closest('label'); (r?.querySelector(`[data-mv="${mv}"]:enabled`) || r?.querySelector('[data-mv]:enabled'))?.focus(); }
+  });
   let before = null, tap = null;   // 1 つ前と今回に押したもの。見出し → 品 と続けて押したときを、品のダブルクリックと間違えない
   list.addEventListener('click', (ev) => { if (ev.target.tagName === 'INPUT' && ev.detail === 0) return; before = tap; tap = ev.target.closest('label')?.querySelector('input').value || null; }, true);
-  list.addEventListener('dblclick', (ev) => { if (tplEdit) return; const v = ev.target.closest('label')?.querySelector('input').value; if (v && v === before && v === tap) { cur = v; insertTemplate(pick(cur), false); } });
+  list.addEventListener('dblclick', (ev) => { if (tplEdit || ev.target.closest('.my-b')) return; const v = ev.target.closest('label')?.querySelector('input').value; if (v && v === before && v === tap) { cur = v; insertTemplate(pick(cur), false); } });
   form.bs.addEventListener('change', () => { tplBs.set(cur, +form.bs.value); render(); show(cur); });
   form.trim.addEventListener('change', () => { trimPick = form.trim.value; show(cur); });
   form.q.addEventListener('input', () => { useBs(); render(); if (cur) show(cur); });
   form.maker.addEventListener('change', () => { tplMaker = form.maker.value; list.scrollTop = 0; render(); });
   list.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') show(cur); });   // 外れたら選んでいるものに戻す
-  render();
+  setCls(tplCls);
   dlg.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') closeNewDialog(); });
   dlg.querySelector('.cancel').addEventListener('click', closeNewDialog);
   dlg.addEventListener('pointerdown', (ev) => { if (ev.target === dlg) closeNewDialog(); });
@@ -643,8 +660,8 @@ function insertTemplate(id, newTab) {
     let ok = false;
     try {
       doc = newDoc(); fileName = t.name;
-      const at = templateSpot(t), l = layerByName(lname, freeLayerColor()); doc.curLayer = l.id;
-      buildTemplate(t, { at }); if (trim) addTrim(t.lock, trim, at, l.id); cleanup(); solveAll(); ok = true;
+      const at = templateSpot(t), l = t.my ? null : layerByName(lname, freeLayerColor()); if (l) doc.curLayer = l.id;
+      const m = buildTemplate(t, { at }); if (t.my) doc.curLayer = entLayer(ENT(m[0])).id; if (trim) addTrim(t.lock, trim, at, l.id); cleanup(); solveAll(); ok = true;
     } catch (e) { console.error(e); toast('作れませんでした: ' + e.message); }
     if (!ok) { restore(before); reanalyze(); redraw(); return; }
     sel.clear(); if (fresh) autosave(); else pushUndo(before);
@@ -657,6 +674,7 @@ function insertTemplate(id, newTab) {
   const keep = doc.curLayer;
   let name = lname; for (let k = 2; doc.layers.some((l) => l.name === name); k++) name = lname + ' (' + k + ')';
   const ok = commit(() => {
+    if (t.my) { made = buildTemplate(t, { at }); name = entLayer(ENT(made[0])).name; return; }
     const l = layerByName(name, freeLayerColor()); doc.curLayer = l.id;
     made = buildTemplate(t, { at }); if (trim) made.push(...addTrim(t.lock, trim, at, l.id));
     doc.curLayer = keep;

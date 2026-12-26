@@ -266,6 +266,9 @@ button { font: inherit; color: inherit; }
 #tidy-opts .cmp-row span { white-space: nowrap; }
 #tidy-opts .cmp-row input[type=number] { width: 64px; font-size: 12px; }
 #new-dlg form.tpl { width: 720px; max-width: calc(100vw - 24px); }
+.tpl-tabs { display: flex; margin: 0 0 8px; border: 1px solid #cfd6de; border-radius: 6px; overflow: hidden; } .tpl-tabs button { flex: 1; margin: 0; padding: 7px 4px; border: 0; border-left: 1px solid #cfd6de; border-radius: 0; background: #fff; color: #33404d; font: inherit; font-size: 13px; cursor: pointer; } .tpl-tabs button:first-child { border-left: 0; } .tpl-tabs button[aria-pressed="true"] { background: #1b63c6; color: #fff; font-weight: 600; }
+.my-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 12px; color: var(--sub); } .my-bar[hidden] { display: none; } .my-bar button { font: inherit; font-size: 13px; padding: 7px 12px; border: 1px solid #1b63c6; border-radius: 4px; background: #fff; color: #1b63c6; cursor: pointer; } .my-bar button:disabled { opacity: .45; cursor: default; }
+#new-dlg .tpl-list .my-b { flex: none; display: inline-flex; gap: 3px; } .my-b button { font: inherit; font-size: 11px; min-width: 24px; margin: 0; padding: 3px 5px; border: 1px solid #cfd6de; border-radius: 4px; background: #fff; color: #33404d; cursor: pointer; } .my-b button:disabled { opacity: .3; cursor: default; } @media (pointer: coarse) { .my-b button { min-width: 34px; padding: 8px 6px; } }
 #new-dlg .tpl-body { display: flex; gap: 10px; margin-top: 8px; }
 #new-dlg .tpl-body .tpl-list { flex: 1; min-width: 0; margin-top: 0; }
 #new-dlg .tpl-prev { width: 240px; height: 50vh; box-sizing: border-box; flex: none; display: flex; flex-direction: column; border: 1px solid #e3e8ee; border-radius: 4px; background: #fafcfe; }

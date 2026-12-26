@@ -3,7 +3,7 @@
 // 2D ベクトル・幾何ユーティリティ
 // ============================================================
 // アプリのバージョン（2D・3D の画面で共通に使う）。左 = 使い方が大きく変わる・前のファイルが開けない / 中 = 機能やテンプレートが増えた / 右 = 直しだけ
-const APP_VER = { cad: '0.37.0', cad3d: '0.22.1' };
+const APP_VER = { cad: '0.38.0', cad3d: '0.22.1' };
 // 画面に出す形: Ver. 0.9.0（12/23 9:00）。stamp = 公開した日時 [年, 月, 日, 時, 分]（UTC）
 const verText = (app, stamp) => `Ver. ${APP_VER[app]}（${new Date(Date.UTC(+stamp[0], stamp[1] - 1, +stamp[2], +stamp[3], +stamp[4])).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`;
 const APP_OWNER = 'Takami Kogyo Co., Ltd.';
@@ -160,11 +160,11 @@ function cylSvg(c, size = '') {
 // テンプレートのメーカー = 名前の頭（NLS・JL・MIWA）。一覧の上のドロップダウンで絞り込む（選んだものは画面を開いている間おぼえる）
 const TPL_MAKERS = [['NLS', 'NLS（日本ロックサービス）'], ['JL', 'JL（日本ロックセキュリティ）'], ['MIWA', 'MIWA（美和ロック）'], ['GOAL', 'GOAL（ゴール）']];
 let tplMaker = '';
-const tplMakerOf = (t) => t.name.split(' ')[0], tplMakerHit = (t) => !tplMaker || tplMakerOf(t) === tplMaker;
+const tplMakerOf = (t) => (t.my ? 'カスタム' : t.name.split(' ')[0]), tplMakerHit = (t) => !tplMaker || tplMakerOf(t) === tplMaker;
 // 使わない品を一覧から隠す（id をブラウザにおぼえる。2D・3D・取付確認で共通）。隠しても、描いた図面やおすすめエスカには影響しない
 const TPL_HIDE_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.tplhide' : 'sketchcad.tplhide';
 let tplHide = new Set(), tplEdit = false, tplAll = [];   // tplEdit: 表示する品を選んでいる間（全部の品にチェックを付けて並べる）
-const tplShown = (t) => tplEdit || !tplHide.has(t.id);
+const tplShown = (t) => t.my || tplEdit || !tplHide.has(t.id);
 const tplHideLoad = () => { try { const v = JSON.parse(localStorage.getItem(TPL_HIDE_KEY)); tplHide = new Set(Array.isArray(v) ? v : []); } catch { tplHide = new Set(); } };
 const tplHideSave = () => { try { localStorage.setItem(TPL_HIDE_KEY, JSON.stringify([...tplHide])); return true; } catch { return false; } };
 const tplMakerText = (v) => { const l = tplAll.filter((t) => !v || tplMakerOf(t) === v), n = l.filter((t) => !tplHide.has(t.id)).length; return `${(TPL_MAKERS.find((x) => x[0] === v) || [0, 'すべてのメーカー'])[1]} ${n} 点${n < l.length ? `（非表示 ${l.length - n}）` : ''}`; };
@@ -180,10 +180,10 @@ const tplFold = new Set((() => { try { const v = JSON.parse(localStorage.getItem
 function tplGroups(list, html, searching, inner = '') {
   const hid = list.filter((t) => !tplShown(t)).length, sum = 'position:sticky;top:0;z-index:1;padding:6px 8px;background:#eef2f6;border-bottom:1px solid #dde3ea;font-size:12px;font-weight:600;cursor:pointer;user-select:none', box = 'width:auto;margin:0;flex:none';
   list = list.filter(tplShown);
-  if (tplEdit) { inner = ''; html = (t) => `<label style="display:flex;align-items:center;gap:8px;padding:5px 8px;font-size:12px;cursor:pointer;border-bottom:1px solid #f0f3f6"><input type="checkbox" class="tpl-h" value="${t.id}" ${tplHide.has(t.id) ? '' : 'checked'} style="${box}"><span style="flex:1">${t.lock ? t.lock.name : t.name}</span></label>`; }
+  if (tplEdit) { list = list.filter((t) => !t.my); inner = ''; html = (t) => `<label style="display:flex;align-items:center;gap:8px;padding:5px 8px;font-size:12px;cursor:pointer;border-bottom:1px solid #f0f3f6"><input type="checkbox" class="tpl-h" value="${t.id}" ${tplHide.has(t.id) ? '' : 'checked'} style="${box}"><span style="flex:1">${t.lock ? t.lock.name : t.name}</span></label>`; }
   const top = tplEdit && list.length ? `<div class="tpl-bulk" style="grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;font-size:12px"><span style="flex:1 1 150px">チェックを外した品は、一覧に出ません</span><button type="button" data-all="1" style="${TPL_BTN}">全部表示</button><button type="button" data-all="" style="${TPL_BTN}">全部隠す</button></div>` : '';
   const foot = hid ? `<p class="note tpl-hid" style="grid-column:1/-1;margin:0;padding:8px;font-size:12px">${list.length ? 'ほかに ' : searching ? '見つかった品は、' : 'この一覧の '}${hid} 点${list.length || searching ? 'を非表示にしています' : 'は、すべて非表示です'} <button type="button" class="tpl-edit2" style="${TPL_BTN}">表示を選ぶ</button></p>` : '';
-  const m = new Map(); for (const t of list) { const k = `${tplMakerOf(t)} ${t.kind}`; if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
+  const m = new Map(); for (const t of list) { const k = t.my ? 'カスタム' : `${tplMakerOf(t)} ${t.kind}`; if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
   const no = (k) => TPL_MAKERS.findIndex((x) => x[0] === k.split(' ')[0]);
   return top + [...m].sort((a, b) => no(a[0]) - no(b[0])).map(([k, l]) => `<details class="tpl-g" data-g="${k}" ${searching || !tplFold.has(k) ? 'open' : ''} style="grid-column:1/-1"><summary style="${sum}">${tplEdit ? `<input type="checkbox" class="tpl-hg" aria-label="${k} をまとめて表示" style="${box};vertical-align:middle"> ` : ''}${k}<span class="tpl-n" style="font-weight:400;color:#5b6672">　${l.length} 点</span></summary><div style="${inner}">${l.map(html).join('')}</div></details>`).join('') + foot;
 }

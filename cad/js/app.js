@@ -1011,7 +1011,7 @@ function lineMenu(eid, x, y) {
 function blockRow(e) {
   const one = entGrpId(e.id), many = [...sel].filter((k) => k[0] === 'e').length > 1 && !(one && [...sel].every((k) => keyGroup(k) === one));
   const grow = [...(many ? [{ label: 'まとめる', title: '選んだ図形を 1 つのグループにします（Ctrl+G）', act: groupSel }] : []), ...(one ? [{ label: '解除', title: '1 つずつ直せるようにします（Ctrl+Shift+G）', act: ungroupSel }] : [])];
-  const gr = grow.length ? [{ row: 'グループ', opts: grow }] : [], p0 = PT(entPts(e)[0]); if (!p0.bk || p0.grp) return gr;
+  const gr = [...(grow.length ? [{ row: 'グループ', opts: grow }] : []), ...(EMBED ? [] : [{ label: 'テンプレートに登録…', act: myAddDialog }])], p0 = PT(entPts(e)[0]); if (!p0.bk || p0.grp) return gr;
   const { bk, row } = p0, all = Object.values(doc.pts), linked = all.some((p) => p.row === row && p.bk !== bk);
   return [...gr, { row: 'まとまり', opts: [
     ...(linked ? [{ label: '上下のつながりを外す', title: 'この図だけ、上下にも別に動かせるようにします', act: () => { if (commit(() => { const r = nid('b'); for (const p of all) if (p.bk === bk) p.row = r; })) toast('この図だけ、上下にも別に動かせます'); } }] : []),
