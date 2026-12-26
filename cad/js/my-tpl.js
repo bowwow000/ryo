@@ -23,13 +23,13 @@ function myClip() {
   const clip = extract(ids, loose), es = Object.values(clip.ents); if (!es.length) return null;
   const body = es.filter((e) => e.type !== 'text' && !e.cons), ps = (body.length ? body : es).flatMap((e) => entSamples(ENT(e.id), 64)), x = ps.map((p) => p.x), y = ps.map((p) => p.y), x0 = Math.min(...x), y0 = Math.min(...y), n = (v) => Math.round(v * 10) / 10;
   for (const id in clip.pts) { const p = clip.pts[id]; p.x -= x0; p.y -= y0; if (p.user && !p.layer) p.layer = own.get(id); }
-  clip.layers = doc.layers.filter((l) => in1.has(l.id)).map((l) => ({ id: l.id, name: l.name, aci: l.aci, dash: l.dash, of: l.of }));
+  clip.layers = doc.layers.filter((l) => in1.has(l.id)).map((l) => ({ id: l.id, name: l.name, aci: l.aci, dash: l.dash, of: l.of, lk: l.lk }));
   return { clip, W: n(Math.max(...x) - x0), H: n(Math.max(...y) - y0), n: es.length };
 }
 // 図面に描く（buildTemplate から）。レイヤーが 1 つなら、レイヤーの名前はテンプレートの名前に（錠ケースは「おすすめ配置」などで見分けるので元のまま）
 function buildMy(t, at) {
   const clip = JSON.parse(JSON.stringify(t.clip)), l = clip.layers;
-  if (l.length === 1 && !CASE_TPL.some((c) => l[0].name.startsWith(c.layer))) l[0].name = t.name;
+  if (l.length === 1 && !l[0].lk && !CASE_TPL.some((c) => l[0].name.startsWith(c.layer))) l[0].name = t.name;
   return insertClip(clip, at?.x || 0, at?.y || 0);
 }
 // 錠ケースとして登録: 図形を「MIWA LA ケース (自作)」のような 1 つのレイヤーにまとめる（おすすめ配置などは、この名前で錠ケースを見分ける）
@@ -44,7 +44,7 @@ function myAddDialog() {
   const one = q.clip.layers.length === 1 && !/^(0|レイヤー ?\d*)$/.test(q.clip.layers[0].name) ? q.clip.layers[0].name : '';
   // 錠ケースらしければ（ハンドル・シリンダーの穴が合う）、おすすめ配置・おすすめエスカで使える形で登録できるようにする
   // もう錠ケースのレイヤーになっている図形は、そのまま使えるので聞かない（外装のレイヤーも分かれたまま残す）
-  const done = q.clip.layers.some((l) => CASE_TPL.some((c) => l.name === c.layer || l.name.startsWith(c.layer + ' (')));
+  const done = q.clip.layers.some((l) => l.lk || CASE_TPL.some((c) => l.name === c.layer || l.name.startsWith(c.layer + ' (')));
   const guess = !done && typeof caseGuess === 'function' ? caseGuess([...sel].filter((k) => k[0] === 'e').map((k) => ENT(k.slice(2))).filter((e) => e && !e.cons)) : [];
   const sure = guess[0]?.best.n >= 2 || guess[0]?.best.fit >= 5;   // 穴 1 つだけ（シリンダーの丸だけなど）なら、エスカかもしれないので最初は選ばない
   const caseHtml = guess.length ? `<div class="grid"><label>錠ケース</label><select name="c">${guess.slice(0, 8).map((h, i) => `<option value="${i}">${escHtml(h.t.lock.name)}（${h.best.fit >= 5 ? '外形と' : ''}穴 ${h.best.n}/${h.of} が合う）</option>`).join('')}<option value="" ${sure ? '' : 'selected'}>錠ケースにしない</option></select></div>

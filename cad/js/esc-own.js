@@ -18,7 +18,7 @@ const exGap = (a, b) => {
   const x = Math.abs(a.dx - b.dx) - (a.w + b.w) / 2, y = Math.abs(a.dy - b.dy) - (a.h + b.h) / 2; return Math.hypot(Math.max(x, 0), Math.max(y, 0)) + Math.min(Math.max(x, y), 0);
 };
 // 扉だけに開ける穴（TK5LT など）を、追加の穴の形にする
-const doorHoles = (neu) => (neu.q.holes || []).filter((h) => h.rect || h.d).map((h, i) => { const b = { door: i, dx: 0, dy: neu.y - ownLow(neu) + h.y }; return h.rect ? { ...b, t: 'rect', w: h.rect.w, h: h.rect.h, r: h.rect.r || 0, dy: b.dy + h.rect.h / 2 } : { ...b, t: 'circle', d: h.d }; });
+const doorHoles = (neu) => (neu.q.holes || []).filter((h) => h.rect || h.d).map((h, i) => { const b = { door: i, dx: h.dx || 0, dy: neu.y - ownLow(neu) + h.y }; return h.rect ? { ...b, t: 'rect', w: h.rect.w, h: h.rect.h, r: h.rect.r || 0, dy: b.dy + h.rect.h / 2 } : { ...b, t: 'circle', d: h.d }; });
 const ORD_MAT = ['ステンレス ヘアーライン', 'ステンレス 鏡面', 'アルミ', '真鍮', 'スチール'];
 let ownOrdLast = { mat: ORD_MAT[0], t: 1.5, dir: '縦' };   // 材質・厚み・向きは、次に作る板にも引き継ぐ
 const ownOrd = () => ({ ...ownOrdLast, qty: 1, site: doc.sheet?.fields?.title || '', due: '' });
@@ -42,7 +42,7 @@ const ownTip = (old, neu) => { const dir = Math.sign(neu.x - neu.tip) || 1; retu
 const ownGap = (v, old, neu) => { const { dir, tip } = ownTip(old, neu), x0 = neu.x - v.ax; return dir > 0 ? x0 - tip : tip - x0 - v.W; };
 const ownAxisName = (m) => (m.label ? m.label.replace(/（.*/, '') : 'シリンダー');
 // 座（ハンドル・ノブの丸座）が載る軸。シリンダーは穴のまわりだけ
-const ownSeats = (neu, v) => ownOn(neu, v).filter((m) => /ハンドル|ノブ/.test(m.label || '')).map((m) => ({ x: neu.x, y: neu.y + m.y, r: v.seat / 2, m }));
+const ownSeats = (neu, v) => ownOn(neu, v).filter((m) => /ハンドル|ノブ/.test(m.label || '')).map((m) => ({ x: neu.x + (m.dx || 0), y: neu.y + m.y, r: v.seat / 2, m }));
 function ownHoles(old, neu, v) {
   const at = (l, ms) => ms.flatMap((m) => lockDiscs(m, l.x, l.y + m.y));
   return { oldD: at(old, [...old.q.main, ...(old.q.holes || [])]), newD: at(neu, ownOn(neu, v)) };
@@ -73,7 +73,8 @@ function ownTemplate(v, old, neu) {
   ownNo++;
   const y0 = v.ay - Math.min(...neu.q.main.map((m) => m.y)), features = neu.q.main.flatMap((m, i) => {
     if ((v.off || [])[i]) return [];
-    const c = { x: v.ax, y: y0 + m.y }, l = [];
+    const c = { x: v.ax + (m.dx || 0), y: y0 + m.y }, l = [];
+    if (m.dia) l.push({ type: 'diamond', d: m.dia, r: 5, ...c });
     if (v.ds[i] > 0) l.push({ type: 'circle', d: v.ds[i], ...c });
     if (m.pair) l.push({ type: m.tap && v.tap ? 'quad' : 'pair', p: m.pair.p, d: m.pair.d, dy: v.ds[i] / 2 + 8, ...c });
     if (m.eye) l.push({ type: 'eye', ...m.eye, ...c });

@@ -77,7 +77,7 @@ function addTrim(q, opt, at, on) {
 const lockLayer = (id) => { const l = doc.layers.find((x) => x.id === id); return l && l.of && doc.layers.some((x) => x.id === l.of) ? l.of : id; };
 // レイヤーの「⋯」のメニューに出す項目（錠ケースのレイヤーのときだけ）
 function trimMenu(id) {
-  const s = doc.layers.find((l) => l.id === id); if (!s || s.locked || !CASE_TPL.some((c) => s.name.startsWith(c.layer))) return [];
+  const s = doc.layers.find((l) => l.id === id); if (!s || s.locked || s.lk || !CASE_TPL.some((c) => s.name.startsWith(c.layer))) return [];
   const k = findLocks().find((l) => l.id === id); if (!k) return [];
   return caseTrims(k.q).map((o) => ({ label: `外装を描く: ${o.label}`, act: () => { if (commit(() => addTrim(k.q, o, { x: k.x - k.q.bs, y: k.y }, id))) { renderLayers(); redraw(); } } }));
 }

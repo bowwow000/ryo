@@ -23,7 +23,7 @@ function lockSplit(l) {
     if (!['hor', 'vdist', 'equal', 'rad', 'dia'].includes(c.type)) join([...ps, ...es.flatMap((e) => entPts(doc.ents[e]))]);
   }
   const side = new Set(Object.values(doc.ents).filter((e) => mine(e.id) && isCirc(e) && Math.abs(PT(e.c).x - l.x) < 0.05).map((e) => root(e.c))), name = new Map(), at = {}, q = l.q, k = q.strike;
-  for (const [n, s] of [['front', placeScrews(l, q.front.H - 2 * q.screw[0], q.screw[1] / 2)], ['strike', k && placeScrews(l, k.H - 2 * k.screw[0], k.screw[1] / 2)]]) if (s && !side.has(root(s.c)) && !name.has(root(s.c))) { name.set(root(s.c), n); at[n] = s.x; }
+  for (const [n, s] of [['front', q.screw && placeScrews(l, q.front.H - 2 * q.screw[0], q.screw[1] / 2)], ['strike', k?.screw && placeScrews(l, k.H - 2 * k.screw[0], k.screw[1] / 2)]]) if (s && !side.has(root(s.c)) && !name.has(root(s.c))) { name.set(root(s.c), n); at[n] = s.x; }
   lockViews(l, root, side, name, at);
   at.case = l.tip;
   const part = (p) => name.get(root(p)) || 'case', box = {};
@@ -43,9 +43,9 @@ function lockViews(l, root, side, name, at) {
   const whole = (n, h) => [...name].some(([r, m]) => m === n && bb.has(r) && bb.get(r).y1 - bb.get(r).y0 > h * 0.8); if (whole('front', q.front.H) && (!k || whole('strike', k.H))) return;   // 部品がひとまとまりで見つかっている
   const out = (x) => (l.tip - x) * dir > 1, cs = ents.filter((e) => e.type === 'circle' && out(PT(e.c).x)), ups = ents.filter((e) => e.type === 'line' && Math.abs(PT(e.a).x - PT(e.b).x) < 0.05 && out(PT(e.a).x)).map((e) => { const a = PT(e.a), b = PT(e.b); return { x: a.x, m: (a.y + b.y) / 2, h: Math.abs(a.y - b.y) }; });
   const holes = (gap) => { for (const a of cs) for (const b of cs) { const p = PT(a.c), r = PT(b.c); if (Math.abs(r.y - p.y - gap) < 0.3 && Math.abs(p.x - r.x) < 0.1 && Math.abs(a.r - b.r) < 0.05 && a.r < 8) return p.x; } };   // 上下の取付ねじの穴（径は問わない）
-  const edges = (w, h) => { for (const a of ups) for (const b of ups) if (Math.abs(b.x - a.x - w) < 0.6 && Math.abs(a.m - b.m) < 1 && [a, b].every((v) => v.h > h * 0.7 && v.h < h + 0.6)) return [a.x, b.x]; };   // 外形の左右の辺（角の丸みの分は短い）
-  if (at.front === undefined) { const e = edges(q.front.W, q.front.H), x = e ? (e[0] + e[1]) / 2 : holes(q.front.H - 2 * q.screw[0]); if (x !== undefined) at.front = x; }
-  if (k && at.strike === undefined) { let x = holes(k.H - 2 * k.screw[0]); if (x === undefined) { const e = edges(k.l + k.r, k.H); if (e) x = dir > 0 ? e[0] + k.l : e[1] - k.l; } if (x !== undefined) at.strike = x; }
+  const edges = (w, h) => { if (w) for (const a of ups) for (const b of ups) if (Math.abs(b.x - a.x - w) < 0.6 && Math.abs(a.m - b.m) < 1 && [a, b].every((v) => v.h > h * 0.7 && v.h < h + 0.6)) return [a.x, b.x]; };   // 外形の左右の辺（角の丸みの分は短い）
+  if (at.front === undefined) { const e = edges(q.front.W, q.front.H), x = e ? (e[0] + e[1]) / 2 : q.screw ? holes(q.front.H - 2 * q.screw[0]) : undefined; if (x !== undefined) at.front = x; }
+  if (k && at.strike === undefined) { let x = k.screw ? holes(k.H - 2 * k.screw[0]) : undefined; if (x === undefined) { const e = edges(k.l + k.r, k.H); if (e) x = dir > 0 ? e[0] + k.l : e[1] - k.l; } if (x !== undefined) at.strike = x; }
   // ほかの線は、正面図の中にあればその部品に。ストライクより外側の図（横から見た形など）は、ストライクと一緒に動かす
   const half = k ? Math.max(...strikeSpan(k)) : 0;
   for (const [r, b] of bb) {
@@ -97,7 +97,7 @@ function placeSide(old, neu, neuY, want) {
 }
 // 部品ごとの差の表。dy = 新しい錠の下端 − 前の錠の下端
 function sideTable(old, neu) {
-  const a = old.q, b = neu.q, dy = neu.y - old.y, n = (v) => fmtNum(Math.abs(v) < 0.005 ? 0 : v, 1), ud = (v) => (Math.abs(v) < 0.05 ? '同じ' : `${n(Math.abs(v))} ${v > 0 ? '上' : '下'}`), rows = [];
+  const a = old.q, b = neu.q, dy = neu.y - old.y, n = (v) => (v == null ? '—' : fmtNum(Math.abs(v) < 0.005 ? 0 : v, 1)), ud = (v) => (Math.abs(v) < 0.05 ? '同じ' : `${n(Math.abs(v))} ${v > 0 ? '上' : '下'}`), rows = [];
   const put = (t, sa, sb, d) => rows.push(`<tr><th>${t}</th><td>${sa}</td><td>${sb}</td><td>${d}</td></tr>`), span = (t, p, q) => { put(`${t}の長さ`, n(p[1] - p[0]), n(q[1] - q[0]), `上端 ${ud(q[1] + dy - p[1])}<br>下端 ${ud(q[0] + dy - p[0])}`); };
   const st = (q) => [q.front.H - q.strike.down - q.strike.H, q.front.H - q.strike.down];
   if (a.strike && b.strike) span('ストライク', st(a), st(b));

@@ -6,7 +6,7 @@
 const OVERLAY_ACI = [1, 5, 6, 3, 30];
 // 図形のグループ名: 「AU:AM_0」のようなレイヤー名なら「AU」、それ以外は元の図面
 const BASE_GROUP = '元の図面';
-const isLockLayer = (n) => CASE_TPL.some((c) => n === c.layer || n.startsWith(c.layer + ' ('));
+const isLockLayer = (n) => CASE_TPL.some((c) => n === c.layer || n.startsWith(c.layer + ' (')) || doc.layers.some((l) => l.lk && l.name === n);
 function entGroup(e) {
   const n = entLayer(e).name; const i = n.indexOf(':');
   return i > 0 ? n.slice(0, i) : isLockLayer(n) ? n : BASE_GROUP;   // 錠ケースのレイヤー（テンプレート・キレイでまとめた錠）は 1 つずつ比べられる

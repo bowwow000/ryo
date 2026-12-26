@@ -14,7 +14,7 @@ const placeStrike = (l) => l.q.front.H - l.q.strike.down - l.q.strike.H / 2;
 const placeSame = (a, b) => (Math.sign(a.x - a.tip) || 1) === (Math.sign(b.x - b.tip) || 1);   // 吊元の向きが同じ
 // ストライクの板の形 [左, 右, 下, 上]。取付ねじの軸と板の上下の中心を 0 とする
 function strikeRects(k) {
-  const h = k.H / 2, te = k.te ?? k.screw[0], t = k.tongue || 0, out = [[-k.l, k.r, -h, h]];
+  const h = k.H / 2, te = k.te ?? k.screw?.[0] ?? 0, t = k.tongue || 0, out = [[-k.l, k.r, -h, h]];
   if (t) out.push(t < 0 ? [t, -k.l, te - h, h - te] : [k.r, t, te - h, h - te]);
   return out;
 }
@@ -26,11 +26,11 @@ function placeSeen(old, neu, y) {
   const k = old.q.strike, n = neu.q.strike; if (!k || !n) return null;
   const off = y + placeStrike(neu) - old.y - placeStrike(old), hi = off + n.H / 2, lo = off - n.H / 2, out = [], flip = strikeLip(k) * strikeLip(n) < 0;   // flip: リップの側が逆に描いてある品どうしは、上下だけ比べる
   const over = (h) => [h - hi, lo + h].map((v) => (v > 0.05 ? v : 0)), side = (l, r) => { if (flip) return 0; const w = strikeSpan(n), v = Math.max(l - w[0], r - w[1]); return v > 1 ? v : 0; };
-  const [bu, bd] = over(k.box[0] / 2), [su, sd] = over(k.H / 2 - k.screw[0] + k.screw[1] / 2), [pu, pd] = over(k.H / 2), bw = side(k.box[1] / 2, k.box[1] / 2), pw = side(...strikeSpan(k));
+  const [bu, bd] = k.box ? over(k.box[0] / 2) : [0, 0], [su, sd] = k.screw ? over(k.H / 2 - k.screw[0] + k.screw[1] / 2) : [0, 0], [pu, pd] = over(k.H / 2), bw = k.box ? side(k.box[1] / 2, k.box[1] / 2) : 0, pw = side(...strikeSpan(k));
   const say = (t, u, d, w) => { if (u || d || w) out.push(`${t}が${[u && `上に ${fmtNum(u, 1)}`, d && `下に ${fmtNum(d, 1)}`, w && `横に ${fmtNum(w, 1)}`].filter(Boolean).join('・')} mm`); };
   say('トロヨケの穴', bu, bd, bw); say('ビス穴', su, sd, 0); say('受座の外形', pu, pd, pw);
   // 前の板から新しい板を引いた残り: 辺で区切ったます目に分けて、縦に、次に横につなげる
-  const A = [...strikeRects(k), [-k.box[1] / 2, k.box[1] / 2, -k.box[0] / 2, k.box[0] / 2]], B = strikeRects(n).map(([l, q, d, u]) => (flip ? [-999, 999, d + off, u + off] : [l, q, d + off, u + off]));
+  const A = [...strikeRects(k), ...(k.box ? [[-k.box[1] / 2, k.box[1] / 2, -k.box[0] / 2, k.box[0] / 2]] : [])], B = strikeRects(n).map(([l, q, d, u]) => (flip ? [-999, 999, d + off, u + off] : [l, q, d + off, u + off]));
   const uniq = (i, j) => [...new Set([...A, ...B].flatMap((v) => [v[i], v[j]]).map((v) => +v.toFixed(3)))].sort((a, b) => a - b), X = uniq(0, 1), Y = uniq(2, 3), inn = (R, x, z) => R.some((v) => v[0] < x && x < v[1] && v[2] < z && z < v[3]);
   let rects = [];
   for (let i = 1; i < X.length; i++) for (let j = 1; j < Y.length; j++) {
@@ -45,7 +45,8 @@ function placeSeen(old, neu, y) {
 function placeHide(old, neu, y) {
   const k = old.q.strike, n = neu.q.strike; if (!k || !n) return null;
   const mid = old.y + placeStrike(old) - placeStrike(neu);   // ストライクの中心がそろう高さ
-  for (const [left, h] of [k.H / 2, Math.max(k.box[0] / 2, k.H / 2 - k.screw[0] + k.screw[1] / 2), k.box[0] / 2].entries()) {
+  for (const [left, h] of [k.H / 2, k.box && k.screw && Math.max(k.box[0] / 2, k.H / 2 - k.screw[0] + k.screw[1] / 2), k.box && k.box[0] / 2].entries()) {
+    if (h === null) continue;   // 図面から読み取れなかった所
     const room = n.H / 2 - h; if (room < -0.01) continue;
     const v = Math.min(Math.max(y, mid - room), mid + room); if (placeSeen(old, neu, v).level <= left) return { y: v, left };
   }
@@ -105,7 +106,7 @@ function placeLock(old, neu, o) {
 const placeSeenHtml = (z) => (!z ? '' : z.out.length ? `<span class="${z.level > 1 ? 'bad' : 'warn'}">前のストライクの跡が見える: ${z.out.map(escHtml).join('、')}</span>` : '<span class="ok">前のストライクの元穴は隠れます</span>');
 const placeShort = (old, neu) => {
   if (!old.q.strike || !neu.q.strike) return ''; const h = placeHide(old, neu, 0); if (h && !h.left) return '';
-  return `<div class="note">どの高さでも前の${h ? ['', '受座の外形', 'ビス穴'][h.left] : 'トロヨケの穴'}は隠しきれません。枠の補修か、大きいストライクを検討してください。</div>`;
+  return `<div class="note">どの高さでも前の${h ? ['', '受座の外形', 'ビス穴'][h.left] : old.q.strike.box ? 'トロヨケの穴' : '受座の外形'}は隠しきれません。枠の補修か、大きいストライクを検討してください。</div>`;
 };
 // 候補の横に出す小さな図: 前（左）と新しい錠（右）を、その候補の高さで並べ、合わせる所に色を付けて点線で結ぶ
 //   部品は簡単な形（ストライク・フロント・デッド・シリンダー・ハンドル）。位置と長さは実寸の比率。span = 図に入れる高さの範囲
@@ -119,7 +120,7 @@ function placeIcon(old, neu, o, span) {
   const one = (l, y, x, name) => {
     const c = col(l), q = l.q, s = q.strike, f = y + q.front.H, dead = q.bolts.find((b) => b.label === 'デッド');
     out.push(`<text x="${x + 17}" y="8" fill="${c}">${name}</text>`);
-    if (s) out.push(box(x, 8, f - s.down, f - s.down - s.H, c, hide || hit('ストライク')), `<rect x="${x + 2.5}" y="${Y(f - s.down - s.H / 2 + s.box[0] / 2)}" width="3" height="${n1(s.box[0] * k)}" fill="${hide || hit('ストライク') ? c : G}"/>`);
+    if (s) out.push(box(x, 8, f - s.down, f - s.down - s.H, c, hide || hit('ストライク')), !s.box ? '' : `<rect x="${x + 2.5}" y="${Y(f - s.down - s.H / 2 + s.box[0] / 2)}" width="3" height="${n1(s.box[0] * k)}" fill="${hide || hit('ストライク') ? c : G}"/>`);
     if (dead) out.push(`<rect x="${x + 10}" y="${n1(Y(y + dead.y) - 2)}" width="4" height="4" fill="${hit('デッド') ? c : G}"/>`);
     out.push(box(x + 14, 4, f, y, c, hit('フロント')));
     for (const m of q.main) {
@@ -200,7 +201,7 @@ TOOLS.place = () => {
   const show = () => {
     const x0 = box.offsetLeft + box.offsetWidth + 40, pal = $('#palette'), x1 = (pal && !pal.classList.contains('collapsed') && pal.offsetWidth ? pal.offsetLeft : W) - 60; if (x1 - x0 < 200) return;
     const ids = pair.map((i) => locks[i].id), ps = Object.values(doc.ents).filter((e) => ids.includes(e.layer) && isGeo(e)).flatMap(entPts).map(PT), xs = [...ps.map((p) => p.x), ...(sideOn ? pair.flatMap((i) => Object.values(lockSplit(locks[i]).box).flat()) : [])], ys = ps.map((p) => p.y);
-    const a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys), ok = [toS({ x: a, y: d }), toS({ x: b, y: c })]; if (ok[0].x >= x0 && ok[1].x <= x1 + 20 && ok[0].y > 20 && ok[1].y < H - 60) return;
+    const a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys), ok = [toS({ x: a, y: d }), toS({ x: b, y: c })]; const tiny = ok[1].x - ok[0].x < (x1 - x0) * 0.3 && ok[1].y - ok[0].y < H * 0.3; if (!tiny && ok[0].x >= x0 && ok[1].x <= x1 + 20 && ok[0].y > 20 && ok[1].y < H - 60) return;
     view.s = Math.min((x1 - x0) / (b - a), (H - 170) / (d - c)); view.cx = (a + b) / 2 + (W / 2 - (x0 + x1) / 2) / view.s; view.cy = (c + d) / 2 - 20 / view.s; redraw();
   };
   // 錠が動いたとき（重ねた・ずらした・元に戻した）: 位置を調べ直す。選んでいる向きは変えない

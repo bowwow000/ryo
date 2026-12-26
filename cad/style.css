@@ -166,7 +166,7 @@ button { font: inherit; color: inherit; }
 #hatch-opts label.dis { opacity: .4; }
 #hatch-opts input { width: 70px; margin-left: auto; padding: 2px 4px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; font: 12px ui-monospace, Consolas, monospace; }
 
-#tidy-opts .locks { margin: 2px 0 6px 22px; display: grid; gap: 4px; } #tidy-opts .locks select { max-width: 100%; }
+#tidy-opts .locks { margin: 2px 0 6px 22px; display: grid; gap: 4px; } #tidy-opts .locks select { max-width: 100%; } #tidy-opts .btns:has(.go) { position: sticky; bottom: -10px; margin-bottom: 0; padding: 6px 0 8px; background: inherit; z-index: 1; } #tidy-opts .rd { display: grid; gap: 3px; margin: 0 0 6px; padding-left: 8px; border-left: 3px solid #cbb4ea; } #tidy-opts .rd .note { margin: 0; } #tidy-opts .rd input { width: 100%; box-sizing: border-box; }
 #tidy-opts {
   position: absolute; z-index: 6; left: 10px; top: 10px; padding: 8px 10px; width: 290px;
   background: #fff; border: 1px solid #9cc1ef; border-radius: 6px; box-shadow: 0 3px 12px rgba(0, 0, 0, .15); font-size: 12px; color: var(--text);
