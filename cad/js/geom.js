@@ -3,7 +3,7 @@
 // 2D ベクトル・幾何ユーティリティ
 // ============================================================
 // アプリのバージョン（2D・3D の画面で共通に使う）。左 = 使い方が大きく変わる・前のファイルが開けない / 中 = 機能やテンプレートが増えた / 右 = 直しだけ
-const APP_VER = { cad: '0.56.2', cad3d: '0.29.1' };
+const APP_VER = { cad: '0.56.3', cad3d: '0.29.2' };
 // 2D 版から 3D 版へ図形を渡す置き場（同じ窓の間だけ残る）と、2D 版のタブの一覧
 const TO3D_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.to3d' : 'sketchcad.to3d', TABS2D_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.tabs' : 'sketchcad.tabs';
 // 画面に出す形: Ver. 0.9.0（12/23 9:00）。stamp = 公開した日時 [年, 月, 日, 時, 分]（UTC）
@@ -26,7 +26,9 @@ let wheelRun = { t: -1e9, pad: false };
 // → { pan: [横, 縦] }（画面の px）か { zoom: 倍率 }。続けて動かしている間は、最初の見分けのまま
 function wheelAct(ev) {
   const k = ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1, notch = isNotch(ev), m = wheelMode();
-  if (ev.ctrlKey || ev.metaKey) return { zoom: Math.exp(-ev.deltaY * k * (notch ? 0.0015 : 0.015)) };   // つまむ・広げる（0.01 で指の動きと同じ倍率。小さい動きでも効くように、少し大きめ）
+  // つまむ・広げる（0.01 で指の動きと同じ倍率。小さい動きでも効くように、少し大きめ）。Chrome はつまむ操作にもホイール 1 目盛りの印（wheelDelta ±120）を付けるので、
+  // 印ではなく動きの大きさで見分ける（Ctrl+ホイールは 1 回で 100 前後）
+  if (ev.ctrlKey || ev.metaKey) { const d = ev.deltaY * k; return { zoom: Math.exp(-d * (Math.abs(d) >= 40 ? 0.0025 : 0.015)) }; }
   if (ev.timeStamp - wheelRun.t > 250) wheelRun.pad = !notch; wheelRun.t = ev.timeStamp;
   return m === 'pad' || (m === 'auto' && wheelRun.pad) ? { pan: [ev.deltaX * k, ev.deltaY * k] } : { zoom: Math.exp(-ev.deltaY * k * 0.0015) };
 }
