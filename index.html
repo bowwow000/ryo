@@ -2,28 +2,48 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="現場ピン">
-  <meta name="theme-color" content="#0a66d8">
-  <meta name="format-detection" content="telephone=no">
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="styles.css">
-  <title>現場ピン</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>アプリ一覧 - 高見興業</title>
+  <link rel="icon" type="image/png" href="gate/icons/icon-192.png">
+  <script>
+    // LOCKSMITH GATE（旧名: 現場ピン）は gate/ に移った。
+    // ・ホーム画面に入れてあった前のアイコンから開いたとき
+    // ・前の URL（#/p/… など）を開いたとき
+    // は、そのまま gate/ へ送る。保存したデータは同じサイトの中なので、そのまま使える
+    (function () {
+      var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+      if (standalone || location.hash.indexOf('#/') === 0) location.replace('gate/' + location.hash);
+    })();
+    // 直下で動いていた古いオフライン用の仕組みを外す（sw.js が後始末をする）
+    if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(function (r) { if (r) r.update(); });
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; background: #f4f6f8; color: #22272e; }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 18px 48px; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    p.lead { color: #66707a; margin: 0 0 22px; font-size: 14px; }
+    .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+    a.app { display: flex; gap: 14px; align-items: center; padding: 14px; background: #fff; border: 1px solid #d5dbe1; border-radius: 14px; color: inherit; text-decoration: none; }
+    a.app:hover { border-color: #1d6ad6; box-shadow: 0 2px 10px rgba(29, 106, 214, .12); }
+    a.app img { width: 64px; height: 64px; border-radius: 14px; border: 1px solid #e3e7eb; flex: none; background: #fff; }
+    .name { font-weight: 700; font-size: 16px; }
+    .desc { font-size: 13px; color: #66707a; margin-top: 3px; line-height: 1.5; }
+    .url { font-size: 12px; color: #1d6ad6; margin-top: 4px; }
+    .note { margin-top: 22px; font-size: 13px; color: #66707a; line-height: 1.7; background: #fff; border: 1px solid #d5dbe1; border-radius: 12px; padding: 12px 14px; }
+  </style>
 </head>
 <body>
-  <header id="bar">
-    <button id="back" class="back-btn" hidden aria-label="戻る">‹</button>
-    <h1 id="title">現場ピン</h1>
-    <div id="actions"></div>
-  </header>
-  <main id="app"></main>
-  <div id="sheet-root"></div>
-  <div id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="app.js"></script>
+  <main>
+    <h1>アプリ一覧</h1>
+    <p class="lead">使うアプリを選んでください。ホーム画面に入れるときは、アプリを開いてから「ホーム画面に追加」します。</p>
+    <div class="apps">
+      <a class="app" href="gate/"><img src="gate/icons/icon-192.png" alt=""><div><div class="name">LOCKSMITH GATE</div><div class="desc">図面にピンを立てて、扉の情報と写真を管理。報告書PDFも作れる（旧名: 現場ピン）</div><div class="url">/ryo/gate/</div></div></a>
+      <a class="app" href="cad/"><img src="cad/icons/icon-192.png" alt=""><div><div class="name">LOCKSMITHCAD 2D</div><div class="desc">寸法と拘束で図面を描く。DXF の読み書き、錠前の重ね合わせ</div><div class="url">/ryo/cad/</div></div></a>
+      <a class="app" href="cad3d/"><img src="cad3d/icons/icon-192.png" alt=""><div><div class="name">LOCKSMITHCAD 3D</div><div class="desc">立体の部品作り、錠前の取付確認、3Dプリント用の書き出し</div><div class="url">/ryo/cad3d/</div></div></a>
+      <a class="app" href="pachi/"><img src="pachi/icons/icon-192.png" alt=""><div><div class="name">パチパチブロック</div><div class="desc">四角や三角の板をつないで立体を作る（遊び用）</div><div class="url">/ryo/pachi/</div></div></a>
+    </div>
+    <div class="note">LOCKSMITH GATE（旧名: 現場ピン）は、この場所から <b>/ryo/gate/</b> に移りました。作った現場のデータはそのまま使えます。</div>
+  </main>
 </body>
 </html>

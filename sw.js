@@ -1,45 +1,13 @@
-// オフライン対応（アプリ本体をキャッシュ）
-const VERSION = 'v8';
-const CACHE = `genba-pin-${VERSION}`;
-const SHELL = [
-  './', './index.html', './styles.css', './app.js', './db.js', './cloud.js', './report-pdf.js', './manifest.webmanifest',
-  './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
-  './vendor/pdfjs/pdf.min.js', './vendor/pdfjs/pdf.worker.min.js',
-];
-
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
-});
-
+// 旧版の後始末用。
+// LOCKSMITH GATE（旧名: 現場ピン）は /ryo/ 直下から /ryo/gate/ に移った。
+// 直下で動いていた古いオフライン用の仕組み（Service Worker）がこのファイルを読みに来たら、
+// 古いキャッシュを消して自分を外し、開いている画面を読み込み直す（→ 新しい案内ページ → gate/ へ）。
+// 保存したデータ（現場・図面・写真）は消さない。
+self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('genba-pin-') && k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
-
-self.addEventListener('fetch', (e) => {
-  const req = e.request;
-  if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-
-  if (url.origin !== location.origin) return;
-  // LOCKSMITHCAD（cad/・cad3d/・試し版の preview/）とパチパチブロック（pachi/）は別アプリなので対象外。
-  // 入れてしまうと、別アプリを開いたときに現場ピンの画面を返してしまう
-  const rel = url.pathname.slice(new URL(self.registration.scope).pathname.length);
-  if (/^(cad|cad3d|pachi|preview)(\/|$)/.test(rel)) return;
-
-  // アプリ本体: キャッシュを即返しつつ裏で更新（stale-while-revalidate）
-  e.respondWith(
-    caches.open(CACHE).then(async (c) => {
-      const key = req.mode === 'navigate' ? './index.html' : req;
-      const hit = await c.match(key);
-      const net = fetch(req).then((res) => {
-        if (res.ok && res.type === 'basic') c.put(key, res.clone());
-        return res;
-      }).catch(() => hit);
-      return hit || net;
-    })
-  );
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k.startsWith('genba-pin-')) await caches.delete(k);
+    await self.registration.unregister();
+    for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url);
+  })());
 });

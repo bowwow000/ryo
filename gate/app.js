@@ -5,7 +5,7 @@ import { makeReportPdf } from './report-pdf.js';
 // ============================================================
 // 設定
 // ============================================================
-const APP_NAME = '現場ピン';
+const APP_NAME = 'LOCKSMITH GATE';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const MAX_DRAWING = 4000;   // 図面画像の最大辺(px)
@@ -21,6 +21,21 @@ const STATUSES = [
 const KINDS = ['扉', '窓', 'シャッター', '点検口', 'その他'];
 const OPEN_TYPES = ['片開き', '親子', '両開き', '片引き', '引違い', '引込み', '折戸', '自動ドア', 'その他'];
 const FIRE = ['なし', '防火設備', '特定防火設備'];
+// 錠前メーカー（ほかは手入力の値もそのまま残る）
+// 変更予定の錠（選ぶ）。[メーカー, [品番…]]。リストにないものは「その他」を選んで、品番・メモの欄に書く
+const NEW_LOCKS = [
+  ['MIWA', ['LA', 'LAMA', 'LAF', 'LH', '6LH', 'DA', 'DAF', 'HM', 'BH', 'AL4M', 'ALN', 'AU', '6AU', 'U9 交換シリンダー', 'PR 交換シリンダー', 'TK5LT', 'ALV']],
+  ['GOAL', ['LX', 'LG', 'HD', 'EM', 'EU', 'V-LX 交換シリンダー']],
+  ['SHOWA', ['ユニロック', '交換シリンダー']],
+  ['ALPHA', ['交換シリンダー']],
+  ['その他', ['同じ品番で交換', 'その他（品番・メモに記入）']],
+];
+// 写真の欄（前に撮った写真は「現場調査」）
+const PH_STAGES = [{ v: 'survey', label: '現場調査' }, { v: 'before', label: '施工前' }, { v: 'after', label: '施工後' }];
+const phStage = (ph) => (PH_STAGES.some((x) => x.v === ph.stage) ? ph.stage : 'survey');
+const phStageLabel = (ph) => PH_STAGES.find((x) => x.v === phStage(ph)).label;
+const sortPhotos = (l) => l.sort((a, b) => PH_STAGES.findIndex((x) => x.v === phStage(a)) - PH_STAGES.findIndex((x) => x.v === phStage(b)) || a.createdAt - b.createdAt);
+const LOCK_MAKERS = ['MIWA', 'GOAL', 'SHOWA', 'ALPHA', 'WEST', 'KABA', 'NAGASAWA', 'その他'];
 
 // 項目（扉など）の入力欄。CSV・レポートもこの定義から作られる
 const FIELDS = [
@@ -32,8 +47,13 @@ const FIELDS = [
   { k: 'w', label: 'W (mm)', num: true, third: true },
   { k: 'h', label: 'H (mm)', num: true, third: true },
   { k: 't', label: '扉厚 (mm)', num: true, third: true },
-  { k: 'hardware', label: '錠・金物', ph: '例: レバーハンドル / クローザー', full: true },
-  { k: 'maker', label: 'メーカー・品番', full: true },
+  { k: 'maker', label: 'メーカー', options: LOCK_MAKERS, third: true },
+  { k: 'model', label: '品番', ph: '例: U9LA-1', third: true },
+  { k: 'bs', label: 'BS (mm)', ph: '例: 64', num: true, third: true },
+  { k: 'newLock', label: '変更予定の錠', groups: NEW_LOCKS, wide: true },
+  { k: 'newBs', label: '変更後 BS', options: ['51', '64', '76', '100', '同じ'], third: true },
+  { k: 'newNote', label: '変更予定の品番・メモ', ph: '例: U9LA-1 シルバー、シリンダー同一キー', full: true },
+  { k: 'otherHw', label: 'その他金物', ph: '例: ドアクローザー交換、ストライク調整', textarea: true, rows: 3 },
   { k: 'status', label: '状態', status: true },
   { k: 'note', label: 'メモ', textarea: true },
 ];
@@ -293,7 +313,7 @@ function setBar({ title, back, actions = [] }) {
   actionsEl.innerHTML = '';
   for (const a of actions) {
     const b = document.createElement('button');
-    b.className = 'bar-btn' + (a.active ? ' active' : '');
+    b.className = 'bar-btn' + (a.active ? ' active' : '') + (a.cls ? ' ' + a.cls : '');
     b.textContent = a.label;
     if (a.id) b.id = a.id;
     b.onclick = a.onClick;
@@ -354,7 +374,7 @@ async function touchProject(pid) {
 async function viewHome(stale) {
   const [projects, items] = await Promise.all([db.all('projects'), db.all('items')]);
   if (stale()) return;
-  setBar({ title: '現場一覧', actions: [...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
+  setBar({ title: '現場一覧', actions: [{ label: '？ 説明書', cls: 'pill', onClick: openManual }, ...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
   projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const cnt = {};
   items.forEach((i) => {
@@ -397,13 +417,20 @@ function progressHtml(c) {
     <div class="prog"><i style="width:${pct}%"></i></div>`;
 }
 
+// 図解の説明書（PDF）。一度開けば、電波がなくても見られる（sw.js がキャッシュする）
+function openManual() {
+  window.open('manual.pdf', '_blank', 'noopener');
+}
+
 async function homeMenu() {
   const a = await actionSheet(null, [
+    { label: '📖 説明書（図解 PDF）', value: 'manual' },
     ...(cloud.isConfigured() ? [{ label: '☁ OneDrive 連携', value: 'cloud' }] : []),
     { label: '全データをバックアップ', value: 'backup' },
     { label: 'バックアップから復元', value: 'restore' },
     { label: '使用容量を確認', value: 'usage' },
   ]);
+  if (a === 'manual') openManual();
   if (a === 'cloud') cloudMenu();
   if (a === 'backup') exportBackup();
   if (a === 'restore') importBackup();
@@ -452,7 +479,7 @@ async function viewProject(id, tab, stale) {
         ${drawings.map((d) => `
           <a class="dcard" href="#/d/${d.id}">
             <div class="dthumb"><img src="${objUrl(d.thumb || d.blob)}" alt="" loading="lazy"></div>
-            <div class="dinfo"><div class="dname">${esc(d.name)}</div><div class="dsub">ピン ${pinCount[d.id] || 0}</div></div>
+            <div class="dinfo"><div class="dname">${esc(d.name)}</div><div class="dsub">GATE ${pinCount[d.id] || 0}</div></div>
             <button class="dmenu" data-id="${d.id}" aria-label="メニュー">⋯</button>
           </a>`).join('')}
       </div>
@@ -491,7 +518,7 @@ async function viewProject(id, tab, stale) {
           <div class="ri-sub">${esc(i.room || '')}${i.room ? ' ・ ' : ''}${esc(dName[i.drawingId] || '')}</div></div>
           <div class="ri-meta"><span class="st" style="--c:${s.color}">${s.label}</span>${photoCount[i.id] ? `<small>📷${photoCount[i.id]}</small>` : ''}</div>
         </a>`;
-      }).join('') : `<div class="empty">該当する項目がありません${items.length ? '' : '。<br>図面を開いて「＋ピン」で追加します。'}</div>`;
+      }).join('') : `<div class="empty">該当する項目がありません${items.length ? '' : '。<br>図面を開いて「＋GATE」で追加します。'}</div>`;
     };
     $('#q').addEventListener('input', render);
     $('#chips').addEventListener('click', (e) => {
@@ -519,7 +546,7 @@ async function projectMenu(p) {
   ]);
   if (a === 'odopen') {
     if (p.cloud.webUrl) window.open(p.cloud.webUrl, '_blank');
-    else toast('フォルダの場所を取得できませんでした。OneDrive アプリで「現場ピン」フォルダを開いてください', 5000);
+    else toast('フォルダの場所を取得できませんでした。OneDrive アプリで「LOCKSMITH GATE」フォルダを開いてください', 5000);
   }
   if (a === 'sync') syncNow();
   if (a === 'link') {
@@ -793,7 +820,7 @@ async function viewDrawing(id, q, stale) {
     title: d.name,
     back: `#/p/${d.projectId}`,
     actions: moveId ? [] : [
-      { label: '＋ピン', id: 'addBtn', onClick: toggleAdd },
+      { label: '＋GATE', id: 'addBtn', onClick: toggleAdd },
       { label: '⋯', onClick: () => drawingMenu(d, () => { titleEl.textContent = d.name; }) },
     ],
   });
@@ -858,7 +885,7 @@ async function viewDrawing(id, q, stale) {
           const last = projectItems.sort((a, b) => b.createdAt - a.createdAt)[0];
           const now = Date.now();
           const it = {
-            id: uid(), projectId: d.projectId, drawingId: d.id, x: nx, y: ny,
+            id: uid(), projectId: d.projectId, drawingId: d.id, x: nx, y: ny, _hw2: 1,
             code: nextCode(last?.code), kind: last?.kind || '扉', status: 'todo',
             createdAt: now, updatedAt: now,
           };
@@ -902,17 +929,25 @@ function fieldHtml(f, it) {
       ${STATUSES.map((s) => `<label style="--c:${s.color}"><input type="radio" name="status" value="${s.v}" ${(v || 'todo') === s.v ? 'checked' : ''}><span>${s.label}</span></label>`).join('')}
     </div></div>`;
   }
+  if (f.groups) {
+    const all = f.groups.flatMap(([m, l]) => l.map((x) => (m === 'その他' ? x : `${m} ${x}`)));
+    return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : f.wide ? 'wide' : ''}"><span>${f.label}</span><select name="${f.k}">
+      <option value="">（変更なし・未定）</option>
+      ${f.groups.map(([m, l]) => `<optgroup label="${esc(m)}">${l.map((x) => { const o = m === 'その他' ? x : `${m} ${x}`; return `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o)}</option>`; }).join('')}</optgroup>`).join('')}
+      ${v && !all.includes(v) ? `<option selected>${esc(v)}</option>` : ''}
+    </select></label>`;
+  }
   if (f.options) {
-    return `<label class="fld ${f.full ? 'full' : ''}"><span>${f.label}</span><select name="${f.k}">
+    return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : f.wide ? 'wide' : ''}"><span>${f.label}</span><select name="${f.k}">
       <option value=""></option>
       ${f.options.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}
       ${v && !f.options.includes(v) ? `<option selected>${esc(v)}</option>` : ''}
     </select></label>`;
   }
   if (f.textarea) {
-    return `<label class="fld full"><span>${f.label}</span><textarea name="${f.k}" rows="4" placeholder="${esc(f.ph || '')}">${esc(v)}</textarea></label>`;
+    return `<label class="fld full"><span>${f.label}</span><textarea name="${f.k}" rows="${f.rows || 4}" placeholder="${esc(f.ph || '')}">${esc(v)}</textarea></label>`;
   }
-  return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : ''}"><span>${f.label}</span><input name="${f.k}" value="${esc(v)}"
+  return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : f.wide ? 'wide' : ''}"><span>${f.label}</span><input name="${f.k}" value="${esc(v)}"
     placeholder="${esc(f.ph || '')}" autocomplete="off" ${f.num ? 'inputmode="numeric"' : ''}></label>`;
 }
 
@@ -936,10 +971,13 @@ async function viewItem(id, stale) {
         <div class="loc-label">${esc(d?.name || '図面なし')} ・ タップで図面を開く</div>
       </button>
       <section>
-        <div class="sec-head"><h2>写真 <small id="phCount"></small></h2>
-          <div class="sec-actions"><button class="btn sm" id="cam">📷 撮影</button><button class="btn sm" id="lib">🖼 選択</button></div>
-        </div>
-        <div class="photos" id="photos"></div>
+        <h2>写真 <small id="phCount"></small></h2>
+        ${PH_STAGES.map((g) => `<div class="ph-group">
+          <div class="sec-head"><h3>${g.label} <small data-cnt="${g.v}"></small></h3>
+            <div class="sec-actions"><button class="btn sm" data-cam="${g.v}">📷 撮影</button><button class="btn sm" data-lib="${g.v}">🖼 選択</button></div>
+          </div>
+          <div class="photos" data-ph="${g.v}"></div>
+        </div>`).join('')}
       </section>
       <section>
         <h2>情報</h2>
@@ -947,6 +985,7 @@ async function viewItem(id, stale) {
         <div class="meta">登録 ${fmtDate(it.createdAt)} ・ 更新 <span id="upd">${fmtDate(it.updatedAt)}</span></div>
       </section>
       <div class="bottom-actions">
+        <button class="btn" id="backBtn2">‹ 図面に戻る</button>
         <button class="btn" id="moveBtn">図面上の位置を変更</button>
         <button class="btn danger" id="delBtn">この項目を削除</button>
       </div>
@@ -961,14 +1000,18 @@ async function viewItem(id, stale) {
 
   // ---- 写真 ----
   const renderPhotos = async () => {
-    const photos = (await db.by('photos', 'itemId', it.id)).sort((a, b) => a.createdAt - b.createdAt);
+    const photos = sortPhotos(await db.by('photos', 'itemId', it.id));
     $('#phCount').textContent = photos.length || '';
-    $('#photos').innerHTML = photos.length
-      ? photos.map((ph) => `<button class="ph" data-id="${ph.id}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
-      : `<div class="ph-empty">写真はまだありません</div>`;
-    $('#photos').querySelectorAll('.ph').forEach((b) => {
-      b.onclick = () => openPhoto(photos.find((p) => p.id === b.dataset.id), renderPhotos);
-    });
+    for (const g of PH_STAGES) {
+      const l = photos.filter((ph) => phStage(ph) === g.v), box = $(`[data-ph="${g.v}"]`);
+      $(`[data-cnt="${g.v}"]`).textContent = l.length || '';
+      box.innerHTML = l.length
+        ? l.map((ph) => `<button class="ph" data-id="${ph.id}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
+        : `<div class="ph-empty">まだありません</div>`;
+      box.querySelectorAll('.ph').forEach((b) => {
+        b.onclick = () => openPhoto(photos.find((p) => p.id === b.dataset.id), renderPhotos);
+      });
+    }
   };
   viewRefresh = async () => {
     const cur = await db.get('items', it.id);
@@ -976,7 +1019,7 @@ async function viewItem(id, stale) {
     renderPhotos();
     if (cur._mtime !== it._mtime && !cur._dirty) toast('他の人がこの項目を更新しました。開き直すと反映されます', 4000);
   };
-  const addPhotos = async (files) => {
+  const addPhotos = async (files, stage) => {
     if (!files.length) return;
     try {
       for (let n = 0; n < files.length; n++) {
@@ -986,7 +1029,7 @@ async function viewItem(id, stale) {
         const th = await resizeToBlob(img, 360, 'image/jpeg', 0.75);
         await db.put('photos', {
           id: uid(), itemId: it.id, projectId: it.projectId, blob: full.blob, thumb: th.blob,
-          width: full.width, height: full.height, caption: '', createdAt: Date.now(),
+          width: full.width, height: full.height, caption: '', stage, createdAt: Date.now(),
         });
       }
       it.updatedAt = Date.now();
@@ -997,8 +1040,8 @@ async function viewItem(id, stale) {
     }
     renderPhotos();
   };
-  $('#cam').onclick = async () => addPhotos(await pickFiles({ accept: 'image/*', capture: 'environment' }));
-  $('#lib').onclick = async () => addPhotos(await pickFiles({ accept: 'image/*', multiple: true }));
+  app.querySelectorAll('[data-cam]').forEach((b) => { b.onclick = async () => addPhotos(await pickFiles({ accept: 'image/*', capture: 'environment' }), b.dataset.cam); });
+  app.querySelectorAll('[data-lib]').forEach((b) => { b.onclick = async () => addPhotos(await pickFiles({ accept: 'image/*', multiple: true }), b.dataset.lib); });
   renderPhotos();
 
   // ---- 入力（自動保存） ----
@@ -1026,6 +1069,7 @@ async function viewItem(id, stale) {
   }
 
   $('#moveBtn').onclick = () => go(`#/d/${it.drawingId}?move=${it.id}`);
+  $('#backBtn2').onclick = () => goBack(`#/d/${it.drawingId}`);
   $('#delBtn').onclick = () => removeItem(it);
 }
 
@@ -1066,7 +1110,8 @@ function openPhoto(ph, onChange) {
       <button class="bar-btn danger" data-a="del">削除</button>
     </div>
     <div class="stage pv-stage"><div class="content"><img alt="" draggable="false"></div></div>
-    <div class="pv-cap"><input placeholder="キャプション（例: 丁番取付状況）" value="${esc(ph.caption || '')}"></div>`;
+    <div class="pv-cap"><div class="pv-stage-seg">${PH_STAGES.map((g) => `<label><input type="radio" name="pvst" value="${g.v}" ${phStage(ph) === g.v ? 'checked' : ''}><span>${g.label}</span></label>`).join('')}</div>
+      <input placeholder="キャプション（例: 丁番取付状況）" value="${esc(ph.caption || '')}"></div>`;
   document.body.appendChild(wrap);
   const url = URL.createObjectURL(ph.blob);
   $('img', wrap).src = url;
@@ -1075,8 +1120,8 @@ function openPhoto(ph, onChange) {
   const close = async () => {
     if (closed) return;
     closed = true;
-    const cap = $('.pv-cap input', wrap).value.trim();
-    if (cap !== (ph.caption || '')) { ph.caption = cap; await db.put('photos', ph); onChange?.(); }
+    const cap = $('.pv-cap input:not([type=radio])', wrap).value.trim(), st = $('[name=pvst]:checked', wrap)?.value || phStage(ph);
+    if (cap !== (ph.caption || '') || st !== phStage(ph)) { ph.caption = cap; ph.stage = st; ph.updatedAt = Date.now(); await db.put('photos', ph); onChange?.(); }
     URL.revokeObjectURL(url);
     wrap.remove();
   };
@@ -1132,7 +1177,7 @@ async function viewReport(pid, stale) {
             <table>${FIELDS.filter((f) => !f.status && f.k !== 'code' && i[f.k]).map((f) => `<tr><th>${f.label}</th><td>${esc(i[f.k]).replace(/\n/g, '<br>')}</td></tr>`).join('')}
               <tr><th>更新</th><td>${fmtDate(i.updatedAt)}</td></tr></table>
           </div>
-          ${(phBy[i.id] || []).length ? `<div class="r-photos">${phBy[i.id].map((ph) => `<figure><img src="${objUrl(ph.blob)}" alt="">${ph.caption ? `<figcaption>${esc(ph.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}
+          ${(phBy[i.id] || []).length ? `<div class="r-photos">${sortPhotos(phBy[i.id]).map((ph) => `<figure><img src="${objUrl(ph.blob)}" alt=""><figcaption>${esc([phStageLabel(ph), ph.caption].filter(Boolean).join('｜'))}</figcaption></figure>`).join('')}</div>` : ''}
         </article>`).join('')}
       </section>`;
     }).join('')}
@@ -1174,7 +1219,7 @@ async function reportPdfDialog(p) {
     <label class="fld full"><span>タイトル</span><input name="title" value="${esc(o.title)}"></label>
     <label class="fld full"><span>作成者（会社名・氏名）</span><input name="author" value="${esc(o.author)}" placeholder="例: 高見興業株式会社"></label>
     <div class="fld full"><span>入れる内容</span><div class="checks">
-      ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（ピンの位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}
+      ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（GATE の位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}
     </div></div>
     <div class="row2">
       <label class="fld"><span>詳細の配置</span><select name="perPage">
@@ -1226,7 +1271,8 @@ async function buildReportPdf(p, drawings, opts) {
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
       STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, loadImageFromBlob,
-      photosOf: async (itemId) => (await db.by('photos', 'itemId', itemId)).sort((a, b) => a.createdAt - b.createdAt),
+      photosOf: async (itemId) => sortPhotos(await db.by('photos', 'itemId', itemId)),
+      phStageLabel,
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
     toast('', 1);
     const name = `${p.name}_${opts.title}_${dateStamp()}.pdf`;
@@ -1284,7 +1330,7 @@ async function exportBackup(project) {
         out.data[s].push(o);
       }
     }
-    const name = `${project ? project.name : '現場ピン全データ'}_backup_${dateStamp()}.json`;
+    const name = `${project ? project.name : 'LOCKSMITH GATE 全データ'}_backup_${dateStamp()}.json`;
     toast('保存先を選んでください');
     await shareOrDownload(new Blob([JSON.stringify(out)], { type: 'application/json' }), name);
   } catch (e) {
@@ -1309,6 +1355,7 @@ async function importBackup() {
       }
       await db.putMany(s, rows);
     }
+    await migrateItems();
     toast('復元しました');
     route();
   } catch (e) {
@@ -1441,11 +1488,47 @@ window.addEventListener('hashchange', route);
 
 cloud.setThumbMaker(async (blob, max) => (await resizeToBlob(await loadImageFromBlob(blob), max, 'image/jpeg', 0.8)).blob);
 cloud.onStatus(() => { const el = document.getElementById('cloudLine'); if (el) el.innerHTML = cloudText(); });
-cloud.onRemoteChange(() => {
+cloud.onRemoteChange(async () => {
+  await migrateItems().catch(console.error);
   if (sheetRoot.children.length || document.querySelector('.photo-view')) return; // 操作中は画面を変えない
   if (viewRefresh) viewRefresh(); else route();
 });
+// 前の形（「錠・金物」「メーカー・品番」の自由入力）を、メーカー・品番・BS・その他金物に分ける。1件1回だけ
+function splitMaker(text) {
+  const m = String(text || '').trim().match(/^(\S+)\s*(.*)$/);
+  if (!m) return { maker: '', rest: '' };
+  const hit = LOCK_MAKERS.find((x) => x !== 'その他' && x.toLowerCase() === m[1].toLowerCase());
+  return hit ? { maker: hit, rest: m[2] } : { maker: '', rest: String(text).trim() };
+}
+async function migrateItems() {
+  const items = await db.all('items');
+  for (const it of items) {
+    if (it._hw2) continue;
+    const oldHw = String(it.hardware || '').trim();
+    const oldMk = String(it.maker || '').trim();
+    if (!oldHw && !oldMk) continue; // 書き換えるものがない
+    {
+      const a = splitMaker(oldHw);
+      const b = splitMaker(oldMk);
+      let maker = '', model = '', other = '';
+      if (a.maker) { maker = a.maker; model = a.rest; if (oldMk && !oldHw.includes(oldMk)) other = oldMk; }
+      else if (b.maker) { maker = b.maker; model = b.rest; other = oldHw; } // 「錠・金物」はクローザーなどの金物だった
+      else { model = oldMk || oldHw; if (oldMk && oldHw) other = oldHw; }
+      const bsHit = model.match(/\s*BS\s*(\d+)\s*/i);
+      if (bsHit) { if (!it.bs) it.bs = bsHit[1]; model = model.replace(bsHit[0], ' ').trim(); }
+      it.legacy = { hardware: oldHw, maker: oldMk };
+      it.maker = maker;
+      it.model = it.model || model;
+      if (other) it.otherHw = [it.otherHw, other].filter(Boolean).join('\n');
+      delete it.hardware;
+    }
+    it._hw2 = 1;
+    await db.put('items', it);
+  }
+}
+
 (async () => {
+  await migrateItems().catch((e) => console.error('移行', e));
   try {
     if (await cloud.handleRedirect()) toast('OneDrive にログインしました', 3000);
   } catch (e) {

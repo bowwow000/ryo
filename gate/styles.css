@@ -5,8 +5,10 @@
   --sub: #6e6e73;
   --line: #d1d1d6;
   --fill: #e9e9ee;
-  --accent: #0a66d8;
+  --accent: #1d6ad6;
   --danger: #d70015;
+  --barbg: #f4f6f8;
+  --barline: #d5dbe1;
   --bar-h: calc(50px + env(safe-area-inset-top));
   --safe-b: env(safe-area-inset-bottom);
   color-scheme: light dark;
@@ -21,6 +23,8 @@
     --fill: #2c2c2e;
     --accent: #3d8bfd;
     --danger: #ff453a;
+    --barbg: #1c1c1e;
+    --barline: #38383a;
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -43,24 +47,38 @@ input, select, textarea { font: inherit; color: inherit; }
   height: var(--bar-h);
   padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
   display: flex; align-items: center; gap: 4px;
-  background: var(--card);
-  background: color-mix(in srgb, var(--card) 86%, transparent);
+  background: var(--barbg);
+  background: color-mix(in srgb, var(--barbg) 92%, transparent);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 0.5px solid var(--line);
+  border-bottom: 1px solid var(--barline);
 }
+/* LOCKSMITH シリーズ共通のロゴ（LOCKSMITHCAD と同じ形）。現場一覧だけに出す */
+.app-title { display: flex; align-items: center; gap: 5px; flex: none; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--barline); }
+/* スマホの幅では、現場一覧以外はマークだけにして、題名の場所を空ける（LOCKSMITHCAD と同じ） */
+@media (max-width: 640px) { body:not([data-view="home"]) .app-title .wm { display: none; } body:not([data-view="home"]) .app-title img { height: 32px; } }
+.app-title img { width: auto; height: 38px; flex: none; }
+.app-title .wm { display: flex; flex-direction: column; line-height: 1; font-weight: 800; letter-spacing: -.2px; }
+.app-title .wm span { font-size: 11.5px; color: #1B2A4A; }
+.app-title .wm b { font-size: 15px; color: #0066FF; margin-top: 1px; }
+@media (prefers-color-scheme: dark) { .app-title .wm span { color: #e6ebf2; } .app-title .wm b { color: #3d8bfd; } }
+body[data-view="home"] #bar h1 { font-size: 15px; }
 #bar h1 {
   flex: 1; min-width: 0; margin: 0 4px;
   font-size: 17px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.back-btn { font-size: 34px; line-height: 1; color: var(--accent); width: 36px; height: 44px; margin-top: -4px; }
+.back-btn { display: flex; align-items: center; gap: 1px; flex: none; color: var(--accent); height: 44px; padding: 0 6px 0 2px; border-radius: 10px; }
+.back-btn .chev { font-size: 34px; line-height: 1; margin-top: -5px; }
+.back-btn .bl { font-size: 15px; font-weight: 600; }
+.back-btn:active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #actions { display: flex; gap: 4px; }
 .bar-btn {
   min-height: 34px; padding: 0 12px; border-radius: 17px;
   color: var(--accent); font-weight: 600; font-size: 15px;
 }
 .bar-btn.active { background: var(--accent); color: #fff; }
+.bar-btn.pill { min-height: 28px; padding: 0 10px; border: 1px solid #c8d1da; background: var(--card); font-size: 13px; font-weight: 500; border-radius: 14px; align-self: center; }
 .bar-btn.danger { color: var(--danger); }
 
 main {
@@ -220,6 +238,7 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
 .fld { display: flex; flex-direction: column; gap: 4px; min-width: 0; grid-column: span 3; }
 .fld.full { grid-column: 1 / -1; }
 .fld.third { grid-column: span 2; }
+.fld.wide { grid-column: span 4; }
 .fld > span { font-size: 12px; color: var(--sub); font-weight: 600; }
 .fld input, .fld select, .fld textarea {
   width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
@@ -282,7 +301,10 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
 .sheet-form .row .btn { flex: 1; }
 .checks { display: flex; flex-direction: column; gap: 2px; background: var(--bg); border-radius: 10px; padding: 4px 10px; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; }
-.check input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.check input, .fld .check input {
+  width: 22px; height: 22px; min-height: 0; padding: 0; margin: 0; border: 0; border-radius: 0; background: none;
+  -webkit-appearance: checkbox; appearance: auto; accent-color: var(--accent); flex: none;
+}
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 #toast {
@@ -331,3 +353,16 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
   .r-drawing { break-before: page; }
   .r-drawing:first-of-type { break-before: auto; }
 }
+#backBtn2 { color: var(--accent); font-weight: 700; }
+
+/* 写真の欄（現場調査・施工前・施工後） */
+.ph-group { margin-top: 10px; }
+.ph-group + .ph-group { border-top: 1px solid var(--line, #e2e7ec); padding-top: 10px; }
+.ph-group h3 { margin: 0; font-size: 15px; }
+.ph-group h3 small { color: var(--sub); font-weight: 400; margin-left: 4px; }
+.pv-stage-seg { display: flex; gap: 6px; margin-bottom: 8px; }
+.pv-stage-seg label { flex: 1; }
+.pv-stage-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.pv-stage-seg span { display: block; text-align: center; padding: 8px 0; border-radius: 8px; background: rgba(255,255,255,.15); color: #fff; font-weight: 600; font-size: 14px; }
+.pv-stage-seg input:checked + span { background: var(--accent); }
+.pv-cap .pv-stage-seg input { width: auto; }

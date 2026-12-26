@@ -1,7 +1,7 @@
 // OneDrive 連携（Microsoft Graph / サインインは PKCE 方式）
 //
 // OneDrive 上の保存形式（1現場 = 1フォルダ）:
-//   現場ピン/<現場名>/project.json
+//   LOCKSMITH GATE/<現場名>/project.json
 //                    drawings/<id>.json, <id>.jpg
 //                    items/<id>.json
 //                    photos/<id>.json, <id>.jpg
@@ -24,7 +24,7 @@ const cfg = {
   graph: ls.get('genba.dev.graphBase') || 'https://graph.microsoft.com/v1.0',
 };
 const SCOPES = 'openid profile offline_access User.Read Files.ReadWrite.All';
-const ROOT_NAME = '現場ピン';
+const ROOT_NAME = 'LOCKSMITH GATE';
 const SUBS = ['drawings', 'items', 'photos'];
 const BLOB_STORES = new Set(['drawings', 'photos']);
 const LOCAL_KEYS = new Set(['blob', 'thumb', '_etag', '_dirty', '_blobDone', 'cloud']);
@@ -273,7 +273,7 @@ export async function resolveShareLink(url) {
 export async function openCloudProject(entry) {
   const files = await listAll(entry.driveId, entry.folderId);
   const pj = files.find((f) => f.name === 'project.json');
-  if (!pj) throw new Error('このフォルダは「現場ピン」の現場ではありません');
+  if (!pj) throw new Error('このフォルダは「LOCKSMITH GATE」の現場ではありません');
   const remote = await (await download(entry.driveId, pj)).json();
   const sub = await prepareFolders(entry.driveId, entry.folderId);
   const webUrl = (await g(`/drives/${entry.driveId}/items/${entry.folderId}?$select=webUrl`).catch(() => ({}))).webUrl || '';

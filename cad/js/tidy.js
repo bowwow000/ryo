@@ -427,8 +427,11 @@ TOOLS.tidy = () => {
   const on = {}; let level = 2, mode = 'hide';
   const setLevel = (lv) => { level = lv; for (const c of TIDY_CATS) on[c.id] = c.level <= lv; };
   setLevel(2);
-  let res = null, box = null, group = true, blocks = [];
-  const analyze = () => { const s = useSel ? scopeIds : null; blocks = []; try { res = tidyAnalyze(s); blocks = tidyBlocks(res, s); } catch (e) { console.error(e); res = null; toast('分析できませんでした: ' + e.message); } };
+  let res = null, box = null, group = true, blocks = [], guess = [];
+  // 整理したあとに残る（見えている）図形。錠ケースらしければ、そのままカスタムテンプレートに登録できる
+  const rest = () => (useSel ? scopeIds : Object.keys(doc.ents)).map((id) => doc.ents[id]).filter((e) => e && !e.cons && entLayer(e).visible !== false && !/^整理_/.test(entLayer(e).name));
+  const toMy = () => { const l = rest(); setTool('select'); sel = new Set(l.map((e) => 'e:' + e.id)); growSel(); redraw(); myAddDialog(); };
+  const analyze = () => { const s = useSel ? scopeIds : null; blocks = []; try { res = tidyAnalyze(s); blocks = tidyBlocks(res, s); guess = typeof caseGuess === 'function' && !EMBED ? caseGuess(rest()).filter((h) => h.best.n >= 2) : []; } catch (e) { console.error(e); res = null; toast('分析できませんでした: ' + e.message); } };
   const count = (id) => (res ? (id === 'join' ? res.join.reduce((s, j) => s + j.ids.length, 0) : res[id].length) : 0);
   const panel = () => {
     if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; stage.appendChild(box); }
@@ -439,12 +442,14 @@ TOOLS.tidy = () => {
       <label><input type="radio" name="tidy-mode" value="delete" ${mode === 'delete' ? 'checked' : ''}>削除する</label></div>
       <label class="grp" title="キレイのあと、横に並んだ図（ストライク・フロント・ケースなど）を形ごと動かせます。上下はそろったまま、左右だけ別々に動きます"><input type="checkbox" data-grp ${group && blocks.length ? 'checked' : ''} ${blocks.length ? '' : 'disabled'}><i style="background:#1d6ad6"></i>図ごとにまとめる（上下はそろえたまま、左右だけ別々に動く）<b>${blocks.reduce((s, b) => s + b.row.length, 0)}</b></label>
       <div class="btns"><button class="go">実行</button><button class="cancel">閉じる</button></div>
+      ${guess.length ? `<div class="note" style="margin-top:8px">穴の形から <b>${escHtml(guess[0].t.layer)}</b> らしい錠ケースです。整理が済んだら、残った図形を錠ケースとしてカスタムテンプレートに登録できます（おすすめ配置・おすすめエスカで使える形）。</div><div class="btns"><button class="my">カスタムテンプレートに登録…</button></div>` : ''}
       <div class="note">色の付いた線が整理されます。図形の形からの判断なので、結果を見て Ctrl+Z で戻せます</div>`;
     box.querySelectorAll('[data-lv]').forEach((b) => b.addEventListener('click', () => { setLevel(+b.dataset.lv); panel(); redraw(); }));
     box.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('change', () => { on[b.dataset.cat] = b.checked; level = 0; panel(); redraw(); }));
     box.querySelectorAll('[name="tidy-mode"]').forEach((b) => b.addEventListener('change', () => { mode = b.value; }));
     box.querySelector('[data-grp]').addEventListener('change', (ev) => { group = ev.target.checked; redraw(); });
     box.querySelector('.go').addEventListener('click', run);
+    box.querySelector('.my')?.addEventListener('click', toMy);
     box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
   };
   const run = () => {
