@@ -329,9 +329,10 @@ export function platePart(s) {
   const csk = [], together = (a, b) => Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]) < 1e-3;
   if (q.faces.some((g) => g.geomType === 'CONE')) for (const a of circles) for (const b of circles) if (together(a, b) && Math.abs(a.p[2] - t) < 1e-3 && a.r > b.r + 1e-3 && Math.abs(a.r - b.r - (t - b.p[2])) < 1e-3) csk.push({ x: a.p[0], y: a.p[1], R: a.r, r: b.r, z: b.p[2] });
   const shapes = exactPlate();
-  if (shapes) return { t, shapes };
+  const lay = { dir: F, z0 };   // 表の向きと、裏の面の位置（扉に付いているかを見る）
+  if (shapes) return { t, shapes, ...lay };
   const pos = new Float32Array(m.pos.length); for (let i = 0; i < pos.length; i += 3) pos.set(L([m.pos[i], m.pos[i + 1], m.pos[i + 2]]), i);
-  return { t, mesh: { pos, tri: Uint32Array.from(m.tri) }, csk: csk.map((c) => ({ x: c.x, y: c.y, D: c.R * 2 })), circles: circles.map((c) => ({ x: c.p[0], y: c.p[1], r: c.r })) };
+  return { t, ...lay, mesh: { pos, tri: Uint32Array.from(m.tri) }, csk: csk.map((c) => ({ x: c.x, y: c.y, D: c.R * 2 })), circles: circles.map((c) => ({ x: c.p[0], y: c.p[1], r: c.r })) };
 
   function exactPlate() {
     const back = at(V.mul(F, -1), -z0); if (back.length !== 1 || at(F, z0 + t).length !== 1) return null;

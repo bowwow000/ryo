@@ -4,7 +4,7 @@
 // ============================================================
 import * as K from '#kernel';
 import { View } from '#view';
-import { regionsOf, findRegion, inRegion } from '#regions';
+import { regionsOf, findRegion, inRegion, inPoly } from '#regions';
 import { stlFile, mf3File } from '#export';
 import { textReady, loadText, isTextProfile, missingChars } from '#text';
 import { CASES, CASE_FIELDS, caseBy, caseFields, caseOptions, caseStart, caseBack, fileTitle, toB64, keepUndo } from '#cases';
@@ -58,16 +58,16 @@ const CMD = {
   pattern: { title: '矩形状パターン', hint: '並べるボディを選ぶ', def: () => ({ bodies: [], axis: 'X', n: 3, step: 20, axis2: 'Y', n2: 1, step2: 20 }), main: 'step', fields: [BODIES, { seg: 'axis', label: '方向 1', opts: AX }, { num: 'n', label: '個数', unit: '個' }, { num: 'step', label: '間隔' }, { seg: 'axis2', label: '方向 2', opts: AX }, { num: 'n2', label: '個数', unit: '個' }, { num: 'step2', label: '間隔', show: (f) => f.n2 > 1 }] },
   combine: { title: '結合', hint: 'ターゲット、ツールの順にボディを選ぶ', def: () => ({ target: [], tools: [], op: 'join', keep: false }), fields: [{ sel: 'target', label: 'ターゲット', want: ['body'] }, { sel: 'tools', label: 'ツール', want: ['body'], multi: true }, { pop: 'op', label: '操作', opts: OPS.slice(1) }, { chk: 'keep', label: 'ツールを残す' }] },
   plane: { title: 'オフセット平面', hint: '元の平面か平らな面を選ぶ', def: () => ({ plane: null, d: 10 }), main: 'd', fields: [{ sel: 'plane', label: '平面', want: ['plane', 'face', 'flat'] }, { num: 'd', label: '距離' }] },
-  lockset: { title: '扉と錠前ケース', hint: '外側は手前（前）。ハンドルの中心が高さ 0、扉の先端が X = 0', def: () => { const c = CASES[0]; return { cid: c.id, door: true, T: 40, bs: c.bs[0], side: 'R', dims: { ...c.dims }, prov: [...c.provisional] }; },
+  lockset: { title: '扉・錠を置く', hint: '外側は手前（前）。ハンドルの中心が高さ 0、扉の先端が X = 0', def: () => { const c = CASES[0]; return { cid: c.id, door: true, T: 40, bs: c.bs[0], side: 'R', dims: { ...c.dims }, prov: [...c.provisional] }; },
     fields: [{ lock: true }, { num: 'T', label: '扉の厚み' }, { seg: 'bs', label: 'バックセット', opts: (f) => caseBy(f.cid).bs.map((v) => [v, String(v)]) }, { num: 'bs', label: 'バックセット（数値）' }, { seg: 'side', label: '先端（外から見て）', opts: [['R', '右'], ['L', '左']] }, { chk: 'door', label: '扉も作る' }, { note: (f) => `${caseBy(f.cid).bodies ? '扉の面に付く本体は作りません。<br>' : ''}${caseBy(f.cid).name} の寸法${f.prov.length ? '。<span class="prov">仮</span> は図面で確かめていない値です' : ''}` }, ...CASE_FIELDS.map(([k]) => ({ num: 'dims.' + k, label: (f) => caseFields(caseBy(f.cid)).find((q) => q[0] === k)?.[1], prov: k, show: (f) => caseFields(caseBy(f.cid)).some((q) => q[0] === k) }))] },
 };
 const RIB = [
   ['作成', [['sketch', 'スケッチ', 'S'], ['extrude', '押し出し', 'E'], ['revolve', '回転'], ['hole', '穴', 'H'], ['mirror', 'ミラー'], ['pattern', 'パターン']]],
   ['修正', [['fillet', 'フィレット', 'F'], ['chamfer', '面取り'], ['shell', 'シェル'], ['combine', '結合'], ['move', '移動', 'M'], ['color', '色', 'A']]],
   ['構築', [['plane', '平面']]], ['検査', [['measure', '測る', 'I'], ['section', '断面'], ['inter', '干渉']]], ['挿入', [['from2d', '2Dから'], ['dxf', 'DXF']]],
-  ['鍵屋', [['tpl', 'テンプレート'], ['lockset', '扉とケース'], ['fit', '取付確認']]], ['出力', [['export', '3D プリント']]],
+  ['鍵屋', [['lockset', '扉・錠を置く'], ['tpl', '板を作る'], ['fit', '合うか調べる']]], ['出力', [['export', '3D プリント']]],
 ];
-const NAMES = { sketch: 'スケッチ', extrude: '押し出し', revolve: '回転', hole: '穴', fillet: 'フィレット', chamfer: '面取り', shell: 'シェル', move: '移動', mirror: 'ミラー', pattern: 'パターン', combine: '結合', plane: '平面', lockset: '扉とケース', remove: '削除' };
+const NAMES = { sketch: 'スケッチ', extrude: '押し出し', revolve: '回転', hole: '穴', fillet: 'フィレット', chamfer: '面取り', shell: 'シェル', move: '移動', mirror: 'ミラー', pattern: 'パターン', combine: '結合', plane: '平面', lockset: '扉・錠', remove: '削除' };
 
 // ============================================================
 // デザイン（データ）と元に戻す
@@ -627,7 +627,7 @@ function moveBody(b, copy) {
   if (copy && cmd?.type === 'move') { const bb = l.map((q) => K.shapeInfo(cmd.base.bodies.get(q)).bb); cmd.feat.copy = true; cmd.feat.name = cmd.feat.name.replace('移動', 'コピー'); cmd.feat.d[0] = Math.ceil(Math.max(...bb.map((q) => q[1][0])) - Math.min(...bb.map((q) => q[0][0]))) + 10; show(); cmdPanel(); }   // 元と重なって見えなくならないように、横に並べて始める
   $('cmd').querySelector('[data-num="d.0"]')?.select();
 }
-const bodyMenu = (b) => [['移動', () => moveBody(b, false), 'M'], ['コピー', () => moveBody(b, true)], null, ['色を変える…', () => { sel = [{ k: 'body', b }]; startCmd('color'); }, 'A'], ['ボディの名前を変更', () => rename(b)], [visible(b) ? 'ボディを隠す' : 'ボディを表示', () => toggle(b)], ['ほかのボディを隠す', () => { for (const k of stateAt(end()).bodies.keys()) D.vis[k] = k === b; commit(); }], ...(feat(+/^b(\d+)/.exec(b)?.[1])?.type === 'lockset' ? [] : [['取付確認で扉に付ける', () => openFit(b)]]), ['ボディを書き出す…', () => exportDialog([b])], ['ボディを削除', () => { insert({ type: 'remove', name: '削除', bodies: [b] }); sel = []; commit(); }]];
+const bodyMenu = (b) => [['移動', () => moveBody(b, false), 'M'], ['コピー', () => moveBody(b, true)], null, ['色を変える…', () => { sel = [{ k: 'body', b }]; startCmd('color'); }, 'A'], ['ボディの名前を変更', () => rename(b)], [visible(b) ? 'ボディを隠す' : 'ボディを表示', () => toggle(b)], ['ほかのボディを隠す', () => { for (const k of stateAt(end()).bodies.keys()) D.vis[k] = k === b; commit(); }], ...(feat(+/^b(\d+)/.exec(b)?.[1])?.type === 'lockset' ? [] : [['「合うか調べる」で扉に付ける', () => openFit(b)]]), ['ボディを書き出す…', () => exportDialog([b])], ['ボディを削除', () => { insert({ type: 'remove', name: '削除', bodies: [b] }); sel = []; commit(); }]];
 function rename(b) { const n = prompt('ボディの名前', bodyName(b)); if (n?.trim()) { D.names[b] = n.trim(); commit(); } }
 function toggle(id) { if (visible(id)) D.vis[id] = false; else delete D.vis[id]; sel = []; commit(); }
 function delSel() { if (tlSel) { delFeat(tlSel); return; } const b = [...new Set(sel.filter((s) => s.k === 'body').map((s) => s.b))]; if (b.length) { insert({ type: 'remove', name: '削除', bodies: b }); sel = []; commit(); } else if (sel.length) toast('面や角は消せません。ボディごと消すには、ダブルクリックで選んでから Delete'); }
@@ -679,15 +679,15 @@ function sketchDxf(f) { if (!SK) { toast('準備中です。少し待ってか�
 const dlg = $('dlg'); dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('.cancel')) dlg.close(); });
 const tplSize = (o) => (o.type === 'circle' ? `φ${o.D}` : `${o.W}×${o.H}`), tplT = (t) => { const m = /t\s*(\d+(?:\.\d+)?)/.exec(t.material || ''); return m ? +m[1] : 1.5; };
 // シリンダー・サムターン: 側面の半分を回し、耳とつまみを押し出してつける
-function addCylinder(t, plane) {
+function putCylinder(t, plane) {
   const c = t.cyl, h = cylinderHalf(c), nm = t.name.replace(/（.*/, '');
   const sk = (part, turn) => { const s = insert({ type: 'sketch', name: `${nm} ${{ rev: '側面', lug: '耳', knob: 'つまみ' }[part]}`, plane: turn ? { ...plane, turn } : plane, doc: SK.template(t.id, part) }); D.vis[s.id] = false; return s; };
   const pro = (s) => regionsOf(s.doc).map((r) => ({ sk: s.id, ents: r.ents, pt: r.pt })), s1 = sk('rev', 'x'), ax = Object.entries(s1.doc.ents).find(([, e]) => e.type === 'line' && [e.a, e.b].every((p) => Math.abs(s1.doc.pts[p].x) < 1e-6))[0];
-  const rv = insert({ type: 'revolve', name: nm, profiles: pro(s1), axis: { sk: s1.id, ent: ax }, ang: 360, op: 'new' }), id = 'b' + rv.id; D.names[id] = nm;
+  const rv = insert({ type: 'revolve', name: nm, profiles: pro(s1), axis: { sk: s1.id, ent: ax }, ang: 360, op: 'new', tpl: t.id }), id = 'b' + rv.id; D.names[id] = nm;
   const skip = [...K.runHistory(D.feats)[D.feats.indexOf(rv)].state.bodies.keys()].filter((b) => b !== id), add = (name, s, q) => insert({ type: 'extrude', name, profiles: pro(s), all: false, dist2: 0, op: 'join', skip, ...q });
   add('耳 ' + nm, sk('lug'), { mode: 'two', dist: h.bot + c.lug.h, dist2: -h.bot });
   if (c.knob) add('つまみ ' + nm, sk('knob', 'y'), { mode: 'sym', dist: c.knob.w });
-  commit(); view.home(); toast('※ ' + t.memo);
+  return '※ ' + t.memo;
 }
 function tplSvg(t) {
   if (t.cyl) return cylSvg(t.cyl);
@@ -702,7 +702,7 @@ function tplSvg(t) {
 function tplDialog() {
   if (!SK) { toast('準備中です。少し待ってからもう一度押してください'); return; }
   const lock = [...D.feats.slice(0, end())].reverse().find((f) => f.type === 'lockset' && !f.off); let where = lock ? 'out' : 'flat';
-  dlg.innerHTML = `<h3>テンプレートから板を作る</h3>${tplMakerSelect(TPL)}<input type="text" class="wide" placeholder="絞り込み（例: AU、LA、90×250、φ38）" aria-label="絞り込み"><div class="row"><span>置く所</span>${[['flat', '寝かせる（XY）'], ...(lock ? [['out', '扉の外側'], ['in', '扉の内側']] : [])].map(([v, l]) => `<button data-w="${v}" class="${v === where ? 'on' : ''}">${l}</button>`).join('')}</div><div class="grid"></div><p class="note">寸法つきのスケッチと押し出しが履歴に入るので、あとから寸法も厚みも変えられます。${lock ? '扉に置くと、板の穴がハンドルかシリンダーの中心に合います。' : '「扉とケース」を先に作ると、扉に合わせて置けます。'}</p><div class="btns"><button class="cancel">閉じる</button></div>`;
+  dlg.innerHTML = `<h3>テンプレートから板を作る</h3>${tplMakerSelect(TPL)}<input type="text" class="wide" placeholder="絞り込み（例: AU、LA、90×250、φ38）" aria-label="絞り込み"><div class="row"><span>置く所</span>${[['flat', '寝かせる（XY）'], ...(lock ? [['out', '扉の外側'], ['in', '扉の内側']] : [])].map(([v, l]) => `<button data-w="${v}" class="${v === where ? 'on' : ''}">${l}</button>`).join('')}</div><div class="grid"></div><p class="note">寸法つきのスケッチと押し出しが履歴に入るので、あとから寸法も厚みも変えられます。${lock ? '扉に置くと、板の穴がハンドルかシリンダーの中心に合います。' : '「扉・錠を置く」を先に使うと、扉に合わせて置けます。'}</p><div class="btns"><button class="cancel">閉じる</button></div>`;
   const g = dlg.querySelector('.grid'), hay = (t) => `${t.kind} ${t.name} ${t.code || ''} ${tplSize(t.outline)} ${(t.features || []).map((f) => (f.d ? 'φ' + f.d : '')).join(' ')}`.toLowerCase().replace(/x/g, '×');
   const relabel = tplFoldInit(g, dlg.querySelector('.tpl-fold'), () => !!dlg.querySelector('input').value.trim());
   const list = (q) => { const w = q.toLowerCase().replace(/[x*]/g, '×').split(/\s+/).filter(Boolean); g.innerHTML = tplGroups(TPL.filter((t) => tplMakerHit(t) && w.every((x) => hay(t).includes(x))), (t) => `<button data-t="${t.id}">${tplSvg(t)}<span>${esc(t.name)}<br>${tplSize(t.outline)}</span></button>`, w.length > 0, 'display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;padding:8px 0') || '<p class="note">見つかりません</p>'; relabel(); };
@@ -716,23 +716,39 @@ function tplAnchor(t, pitch) {
   for (const u of hs) for (const l of hs) if (Math.abs(u.x - l.x) < 0.5 && Math.abs(u.y - l.y - pitch) < 0.5 && (!b || l.d > b.d)) b = l; if (b) return [b, 'lev'];
   if (hs.length) { b = hs.reduce((m, h) => (h.d > m.d ? h : m)); return [b, t.at || (t.outline.type !== 'circle' && b.y < t.outline.H / 2 ? 'lev' : 'cyl')]; } return [t.outline.type === 'circle' ? { x: 0, y: 0 } : { x: t.outline.W / 2, y: t.outline.H / 2 }, 'cyl'];
 }
-function addTemplate(t, where, lock) {
-  const d = SK.template(t.id), T = tplT(t); let plane = { kind: 'origin', p: 'XY' }; if (where !== 'flat') { const [h, w] = tplAnchor(t, lock.dims.pitch); plane = { kind: 'plane', id: `${lock.id}_${where}_${w}`, at: [-h.x, -h.y] }; }
-  if (t.cyl) { addCylinder(t, plane); return; }
-  const o = t.outline, sd = t.screwD || 4, sc = t.screwCsk || 6, scr = o.type === 'circle' || t.screws === false ? [] : t.screwPos || [[10, o.H - 10], [o.W - 10, o.H - 10], [10, 10], [o.W - 10, 10]];
+// o2 = 「合うか調べる」から来たとき: { T 厚み, rimH 縁の高さ, plane 置く所 }
+function addTemplate(t, where, lock) { const m = putTemplate(t, where, lock); commit(); view.home(); toast(m); }
+function putTemplate(t, where, lock, o2 = {}) {
+  const d = SK.template(t.id), T = o2.T || tplT(t); let plane = { kind: 'origin', p: 'XY' }; if (where !== 'flat') { const [h, w] = tplAnchor(t, lock.dims.pitch); plane = { kind: 'plane', id: `${lock.id}_${where}_${w}`, at: [-h.x, -h.y] }; }
+  if (o2.plane) plane = o2.plane; if (t.cyl) return putCylinder(t, plane);
+  const o = o2.rimH && t.outline.rim ? { ...t.outline, rim: { ...t.outline.rim, h: o2.rimH } } : t.outline, sd = t.screwD || 4, sc = t.screwCsk || 6, scr = o.type === 'circle' || t.screws === false ? [] : t.screwPos || [[10, o.H - 10], [o.W - 10, o.H - 10], [10, 10], [o.W - 10, 10]];
   const rs = regionsOf(d).filter((r) => !r.text), hole = (t.features || []).filter((f) => !['quad', 'pair', 'mark'].includes(f.type)), pick = [rs.filter((r) => !hole.some((f) => inRegion(r, f.x, f.y))).reduce((a, b) => (b.area > a.area ? b : a)), ...scr.map(([x, y]) => rs.find((r) => inRegion(r, x + (sd + sc) / 4, y))).filter(Boolean)];
   const sk = insert({ type: 'sketch', name: t.name, plane, doc: d }); D.vis[sk.id] = false;
-  const ex = insert({ type: 'extrude', name: '板 ' + sk.name, profiles: [...new Set(pick)].map((r) => ({ sk: sk.id, ents: r.ents, pt: r.pt })), mode: 'one', all: false, dist: T, dist2: 0, op: 'new' }); D.names['b' + ex.id] = sk.name;
+  const ex = insert({ type: 'extrude', name: '板 ' + sk.name, profiles: [...new Set(pick)].map((r) => ({ sk: sk.id, ents: r.ents, pt: r.pt })), mode: 'one', all: false, dist: T, dist2: 0, op: 'new', tpl: t.id }); D.names['b' + ex.id] = sk.name;
   if (o.rim) {   // 縁: 外周と内側の線の間を、扉から離れる向きに高くする（ほかのボディにはくっつけない）
     const r = rs.find((q) => (o.type === 'circle' ? inRegion(q, 0, o.D / 2 - o.rim.w / 2) : inRegion(q, o.W / 2, o.rim.w / 2))); if (o.rim.h > T) D.feats.find((f) => f.id === ex.id).profiles.push({ sk: sk.id, ents: r.ents, pt: r.pt });   // 縁が低い品は、中央だけを高くする
     const skip = [...K.runHistory(D.feats)[D.feats.indexOf(ex)].state.bodies.keys()].filter((b) => b !== 'b' + ex.id);
     insert({ type: 'extrude', name: '縁 ' + sk.name, profiles: [{ sk: sk.id, ents: r.ents, pt: r.pt }], mode: 'one', all: false, dist: o.rim.h, dist2: 0, op: 'join', skip });
   }
-  if (scr.length && (sc - sd) / 2 < T) {   // 皿 = 下穴の表側の角の面取り（90°）
-    hist = K.runHistory(D.feats); const s = hist[D.feats.indexOf(ex)].state, b = s.bodies.get('b' + ex.id), fr = s.frames.get(sk.id);
-    if (b) { const n = K.shapeInfo(b).edges.length, e = []; for (let i = 0; i < n; i++) { const q = K.edgeInfo(b, i); if (q.t === 'CIRCLE' && q.closed && Math.abs(q.r - sd / 2) < 1e-6) { const l = K.toLocal(fr, q.c); if (Math.abs(l[2] - T) < 1e-6 && scr.some(([x, y]) => Math.hypot(l[0] - x, l[1] - y) < 1e-4)) e.push(K.makeRef(s, 'b' + ex.id, 'edge', i)); } } if (e.length) insert({ type: 'chamfer', name: '皿 ' + sk.name, edges: e, r: (sc - sd) / 2 }); }
+  cskHoles(sk, ex, T, scr.map(([x, y]) => ({ x, y, d: sd, D: sc })));
+  const memo = [t.material ? '' : '板厚は図面になく仮の 1.5', t.memo].filter(Boolean).join('。'); return memo ? '※ ' + memo : `${sk.name}（t${T}）を入れました`;
+}
+// 皿 = 下穴の表側の角の面取り（90°）。l = [{ x, y, d 下穴, D 皿 }]
+function cskHoles(sk, ex, T, l) {
+  for (const c of new Set(l.map((q) => +((q.D - q.d) / 2).toFixed(4)))) {
+    if (!(c > 0) || c >= T) continue; hist = K.runHistory(D.feats); const s = hist[D.feats.indexOf(ex)].state, b = s.bodies.get('b' + ex.id), fr = s.frames.get(sk.id), e = []; if (!b) return;
+    const at = l.filter((q) => Math.abs((q.D - q.d) / 2 - c) < 1e-3);
+    for (let i = 0, n = K.shapeInfo(b).edges.length; i < n; i++) { const q = K.edgeInfo(b, i); if (q.t !== 'CIRCLE' || !q.closed) continue; const p = K.toLocal(fr, q.c); if (Math.abs(p[2] - T) < 1e-6 && at.some((h) => Math.abs(q.r - h.d / 2) < 1e-6 && Math.hypot(p[0] - h.x, p[1] - h.y) < 1e-4)) e.push(K.makeRef(s, 'b' + ex.id, 'edge', i)); }
+    if (e.length) insert({ type: 'chamfer', name: '皿 ' + sk.name, edges: e, r: c });
   }
-  commit(); view.home(); const memo = [t.material ? '' : '板厚は図面になく仮の 1.5', t.memo].filter(Boolean).join('。'); toast(memo ? '※ ' + memo : `${sk.name}（t${T}）を入れました`);
+}
+// 2D の図面・DXF から付けた板（「合うか調べる」から来たとき）。輪郭をスケッチにして押し出す
+function putShape(q, plane) {
+  const keep = doc; let d; try { doc = newDoc(); addShapes(q.shapes); d = clone(doc); } finally { doc = keep; }
+  const pick = regionsOf(d).filter((r) => q.rings.some((g) => inPoly(r.pt.x, r.pt.y, g.outer) && !g.holes.some((h) => inPoly(r.pt.x, r.pt.y, h)))); if (!pick.length) return false;
+  const sk = insert({ type: 'sketch', name: q.name, plane, doc: d }); D.vis[sk.id] = false;
+  const ex = insert({ type: 'extrude', name: '板 ' + q.name, profiles: pick.map((r) => ({ sk: sk.id, ents: r.ents, pt: r.pt })), mode: 'one', all: false, dist: q.t, dist2: 0, op: 'new' }); D.names['b' + ex.id] = q.name;
+  cskHoles(sk, ex, q.t, q.csk); return true;
 }
 
 // ============================================================
@@ -769,7 +785,7 @@ function exportDialog(pre) {
 }
 function helpDialog() {
   const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
-  dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。スケッチ中の操作は 2D 版と同じです。</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><p class="row"><span>ホイール・二本指の動き</span>${wheelSelect()}</p><p class="note">自動でうまく見分けられないとき（なぞると拡大する、ホイールで動いてしまうなど）に変えてください。2D・取付確認にも効きます。</p><div class="btns"><button class="cancel">閉じる</button></div>`; dlg.showModal();
+  dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。スケッチ中の操作は 2D 版と同じです。</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><p class="row"><span>ホイール・二本指の動き</span>${wheelSelect()}</p><p class="note">自動でうまく見分けられないとき（なぞると拡大する、ホイールで動いてしまうなど）に変えてください。2D・「合うか調べる」にも効きます。</p><div class="btns"><button class="cancel">閉じる</button></div>`; dlg.showModal();
 }
 
 // ============================================================
@@ -777,7 +793,7 @@ function helpDialog() {
 // ============================================================
 let toastT = 0; function toast(s) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 4200); }
 // 上のメニューは 2D 版と同じ部品（cad/js/ribbon.js）。その部品が使う名前をここで渡す
-const RIB_TIP = { measure: '2 点をクリックして距離を測る', section: '切った断面を見る（形は変わりません）', inter: 'ボディどうしの重なりを探す', dxf: 'DXF をスケッチとして読み込む', from2d: '2D 版の図面（全部・選択中だけ・レイヤー）を、新しいスケッチか、今あるスケッチに入れる', color: 'ボディに色を付ける', tpl: 'エスカッションなどの板を寸法つきで作る', lockset: '扉と錠前ケースを置く', fit: '扉・ケース・板を重ねて取付を確かめる', export: 'STL・3MF・STEP で書き出す' };
+const RIB_TIP = { measure: '2 点をクリックして距離を測る', section: '切った断面を見る（形は変わりません）', inter: 'ボディどうしの重なりを探す', dxf: 'DXF をスケッチとして読み込む', from2d: '2D 版の図面（全部・選択中だけ・レイヤー）を、新しいスケッチか、今あるスケッチに入れる', color: 'ボディに色を付ける', tpl: 'テンプレートから、エスカッションなどの板を作る。寸法も厚みも、あとから直せる', lockset: '板を作るときの下敷きに、扉と錠ケースの立体を置く', fit: '別の画面で、錠ケースとエスカッションの組み合わせを替えながら、穴やはみ出しを調べる', export: 'STL・3MF・STEP で書き出す' };
 Object.assign(globalThis, {
   $: (q, el = document) => el.querySelector(q), EMBED: false, SETTINGS_KEY: KEY.replace(/design$/, 'settings'), icon, toast, closeMenu, escHtml: esc,
   safeJSON: (t) => { try { return JSON.parse(t); } catch { return null; } },
@@ -785,18 +801,56 @@ Object.assign(globalThis, {
   RIBBON: RIB.map(([group, l]) => ({ group, items: l.map(([id, label, key]) => ({ id, label, icon: id, key, tip: RIB_TIP[id] || CMD[id]?.hint, act: () => startCmd(id), keepFocus: true })) })),
 });
 function ribbonState() { for (const b of document.querySelectorAll('.rbtn')) b.classList.toggle('active', !!cmd && cmd.type === b.dataset.id); ribbonActive(); }
-// 取付確認を開く。今のボディ（扉とケースは除く）の形を渡し、add があればそのボディを板として足す
+// 「合うか調べる」（取付確認の画面）を開く。今のボディ（扉・錠は除く）の形を渡し、add があればそのボディを板として足す。
+// 扉・錠があれば、その設定と、扉に付いている板・シリンダーも渡す（fit.js の applyLink が同じ所に付ける）
+const FIT_KEY = KEY + '.fit', FROM_FIT = KEY + '.fromfit';
+const lockNow = () => [...D.feats.slice(0, end())].reverse().find((f) => f.type === 'lockset' && !f.off);
+const bodyFeat = (id) => feat(+/^b(\d+)/.exec(id)?.[1]);
+const tplOf = (id) => { const f = bodyFeat(id), sk = f?.profiles && feat(f.profiles[0]?.sk); return f?.tpl || (f && ['extrude', 'revolve'].includes(f.type) && TPL.find((t) => (t.cyl ? f.type === 'revolve' && f.name === t.name.replace(/（.*/, '') : sk?.name === t.name))?.id) || null; };   // もとにしたテンプレート（印のない古いデザインは名前で見る）
 function openFit(add) {
   if (cmd) endCmd(false);
-  const parts = [], bad = [];
-  for (const [id, s] of stateAt(end()).bodies) {
-    if (feat(+/^b(\d+)/.exec(id)?.[1])?.type === 'lockset') continue;
-    try { const { mesh, ...p } = K.platePart(s); parts.push({ id, name: bodyName(id), color: colorOf(id), ...p, ...(mesh && { mesh: { pos: toB64(mesh.pos), tri: toB64(mesh.tri) } }) }); } catch (e) { console.warn('取付確認に渡せない形', id, e); bad.push(bodyName(id)); }
+  const parts = [], bad = [], cyls = [], L = lockNow(), st = stateAt(end()), on = [];
+  for (const [id, s] of st.bodies) {
+    const bf = bodyFeat(id); if (bf?.type === 'lockset') continue;
+    const tpl = tplOf(id), t = tpl && TPL.find((x) => x.id === tpl), pl = bf?.profiles && feat(bf.profiles[0]?.sk)?.plane;
+    if (t?.cyl && L && pl?.kind === 'plane' && String(pl.id).startsWith(L.id + '_')) { if (visible(id)) cyls.push({ id, tpl, face: String(pl.id).split('_')[1] }); continue; }
+    try {
+      const { mesh, ...p } = K.platePart(s); parts.push({ id, name: bodyName(id), color: colorOf(id), ...(tpl && { tpl }), ...p, ...(mesh && { mesh: { pos: toB64(mesh.pos), tri: toB64(mesh.tri) } }) });
+      if (L && visible(id) && Math.abs(p.dir[1]) > 0.99999) { const bb = K.shapeInfo(s).bb, g = L.side === 'L' ? -1 : 1, x = [bb[0][0] * g, bb[1][0] * g].sort((a, b) => a - b); if (x[0] < 0 && x[1] > -(L.bs + L.dims.back + 65) && bb[0][2] < L.dims.frontTop + 60 && bb[1][2] > -L.dims.frontBottom - 60) on.push({ p: parts.at(-1), y: [bb[0][1], bb[1][1]] }); }
+    } catch (e) { console.warn('渡せない形', id, e); bad.push(bodyName(id)); }
   }
-  try { sessionStorage.setItem(KEY + '.fit', JSON.stringify({ uid: D.uid, name: D.name, parts, bad })); }
-  catch { sessionStorage.removeItem(KEY + '.fit'); if (add) { toast('形が細かすぎて、取付確認に渡せませんでした'); return; } }
-  if (add && !parts.some((p) => p.id === add)) { toast('このボディの形は、取付確認に渡せませんでした'); return; }
+  if (L) for (const [face, y0, a, b] of [['out', -L.T / 2, 1, 0], ['in', L.T / 2, 0, 1]]) { const lv = [y0]; for (let more = true; more;) { more = false; for (const q of on) if (!q.p.on && lv.some((v) => Math.abs(v - q.y[a]) < 0.02)) { q.p.on = face; q.p.lift = Math.abs(q.y[a] - y0); lv.push(q.y[b]); more = true; } } }   // 扉の面か、扉に付いた板の上に載っている
+  const lock = L && { cid: caseBy(L.cid).id, door: L.door !== false, T: L.T, bs: L.bs, side: L.side, dims: L.dims, prov: L.prov || [] };
+  try { sessionStorage.setItem(FIT_KEY, JSON.stringify({ uid: D.uid, name: D.name, parts, bad, cyls, lock })); }
+  catch { sessionStorage.removeItem(FIT_KEY); if (add) { toast('形が細かすぎて、「合うか調べる」に渡せませんでした'); return; } }
+  if (add && !parts.some((p) => p.id === add)) { toast('このボディの形は、「合うか調べる」に渡せませんでした'); return; }
   location.href = 'fit.html' + (add ? '#add=' + encodeURIComponent(add) : '');
+}
+// 「合うか調べる」の「この組み合わせを 3D で編集」で来たとき（1 回だけ）。同じデザインなら変わった所だけ直し、違えば新しいタブに作る。「戻る」1 回で元に戻る
+//   q = { uid, door, case, items: [{ k: 'keep' そのまま | 'tpl' テンプレート | 'shape' 輪郭, face, o: [横, 高さ] 板の原点, ... }], gone: [外した板のボディ], miss: [送れなかった板] }
+function takeFit() {
+  let q = null; try { q = JSON.parse(sessionStorage.getItem(FROM_FIT)); sessionStorage.removeItem(FROM_FIT); } catch { /* */ } if (!q?.case) return false;
+  let L = q.uid === D.uid ? lockNow() : null; const mine = !!L, miss = [...q.miss]; if (!mine && D.feats.length && !newTab()) return true;
+  const before = JSON.stringify(D), names = D.names, bbOf = (st, b) => { const s = st.bodies.get(b); return s && K.shapeInfo(s).bb; }, old = mine ? stateAt(end()) : K.emptyState(), T0 = L?.T;
+  const set = { cid: q.case.id, door: q.door.on, T: q.door.T, bs: q.door.bs, side: q.door.side, dims: q.case.dims, prov: q.case.prov || [] };
+  if (L) Object.assign(L, clone(set)); else { L = insert({ type: 'lockset', name: '扉・錠1', ...clone(set) }); D.name = `${caseBy(L.cid).name} の取付`; }
+  const g = L.side === 'L' ? -1 : 1, planeAt = (it) => { const w = it.w, s = it.face === 'in' ? -1 : 1; return { kind: 'plane', id: `${L.id}_${it.face}_${w}`, at: [+(s * (it.o[0] + L.bs * g)).toFixed(4), +(it.o[1] - (w === 'cyl' ? L.dims.pitch : 0)).toFixed(4)] }; };
+  // そのままの板: 錠を替えると、合わせた穴と一緒に動くことがある。最後の位置との差だけ動かす
+  const run = K.runHistory(D.feats), now = run[Math.max(0, end() - 1)]?.state;
+  for (const it of q.items.filter((x) => x.k === 'keep')) {
+    if (!it.on) { D.vis[it.id] = false; continue; } const a = bbOf(old, it.id), b = now && bbOf(now, it.id); if (!a || !b) { miss.push(names[it.id] || it.id); continue; }
+    const dT = (L.T - T0) / 2 * (it.face === 'out' ? -1 : 1), d = [a[0][0] + it.o[0] - b[0][0], a[0][1] + dT - b[0][1], a[0][2] + it.o[1] - b[0][2]].map((v) => +v.toFixed(4)); if (it.cyl) d[1] = 0;
+    if (d.some((v) => Math.abs(v) > 1e-3)) insert({ type: 'move', name: '移動 ' + bodyName(it.id), bodies: [it.id], d, rot: [0, 0, 0], copy: false });
+  }
+  const gone = q.gone.filter((b) => old.bodies.has(b)); if (gone.length) insert({ type: 'remove', name: '取り外し', bodies: gone });
+  let n = 0;
+  for (const it of q.items) {
+    if (it.k === 'tpl') { const t = TPL.find((x) => x.id === it.tpl); if (t) { putTemplate(t, it.face, L, { T: it.t, rimH: it.rimH, plane: planeAt(it) }); n++; } else miss.push(it.name); }
+    if (it.k === 'shape') { if (putShape(it, planeAt(it))) n++; else miss.push(it.name); }
+  }
+  if (JSON.stringify(D) === before) { toast('3D の画面と同じ組み合わせなので、変わった所はありません'); return true; }
+  commit(); view.home(); toast(`${mine ? '今のデザインに' : 'デザインに'}「${caseBy(L.cid).name}」${n ? `と板 ${n} 個` : ''}を入れました${gone.length ? `（前の板 ${gone.length} 個は外しました）` : ''}${miss.length ? `。「${miss.join('」「')}」は送れませんでした` : ''}`);
+  return true;
 }
 // このアプリについて（左上のロゴをクリック。2D 版と同じ）
 function aboutDialog() {
@@ -821,7 +875,7 @@ try {
   view = new View(cv, $('viewcube')); view.onturn = () => { if (cmd?.feat?.edges && !drag) arrow(); }; view.onframe = () => { const a = view.arrow, b = $('dimbox'); if (!a || b.hidden) return; const s = view.screen(V.add(a.p, V.mul(a.dir, a.d + (a.d < 0 ? -1 : 1) * 40 * view.mmPerPx * view.stretch()))); const o = view.screen(V.add(a.p, V.mul(a.dir, a.d))); b.classList.toggle('left', s[0] < o[0] - 4); b.style.left = s[0] + 'px'; b.style.top = s[1] + 'px'; };
   listen(); try { rebuild(); } catch (e) { console.error(e); toast('前回のデザインを開けなかったので、新しく始めます'); D = blank(); rebuild(); }
   view.home(0); $('busy').hidden = true;
-  const fr = $('sk'), src = `../cad/?embed=1&v=${ver?.[1] ? ver[0].slice(2) : ''}`; let tries = 0; fr.hidden = false; fr.addEventListener('load', () => { SK = fr.contentWindow.SKETCH || null; if (SK && !sketching && !cmd) take2d(); if (!sketching && document.activeElement === fr) cv.focus(); if (!SK) { if (tries++ < 3) setTimeout(() => { fr.src = src + '&r=' + tries; }, 800 * tries); else toast('スケッチ画面を読み込めませんでした。ページを読み込み直してください'); } }); fr.src = src;
+  const fr = $('sk'), src = `../cad/?embed=1&v=${ver?.[1] ? ver[0].slice(2) : ''}`; let tries = 0; fr.hidden = false; fr.addEventListener('load', () => { SK = fr.contentWindow.SKETCH || null; if (SK && !sketching && !cmd && !takeFit()) take2d(); if (!sketching && document.activeElement === fr) cv.focus(); if (!SK) { if (tries++ < 3) setTimeout(() => { fr.src = src + '&r=' + tries; }, 800 * tries); else toast('スケッチ画面を読み込めませんでした。ページを読み込み直してください'); } }); fr.src = src;
   window.cad3d = { K, get D() { return D; }, get view() { return view; }, get cmd() { return cmd; }, get SK() { return SK; }, get hist() { return hist; }, get sel() { return sel; }, stateAt, end, startCmd, okCmd, endCmd, exportFile, reset, blank, load, TPL, addTemplate, regionsOf };   // 動作確認用
   // アプリとしてインストール（PWA）・ネットがなくても開けるように。形の計算部品を読み終えてから始める（二重に取りに行かない）。
   // スケッチ画面は 2D 版なので、2D 版の分も入れておく

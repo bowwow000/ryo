@@ -3,27 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>取付確認 - LOCKSMITHCAD 3D</title>
+  <title>合うか調べる - LOCKSMITHCAD 3D</title>
   <link rel="icon" type="image/svg+xml" href="../cad/logo.svg">
   <meta name="theme-color" content="#1d6ad6">
-  <link rel="stylesheet" href="fit.css?v=202612261620">
+  <link rel="stylesheet" href="fit.css?v=202612261625">
   <!-- 版の番号（年月日時分 UTC）はこのファイルの ?v= で管理。直したら全部を同じ番号に上げる（vendor/ は部品を入れ替えたときだけ。sw.js の VENDOR と同じ番号に） -->
   <script type="importmap">
   { "imports": {
     "#three": "./vendor/three.js?v=2",
     "#manifold": "./vendor/manifold.js?v=4.0.0",
-    "#profile": "./js/profile.js?v=202612261620",
-    "#solid": "./js/solid.js?v=202612261620",
-    "#step": "./js/step.js?v=202612261620",
-    "#export": "./js/export.js?v=202612261620",
-    "#cases": "./js/case-data.js?v=202612261620"
+    "#profile": "./js/profile.js?v=202612261625",
+    "#solid": "./js/solid.js?v=202612261625",
+    "#step": "./js/step.js?v=202612261625",
+    "#export": "./js/export.js?v=202612261625",
+    "#cases": "./js/case-data.js?v=202612261625"
   } }
   </script>
 </head>
 <body>
   <header id="bar">
-    <a id="b-back" href="./" title="取付確認を閉じて、3D のモデルに戻る（ここの内容は残ります）">← 3D<span>モデルに戻る</span></a>
-    <a class="app-title" href="./" title="3D モデルに戻る"><img src="../cad/logo.svg" alt=""><span class="wm"><span>LOCKSMITH</span><b>取付確認</b></span></a>
+    <a id="b-back" href="./" title="「合うか調べる」を閉じて、3D のモデルに戻る（ここの内容は残ります）">← 3D<span>モデルに戻る</span></a>
+    <a class="app-title" href="./" title="3D モデルに戻る"><img src="../cad/logo.svg" alt=""><span class="wm"><span>LOCKSMITH</span><b>合うか調べる</b></span></a>
     <span class="d23" role="group" aria-label="2D と 3D の切り替え"><a id="b-2d" href="../cad/" title="2D 版に切り替える（ここの内容は残ります）">2D</a><a href="./" title="3D のモデルに戻る（ここの内容は残ります）">3D</a></span>
     <button id="b-undo" class="ur" title="元に戻す（Ctrl+Z）" aria-label="戻る（元に戻す）"><svg viewBox="2 2 20 21" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>戻る</button><button id="b-redo" class="ur" title="やり直し（Ctrl+Y）" aria-label="進む（やり直し）"><svg viewBox="2 2 20 21" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>進む</button>
     <div class="views">
@@ -31,7 +31,7 @@
     </div>
     <button id="b-measure" title="2 点をクリックして距離を測る">測る</button>
     <button id="b-panel">設定</button>
-    <span id="links"><a id="b-help" href="manual.pdf#page=12" target="_blank" rel="noopener" title="図解の説明書（PDF）の「取付確認」を開く" aria-label="説明書">？<span>説明書</span></a><a class="b-notes" href="notes.html" target="_blank" rel="noopener" title="リリースノート（版ごとに変わったこと）を開く" aria-label="リリースノート"><span class="l">リリースノート</span><span class="s">更新</span></a></span>
+    <span id="links"><a id="b-help" href="manual.pdf#page=12" target="_blank" rel="noopener" title="図解の説明書（PDF）の「合うか調べる」を開く" aria-label="説明書">？<span>説明書</span></a><a class="b-notes" href="notes.html" target="_blank" rel="noopener" title="リリースノート（版ごとに変わったこと）を開く" aria-label="リリースノート"><span class="l">リリースノート</span><span class="s">更新</span></a></span>
   </header>
   <main>
     <div id="stage">
@@ -47,12 +47,12 @@
   <div id="toast" hidden></div>
   <dialog id="dlg"></dialog>
   <input type="file" id="file" accept=".dxf" hidden>
-  <script src="../cad/js/geom.js?v=202612261620"></script>
-  <script src="../cad/js/model.js?v=202612261620"></script>
-  <script src="../cad/js/dxf.js?v=202612261620"></script>
-  <script src="../cad/js/esc-data.js?v=202612261620"></script>
-  <script src="../cad/js/strike-data.js?v=202612261620"></script>
-  <script src="../cad/js/case-tpl.js?v=202612261620"></script>
-  <script type="module" src="js/fit.js?v=202612261620"></script>
+  <script src="../cad/js/geom.js?v=202612261625"></script>
+  <script src="../cad/js/model.js?v=202612261625"></script>
+  <script src="../cad/js/dxf.js?v=202612261625"></script>
+  <script src="../cad/js/esc-data.js?v=202612261625"></script>
+  <script src="../cad/js/strike-data.js?v=202612261625"></script>
+  <script src="../cad/js/case-tpl.js?v=202612261625"></script>
+  <script type="module" src="js/fit.js?v=202612261625"></script>
 </body>
 </html>

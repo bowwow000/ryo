@@ -2995,6 +2995,7 @@ const RIBBON = [
     { id: 'text', label: '文字', icon: 'text', tool: 'text', key: 'Shift+T', tip: 'テキスト: 文字を記入（ダブルクリックで編集）' },
     { id: 'hatch', label: 'ハッチ', icon: 'hatch', tool: 'hatch', key: 'Shift+H', tip: 'ハッチング: 閉じた領域に斜線・塗りつぶし（ダブルクリックで編集）' },
   ] },
+  { group: '寸法', items: [{ id: 'dim', label: '寸法', icon: 'dim', tool: 'dim', key: 'D' }] },   // よく使うので、作成のすぐ隣
   { group: '修正', items: [
     { id: 'trim', label: 'トリム', icon: 'trim', tool: 'trim', key: 'T' },
     { id: 'offset', label: 'オフセット', icon: 'offset', tool: 'offset', key: 'O' },
@@ -3004,7 +3005,6 @@ const RIBBON = [
     { id: 'tidy', label: 'キレイ', icon: 'tidy', tool: 'tidy', tip: 'かんたんキレイ: 取り込んだ図面の寸法線・文字・ハッチングなどを段階的に整理（図形を選んでおくとその部分だけ）。錠ケースは、そのまま「おすすめ配置」で比べられるようにまとめる' },
   ] },
   { group: '拘束', items: Object.keys(CON_INFO).map((t) => ({ id: 'con-' + t, label: CON_INFO[t].label, ...(t === 'hv' ? { lines: '水平<br>垂直' } : {}), icon: t, tool: 'con', arg: t, key: t === 'hv' ? 'H' : undefined })) },
-  { group: '寸法', items: [{ id: 'dim', label: '寸法', icon: 'dim', tool: 'dim', key: 'D' }] },
   { group: '重ね合わせ', items: [
     { id: 'overlay', label: '重ねる', icon: 'overlay', act: () => overlayFile(), tip: 'DXF を今の図面に重ねて読み込む（色付き・「名前:レイヤー」に分かれる）' },
     { id: 'move', label: '移動', icon: 'move', tool: 'move', key: 'W', tip: '選んだ図形を、基準点 → 移動先のクリックで動かす（端点・中心・交点・中点に吸着）' },
