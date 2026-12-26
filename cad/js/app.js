@@ -2316,7 +2316,7 @@ TOOLS.mirror = () => {
   let stage2 = objs.size > 0;
   const T = {
     get stage2() { return stage2; },
-    get hint() { return stage2 ? '対称軸にする線分をクリック' : 'ミラーする図形をクリックで選択 → Enter（または右クリック）で対称軸の選択へ'; },
+    get hint() { return stage2 ? '対称軸にする線分をクリック（ほかの図形を押すと、写すものに追加）' : 'ミラーする図形をクリックで選択 → Enter（または右クリック）で対称軸の選択へ'; },
     start() { setHint(T.hint); },
     down(ev, sx, sy) {
       if (ev.button === 2) { if (!stage2 && objs.size) { stage2 = true; setHint(T.hint); } return; }
@@ -2324,8 +2324,7 @@ TOOLS.mirror = () => {
       const k = pick(sx, sy, { pts: false, glyphs: false, dims: false });
       if (!k) return;
       const id = k.slice(2);
-      if (!stage2) { if (objs.has(id)) { objs.delete(id); sel.delete(k); } else { objs.add(id); sel.add(k); } redraw(); return; }
-      if (ENT(id).type !== 'line') { toast('対称軸には線分を選んでください'); return; }
+      if (!stage2 || ENT(id).type !== 'line') { if (objs.has(id)) { objs.delete(id); sel.delete(k); } else { objs.add(id); sel.add(k); } if (stage2 && !objs.size) { stage2 = false; setHint(T.hint); } redraw(); return; }   // 先に選んであっても、線以外は続けて足せる
       T.place(id);
     },
     move(sx, sy) { hoverKey = pick(sx, sy, { pts: false, glyphs: false, dims: false }); redraw(); },

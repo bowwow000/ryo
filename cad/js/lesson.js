@@ -35,7 +35,7 @@ const lsAxis = (m, up) => {
 };
 const lsMirror = (m, l, up) => {
   const t = tool.name === 'mirror' && tool.stage2, i = l.findIndex((c) => !sel.has('e:' + c.id));
-  return { b: 'mirror', m: [...l.map((c) => lsC(c, 'ビス穴')), { say: 'Enter を押す' }, up ? { k: 'l', a: [m.W / 2, m.H * 0.55], b: [m.W / 2, m.H * 0.9], t: 'まん中の点線' } : { k: 'l', a: [m.W * 0.55, m.H / 2], b: [m.W * 0.95, m.H / 2], t: 'まん中の点線' }], i: t ? l.length + 1 : i < 0 ? l.length : i };
+  return { b: 'mirror', m: [...l.map((c) => lsC(c, 'ビス穴')), { say: 'Enter を押す' }, up ? { k: 'l', a: [m.W / 2, m.H * 0.55], b: [m.W / 2, m.H * 0.9], t: 'まん中の点線' } : { k: 'l', a: [m.W * 0.55, m.H / 2], b: [m.W * 0.95, m.H / 2], t: 'まん中の点線' }], i: i >= 0 ? i : t ? l.length + 1 : l.length };
 };
 // まだ丸くない角
 const lsCorner = (m) => {
@@ -68,9 +68,9 @@ const LESSONS = [
     { t: '左上に、ビス穴 φ4 を 1 つ描く', g: (m) => lsNew(15, 15, 4), d: '板はもう描いてあります。「<b>円</b>」で、左上の角の近くに φ<b>4</b> の穴を描きます。', ok: (m) => lsN(m, 4) > 0 },
     { t: '左から 10・上から 10 に置く', g: (m) => lsPut(m, lsNear(m, 4, 10, 10), 10, 10, '小さい円の中心'), d: LS_DIM + '<b>左の線</b> → <b>小さい円の中心</b> で <b>10</b>、<b>上の線</b> → <b>小さい円の中心</b> で <b>10</b>。', ok: (m) => lsHole(m, 4, 10, 10) },
     { t: '縦の中心線を引く', g: (m) => lsAxis(m, true), d: '「<b>線分</b>」で、<b>上の線のまん中</b>（△ が出る所）→ <b>下の線のまん中</b>をクリックし、<kbd>Esc</kbd>。<br>引いた線をクリックで選び、「<b>作図線</b>」（<kbd>X</kbd>）を押して点線にします。作図線は下書き用で、印刷には出ません。', ok: (m) => m.ax.some((a) => lsEq(a.v, m.W / 2)) },
-    { t: 'ビス穴を、右へ写す', g: (m) => lsMirror(m, [lsNear(m, 4, 10, 10)], true), d: '「<b>ミラー</b>」を押して、<b>ビス穴</b>をクリック → <kbd>Enter</kbd> → <b>縦の中心線</b>をクリック。', ok: (m) => lsHole(m, 4, 10, 10) && lsHole(m, 4, m.W - 10, 10) },
+    { t: 'ビス穴を、右へ写す', g: (m) => lsMirror(m, [lsNear(m, 4, 10, 10)], true), d: '先に上の「<b>ミラー</b>」を押してから、<b>ビス穴</b>をクリック → <kbd>Enter</kbd> → <b>縦の中心線</b>をクリック。', ok: (m) => lsHole(m, 4, 10, 10) && lsHole(m, 4, m.W - 10, 10) },
     { t: '横の中心線を引く', g: (m) => lsAxis(m, false), d: '同じように、<b>左の線のまん中</b> → <b>右の線のまん中</b>に線を引いて、<b>作図線</b>にします。', ok: (m) => m.ax.some((a) => lsEq(a.h, m.H / 2)) },
-    { t: '上の 2 つを、下へ写す', g: (m) => lsMirror(m, [lsNear(m, 4, 10, 10), lsNear(m, 4, m.W - 10, 10)], false), d: '「<b>ミラー</b>」で、<b>上のビス穴 2 つ</b>をクリック → <kbd>Enter</kbd> → <b>横の中心線</b>。', ok: (m) => lsN(m, 4) >= 4 && lsHole(m, 4, 10, m.H - 10) && lsHole(m, 4, m.W - 10, m.H - 10) },
+    { t: '上の 2 つを、下へ写す', g: (m) => lsMirror(m, [lsNear(m, 4, 10, 10), lsNear(m, 4, m.W - 10, 10)], false), d: '先に上の「<b>ミラー</b>」を押してから、<b>上のビス穴</b>を <b>1 つずつ、2 つとも</b>クリック → <kbd>Enter</kbd> → <b>横の中心線</b>。', ok: (m) => lsN(m, 4) >= 4 && lsHole(m, 4, 10, m.H - 10) && lsHole(m, 4, m.W - 10, m.H - 10) },
     { t: '幅を 100 に変えてみる', g: (m) => { const a = lsDimAt(m); return { b: 'select', v: 100, m: a ? [{ k: 'p', a, t: 'ダブルクリック', dbl: true }] : [] }; }, d: '「<b>選択</b>」に戻して、上の <b>90</b> の寸法をダブルクリック。<b>100</b> にして <kbd>Enter</kbd>。<br>右のビス穴が、端から 10 のまま付いてきます。', ok: (m) => lsEq(m.W, 100) && lsHole(m, 4, 90, 10) && lsHole(m, 4, 90, 240) },
   ], end: '1 つ描いて写すと、直すのも 1 か所で済みます。左上の <b>10</b> を変えると、4 つの穴が全部動きます。試してみてください。' },
   { id: 'c', level: '上級', title: '錠を替えて、元の穴を隠すエスカを選ぶ', min: 5, steps: [
