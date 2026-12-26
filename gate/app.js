@@ -35,6 +35,11 @@ const PH_STAGES = [{ v: 'survey', label: '現場調査' }, { v: 'before', label:
 const phStage = (ph) => (PH_STAGES.some((x) => x.v === ph.stage) ? ph.stage : 'survey');
 const phStageLabel = (ph) => PH_STAGES.find((x) => x.v === phStage(ph)).label;
 const sortPhotos = (l) => l.sort((a, b) => PH_STAGES.findIndex((x) => x.v === phStage(a)) - PH_STAGES.findIndex((x) => x.v === phStage(b)) || a.createdAt - b.createdAt);
+// 写真の元の画像。この端末になければ OneDrive から取ってくる。取れなければ見本（小さい画像）
+async function photoBlob(ph, quiet) {
+  if (ph.blob) return ph.blob;
+  try { return (await cloud.fetchFull(ph)) || ph.thumb; } catch (e) { if (!quiet) toast('元の写真を取れませんでした（電波を確認してください）。小さい画像で表示します', 4000); return ph.thumb; }
+}
 const LOCK_MAKERS = ['MIWA', 'GOAL', 'SHOWA', 'ALPHA', 'WEST', 'KABA', 'NAGASAWA', 'その他'];
 
 // 項目（扉など）の入力欄。CSV・レポートもこの定義から作られる
@@ -559,7 +564,7 @@ async function viewProject(id, tab, stale) {
 async function projectMenu(p) {
   const a = await actionSheet(p.name, [
     ...(!cloud.isConfigured() ? [] : p.cloud
-      ? [{ label: '☁ OneDrive のフォルダを開く（共有設定）', value: 'odopen' }, { label: '☁ 今すぐ同期', value: 'sync' }]
+      ? [{ label: '☁ OneDrive のフォルダを開く（共有設定）', value: 'odopen' }, { label: '☁ 今すぐ同期', value: 'sync' }, { label: '☁ この端末の写真の容量を空ける', value: 'free' }]
       : [{ label: '☁ OneDrive に保存（チームで共有）', value: 'link' }]),
     { label: '📄 報告書PDFを作成', value: 'pdf' },
     { label: '写真付きレポートを画面で見る', value: 'report' },
@@ -573,6 +578,11 @@ async function projectMenu(p) {
     else toast('フォルダの場所を取得できませんでした。OneDrive アプリで「LOCKSMITH GATE」フォルダを開いてください', 5000);
   }
   if (a === 'sync') syncNow();
+  if (a === 'free') {
+    if (!confirm('OneDrive に送り終えた写真を、この端末からだけ消して容量を空けます。\n小さい見本は残り、写真を開いたときに OneDrive から取ってきます（電波が必要です）。よろしいですか？')) return;
+    const n = await cloud.freePhotos(p.id);
+    toast(n ? `${n} 枚分の容量を空けました` : '空けられる写真はありませんでした（まだ送っていない写真は残します）', 4000);
+  }
   if (a === 'link') {
     if (!cloud.hasSession()) return cloudMenu();
     try {
@@ -1152,8 +1162,12 @@ function openPhoto(ph, onChange) {
     <div class="pv-cap"><div class="pv-stage-seg">${PH_STAGES.map((g) => `<label><input type="radio" name="pvst" value="${g.v}" ${phStage(ph) === g.v ? 'checked' : ''}><span>${g.label}</span></label>`).join('')}</div>
       <input placeholder="キャプション（例: 丁番取付状況）" value="${esc(ph.caption || '')}"></div>`;
   document.body.appendChild(wrap);
-  const url = URL.createObjectURL(ph.blob);
+  let url = URL.createObjectURL(ph.blob || ph.thumb);
   $('img', wrap).src = url;
+  if (!ph.blob) {
+    toast('元の写真を取ってきています…', 0);
+    photoBlob(ph).then((b) => { if (closed || b === ph.thumb) return; toast('', 1); URL.revokeObjectURL(url); url = URL.createObjectURL(b); $('img', wrap).src = url; });
+  }
   const viewer = createViewer($('.pv-stage', wrap), $('.content', wrap), ph.width || 1000, ph.height || 1000, { onTap: () => false });
   let closed = false;
   const close = async () => {
@@ -1168,7 +1182,7 @@ function openPhoto(ph, onChange) {
   wrap.addEventListener('click', async (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'close') close();
-    if (a === 'share') shareOrDownload(ph.blob, `photo_${ph.id.slice(0, 8)}.jpg`);
+    if (a === 'share') shareOrDownload(await photoBlob(ph), `photo_${ph.id.slice(0, 8)}.jpg`);
     if (a === 'del') {
       if (!(await confirmSheet('この写真を削除します'))) return;
       await db.del('photos', ph.id);
@@ -1216,7 +1230,7 @@ async function viewReport(pid, stale) {
             <table>${FIELDS.filter((f) => !f.status && f.k !== 'code' && i[f.k]).map((f) => `<tr><th>${f.label}</th><td>${esc(i[f.k]).replace(/\n/g, '<br>')}</td></tr>`).join('')}
               <tr><th>更新</th><td>${fmtDate(i.updatedAt)}</td></tr></table>
           </div>
-          ${(phBy[i.id] || []).length ? `<div class="r-photos">${sortPhotos(phBy[i.id]).map((ph) => `<figure><img src="${objUrl(ph.blob)}" alt=""><figcaption>${esc([phStageLabel(ph), ph.caption].filter(Boolean).join('｜'))}</figcaption></figure>`).join('')}</div>` : ''}
+          ${(phBy[i.id] || []).length ? `<div class="r-photos">${sortPhotos(phBy[i.id]).map((ph) => `<figure><img src="${objUrl(ph.blob || ph.thumb)}" alt=""><figcaption>${esc([phStageLabel(ph), ph.caption].filter(Boolean).join('｜'))}</figcaption></figure>`).join('')}</div>` : ''}
         </article>`).join('')}
       </section>`;
     }).join('')}
@@ -1310,7 +1324,7 @@ async function buildReportPdf(p, drawings, opts) {
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
       STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, loadImageFromBlob,
-      photosOf: async (itemId) => sortPhotos(await db.by('photos', 'itemId', itemId)),
+      photosOf: async (itemId) => { const l = sortPhotos(await db.by('photos', 'itemId', itemId)); for (const ph of l) if (!ph.blob) ph.blob = await photoBlob(ph, true); return l; },
       phStageLabel,
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
     toast('', 1);
@@ -1363,6 +1377,7 @@ async function exportBackup(project) {
       if (project) rows = rows.filter((r) => (s === 'projects' ? r.id === project.id : r.projectId === project.id));
       out.data[s] = [];
       for (const r of rows) {
+        if (s === 'photos' && !r.blob) r.blob = await photoBlob(r, true);   // 元の写真が端末になければ取ってくる
         const o = { ...r };
         for (const k of ['_etag', '_dirty', '_blobDone', 'cloud']) delete o[k];
         for (const k of ['blob', 'thumb']) if (o[k] instanceof Blob) o[k] = { __blob: await blobToDataUrl(o[k]) };

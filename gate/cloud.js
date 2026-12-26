@@ -315,7 +315,7 @@ async function syncProject(pid) {
     const folder = c.sub[t.store];
     if (folder) {
       await removeByName(c.driveId, folder, t.id + '.json');
-      if (BLOB_STORES.has(t.store)) await removeByName(c.driveId, folder, t.id + '.jpg');
+      if (BLOB_STORES.has(t.store)) { await removeByName(c.driveId, folder, t.id + '.jpg'); if (t.store === 'photos') await removeByName(c.driveId, folder, t.id + '.t.jpg'); }
     }
     await db.delRaw('tombstones', t.id);
   }
@@ -324,6 +324,8 @@ async function syncProject(pid) {
   const push = async (s, rec, folder, name) => {
     if (BLOB_STORES.has(s) && !rec._blobDone && rec.blob) {
       await upload(c.driveId, folder, rec.id + '.jpg', rec.blob, 'image/jpeg');
+      // 写真は小さい見本も置く（ほかの端末は、まず見本だけを取ってくる）
+      if (s === 'photos' && rec.thumb) await upload(c.driveId, folder, rec.id + '.t.jpg', rec.thumb, 'image/jpeg');
     }
     const res = await upload(c.driveId, folder, name, new Blob([JSON.stringify(toRemote(rec))], { type: 'application/json' }), 'application/json');
     const cur = await db.get(s, rec.id);
@@ -365,9 +367,14 @@ async function syncProject(pid) {
       if (!take(loc, remote)) continue;
       const rec = { ...remote, _etag: f.eTag, _dirty: false, _blobDone: true };
       if (BLOB_STORES.has(s)) {
-        if (loc?.blob) {
-          rec.blob = loc.blob;
+        if (loc?.blob || (s === 'photos' && loc?.thumb)) {
+          if (loc.blob) rec.blob = loc.blob;
           rec.thumb = loc.thumb;
+        } else if (s === 'photos') {
+          // 写真: 元の写真は、開いたとき・報告書を作るときに取ってくる（fetchFull）。ここでは見本だけ
+          const bf = byName.get(id + '.jpg'); if (!bf) continue; // 画像の送信がまだ終わっていない → 次回
+          const tf = byName.get(id + '.t.jpg');
+          rec.thumb = tf ? new Blob([await (await download(c.driveId, tf)).blob()], { type: 'image/jpeg' }) : await remoteThumb(c.driveId, bf);
         } else {
           const bf = byName.get(id + '.jpg');
           if (!bf) continue; // 画像の送信がまだ終わっていない → 次回
@@ -388,6 +395,37 @@ async function syncProject(pid) {
     }
   }
   return changed;
+}
+
+// 前の写真（見本を置いていない）は、OneDrive の縮小画像を使う。取れなければ元の写真から作る
+async function remoteThumb(driveId, item) {
+  try {
+    const r = await g(`/drives/${driveId}/items/${item.id}/thumbnails/0/medium/content`, { raw: true });
+    const b = await r.blob(); if (b.size > 100) return new Blob([b], { type: 'image/jpeg' });
+  } catch { /* 下へ */ }
+  return thumbMaker(new Blob([await (await download(driveId, item)).blob()], { type: 'image/jpeg' }), 360);
+}
+
+// 元の写真を OneDrive から取ってきて、この端末に入れる（なければ null。電波がないときは例外）
+export async function fetchFull(ph) {
+  if (ph.blob) return ph.blob;
+  const p = await db.get('projects', ph.projectId), c = p?.cloud; if (!c?.sub?.photos) return null;
+  const r = await g(`/drives/${c.driveId}/items/${c.sub.photos}:/${enc(ph.id + '.jpg')}:/content`, { raw: true });
+  const blob = new Blob([await r.blob()], { type: 'image/jpeg' });
+  const cur = await db.get('photos', ph.id);
+  if (cur) { cur.blob = blob; await db.putRaw('photos', cur); }
+  ph.blob = blob;
+  return blob;
+}
+
+// この端末の元の写真を消して、容量を空ける（OneDrive に送り終えたものだけ。見本は残す）。消した枚数を返す
+export async function freePhotos(pid) {
+  let n = 0;
+  for (const ph of await db.by('photos', 'projectId', pid)) {
+    if (!ph.blob || ph._dirty || !ph._blobDone || !ph.thumb) continue;
+    delete ph.blob; await db.putRaw('photos', ph); n++;
+  }
+  return n;
 }
 
 let running = null;
