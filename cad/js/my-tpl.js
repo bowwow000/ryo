@@ -46,9 +46,9 @@ function myAddDialog() {
   // もう錠ケースのレイヤーになっている図形は、そのまま使えるので聞かない（外装のレイヤーも分かれたまま残す）
   const done = q.clip.layers.some((l) => CASE_TPL.some((c) => l.name === c.layer || l.name.startsWith(c.layer + ' (')));
   const guess = !done && typeof caseGuess === 'function' ? caseGuess([...sel].filter((k) => k[0] === 'e').map((k) => ENT(k.slice(2))).filter((e) => e && !e.cons)) : [];
-  const sure = guess[0]?.best.n >= 2;   // 穴 1 つだけ（シリンダーの丸だけなど）なら、エスカかもしれないので最初は選ばない
-  const caseHtml = guess.length ? `<div class="grid"><label>錠ケース</label><select name="c">${guess.slice(0, 8).map((h, i) => `<option value="${i}">${escHtml(h.t.lock.name)}（穴 ${h.best.n}/${h.of} が合う）</option>`).join('')}<option value="" ${sure ? '' : 'selected'}>錠ケースにしない</option></select></div>
-    <p class="note">穴の大きさと位置から、錠ケースの種類を当てました。錠ケースとして登録すると、図面に入れたあと「おすすめ配置」「おすすめエスカ」で、ほかの錠ケースと同じように使えます（図形は 1 つのレイヤーにまとめます）。${guess.filter((h) => h.best.n === h.of && h.best.n === guess[0].best.n).length > 1 ? '穴の並びが同じ錠ケースが複数あるので、品番を見て選んでください。' : ''}</p>` : '';
+  const sure = guess[0]?.best.n >= 2 || guess[0]?.best.fit >= 5;   // 穴 1 つだけ（シリンダーの丸だけなど）なら、エスカかもしれないので最初は選ばない
+  const caseHtml = guess.length ? `<div class="grid"><label>錠ケース</label><select name="c">${guess.slice(0, 8).map((h, i) => `<option value="${i}">${escHtml(h.t.lock.name)}（${h.best.fit >= 5 ? '外形と' : ''}穴 ${h.best.n}/${h.of} が合う）</option>`).join('')}<option value="" ${sure ? '' : 'selected'}>錠ケースにしない</option></select></div>
+    <p class="note">穴の大きさと位置から、錠ケースの種類を当てました。錠ケースとして登録すると、図面に入れたあと「おすすめ配置」「おすすめエスカ」で、ほかの錠ケースと同じように使えます（図形は 1 つのレイヤーにまとめます）。${guess.filter((h) => h.best.n === h.of && h.best.n === guess[0].best.n && h.best.fit === guess[0].best.fit).length > 1 ? '穴の並びが同じ錠ケースが複数あるので、品番を見て選んでください。' : ''}</p>` : '';
   ktForm(`<h3>テンプレートに登録</h3><div class="grid"><label>名前</label><input name="n" value="${escHtml(sure ? guess[0].t.layer : one)}" maxlength="60" placeholder="例: 〇〇ビル用エスカ"></div>${caseHtml}
     <p class="note">選んだ ${q.n} 個の図形（${fmtNum(q.W)}×${fmtNum(q.H)} mm）を、寸法・拘束・レイヤーごと登録します。「テンプレ」の「カスタム」から、何度でも使えます。<br>このブラウザに保存します（ほかのパソコンやスマホには出ません）。</p>`, (f) => {
     const name = f.n.value.trim(), old = myLoad().find((x) => x.name === name); if (!name) { toast('名前を入れてください'); f.n.focus(); return false; }

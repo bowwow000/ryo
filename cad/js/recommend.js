@@ -7,14 +7,17 @@ function findLocks() {
   for (const l of doc.layers) {
     if (l.visible === false) continue;
     const t = CASE_TPL.find((c) => l.name === c.layer || l.name.startsWith(c.layer + ' (')); if (!t) continue;
-    const q = t.lock, ents = Object.values(doc.ents).filter((e) => e.layer === l.id && !e.cons);
+    let q = t.lock; const ents = Object.values(doc.ents).filter((e) => e.layer === l.id && !e.cons);
     const tl = caseTol(l.name), best = caseMatch(ents, q, tl).best;
     if (!best) continue;
     // 扉の先端: 横から見たフロント（高さ H の縦線が厚み T の間隔で 2 本）の、軸から遠い方
-    const up = ents.filter((e) => e.type === 'line' && Math.abs(PT(e.a).x - PT(e.b).x) < 0.01 && Math.abs(Math.abs(PT(e.a).y - PT(e.b).y) - q.front.H) < tl).map((e) => PT(e.a).x);
-    let tip = null;
-    for (const a of up) for (const b of up) if (Math.abs(Math.abs(a - b) - q.front.T) < tl * 0.4) { const far = Math.abs(a - best.x) > Math.abs(b - best.x) ? a : b; if (tip === null || Math.abs(far - best.x) < Math.abs(tip - best.x)) tip = far; }
+    let tip = best.tip ?? null;
+    if (tip === null) {
+      const up = ents.filter((e) => e.type === 'line' && Math.abs(PT(e.a).x - PT(e.b).x) < 0.01 && Math.abs(Math.abs(PT(e.a).y - PT(e.b).y) - q.front.H) < tl).map((e) => PT(e.a).x);
+      for (const a of up) for (const b of up) if (Math.abs(Math.abs(a - b) - q.front.T) < tl * 0.4) { const far = Math.abs(a - best.x) > Math.abs(b - best.x) ? a : b; if (tip === null || Math.abs(far - best.x) < Math.abs(tip - best.x)) tip = far; }
+    }
     if (tip === null) tip = best.x - q.bs;
+    else if (best.tip !== undefined && Math.abs(Math.abs(best.x - tip) - q.bs) > 0.5) q = { ...q, bs: +Math.abs(best.x - tip).toFixed(1) };   // 取り込んだ図のバックセット
     out.push({ id: l.id, layer: l.name, t, q, x: best.x, y: best.y, tip, short: l.name.replace(/^(MIWA|GOAL) /, '').replace(/ ケース/, '') });
   }
   return out;
@@ -22,21 +25,43 @@ function findLocks() {
 // 自分で登録した錠ケース（レイヤー名に「(自作」。取り込んだ DXF など）は、描き方の小さな違いを許す
 const CASE_MY_TOL = 0.3;
 const caseTol = (name) => (/\(自作/.test(name) ? CASE_MY_TOL : 0.05);
-// 選んだ図形の穴から、合いそうな錠ケースを探す（よく合う順）。登録のとき（my-tpl.js）に使う
+// 選んだ図形から、合いそうな錠ケースを探す（よく合う順）。登録（my-tpl.js）とキレイ（tidy.js）で使う
+//   穴のほかに、フロント（横から見た厚み・正面の幅）・ストライク・ケースの奥行きも比べる。best.tip があれば、フロントの大きさと高さも合っている
 function caseGuess(ents) {
   if (!ents.some((e) => isCirc(e))) return [];
-  return CASE_TPL.map((t) => ({ t, ...caseMatch(ents, t.lock, CASE_MY_TOL) })).filter((h) => h.best && h.best.n >= Math.min(2, h.of))
-    .sort((a, b) => b.best.n / b.of - a.best.n / a.of || b.best.n - a.best.n);
+  const edges = caseEdges(ents);
+  return CASE_TPL.map((t) => ({ t, ...caseMatch(ents, t.lock, CASE_MY_TOL, edges) })).filter((h) => h.best && (h.best.n >= Math.min(2, h.of) || h.best.fit >= 5))
+    .sort((a, b) => b.best.fit + 8 * b.best.n / b.of - a.best.fit - 8 * a.best.n / a.of || b.best.n - a.best.n);
+}
+// 縦の線 { x, 下端, 上端 }
+const caseEdges = (ents) => ents.filter((e) => e.type === 'line' && Math.abs(PT(e.a).x - PT(e.b).x) < 0.05 && Math.abs(PT(e.a).y - PT(e.b).y) > 5).map((e) => ({ x: PT(e.a).x, y0: Math.min(PT(e.a).y, PT(e.b).y), y1: Math.max(PT(e.a).y, PT(e.b).y) }));
+// 錠の軸が x・下端が y のとき、フロント・ストライク・ケースの外形がどれだけ合うか。{ fit, tip }（フロントがなければ fit = 0）
+function caseFit(ed, q, x, y) {
+  const F = q.front, k = q.strike; let tip = null;
+  const side = ed.filter((a) => Math.abs(a.y0 - y) < 0.5 && Math.abs(a.y1 - y - F.H) < 0.5);
+  for (const a of side) for (const b of side) if (Math.abs(b.x - a.x - F.T) < 0.12) { const far = Math.abs(a.x - x) > Math.abs(b.x - x) ? a.x : b.x; if (tip === null || Math.abs(far - x) < Math.abs(tip - x)) tip = far; }
+  if (tip === null) return { fit: 0 };
+  const dir = Math.sign(x - tip) || 1, bs = Math.abs(x - tip), set = (q.sets || [[q.bs, q.bs + q.back]]).find((v) => Math.abs(v[0] - bs) < 1), out = ed.filter((a) => (tip - a.x) * dir > 1);
+  const pair = (w, h, m) => out.some((a) => out.some((b) => Math.abs(b.x - a.x - w) < 0.6 && [a, b].every((v) => Math.abs((v.y0 + v.y1) / 2 - m) < 1 && v.y1 - v.y0 > h * 0.7 && v.y1 - v.y0 < h + 0.6)));
+  let fit = 3; if (set) fit += 1;
+  if (pair(F.W, F.H, y + F.H / 2)) fit += 2;
+  if (k && pair(k.l + k.r, k.H, y + F.H - k.down - k.H / 2)) fit += 2;
+  if (set && ed.some((a) => Math.abs((a.x - tip) * dir - set[1]) < 0.6 && Math.min(a.y1, y + q.case.y1) - Math.max(a.y0, y + q.case.y0) > (q.case.y1 - q.case.y0) * 0.7)) fit += 2;
+  // デッド・ラッチの先: 出の位置に、その高さの縦線があるか（フロントが同じ錠どうしを見分ける）
+  if (q.bolts?.length) fit += 2 * q.bolts.filter((b) => out.some((a) => Math.abs((tip - a.x) * dir - b.out) < 1.5 && Math.abs((a.y0 + a.y1) / 2 - y - b.y) < 2 && a.y1 - a.y0 > b.h * 0.6 && a.y1 - a.y0 < b.h + 2)).length / q.bolts.length;
+  return { fit, tip };
 }
 // 図形の円が、錠ケースの穴（ハンドル・シリンダーなど）といくつ重なるか。best = 錠の下端・軸の位置、n = 合った穴の数、of = 穴の数
-function caseMatch(ents, q, tol) {
+//   取り込んだ図面（許す差が大きいとき）は、外形も合う位置を先にする（鍵穴の小さい円などを、ほかの穴と間違えないように）
+function caseMatch(ents, q, tol, edges = tol > 0.1 ? caseEdges(ents) : null) {
   const round = ents.filter((e) => isCirc(e)).map((e) => ({ x: PT(e.c).x, y: PT(e.c).y, r: radius(e) }));
   const want = [...q.main, ...(q.holes || [])].flatMap((m) => lockDiscs(m, 0, m.y).filter((d) => !d.soft));
   let best = null;
   for (const w of want) for (const c of round) {
     if (Math.abs(c.r - w.r) > tol) continue;
     const x = c.x - w.x, y = c.y - w.y, n = want.filter((v) => round.some((d) => Math.abs(d.r - v.r) < tol && Math.hypot(d.x - v.x - x, d.y - v.y - y) < tol)).length;
-    if (!best || n > best.n) best = { x, y, n };
+    const f = edges ? caseFit(edges, q, x, y) : { fit: 0 };
+    if (!best || f.fit > best.fit || (f.fit === best.fit && n > best.n)) best = { x, y, n, ...f };
   }
   return { best, of: want.length };
 }

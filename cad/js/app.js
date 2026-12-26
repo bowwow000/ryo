@@ -3000,7 +3000,7 @@ const RIBBON = [
     { id: 'fillet', label: 'フィレット', icon: 'fillet', tool: 'fillet', key: 'F' },
     { id: 'mirror', label: 'ミラー', icon: 'mirror', tool: 'mirror', key: 'M' },
     { id: 'cons', label: '作図線', icon: 'cons', act: toggleConstruction, key: 'X', tip: '選んだ線を 実線 ⇔ 作図線 に切替（右クリックでも可。何も選んでいなければ作図線モード）' },
-    { id: 'tidy', label: 'キレイ', icon: 'tidy', tool: 'tidy', tip: 'かんたんキレイ: 取り込んだ図面の寸法線・文字・ハッチングなどを段階的に整理（図形を選んでおくとその部分だけ）' },
+    { id: 'tidy', label: 'キレイ', icon: 'tidy', tool: 'tidy', tip: 'かんたんキレイ: 取り込んだ図面の寸法線・文字・ハッチングなどを段階的に整理（図形を選んでおくとその部分だけ）。錠ケースは、そのまま「おすすめ配置」で比べられるようにまとめる' },
   ] },
   { group: '拘束', items: Object.keys(CON_INFO).map((t) => ({ id: 'con-' + t, label: CON_INFO[t].label, ...(t === 'hv' ? { lines: '水平<br>垂直' } : {}), icon: t, tool: 'con', arg: t, key: t === 'hv' ? 'H' : undefined })) },
   { group: '寸法', items: [{ id: 'dim', label: '寸法', icon: 'dim', tool: 'dim', key: 'D' }] },

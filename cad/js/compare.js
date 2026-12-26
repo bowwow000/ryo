@@ -6,9 +6,10 @@
 const OVERLAY_ACI = [1, 5, 6, 3, 30];
 // 図形のグループ名: 「AU:AM_0」のようなレイヤー名なら「AU」、それ以外は元の図面
 const BASE_GROUP = '元の図面';
+const isLockLayer = (n) => CASE_TPL.some((c) => n === c.layer || n.startsWith(c.layer + ' ('));
 function entGroup(e) {
   const n = entLayer(e).name; const i = n.indexOf(':');
-  return i > 0 ? n.slice(0, i) : BASE_GROUP;
+  return i > 0 ? n.slice(0, i) : isLockLayer(n) ? n : BASE_GROUP;   // 錠ケースのレイヤー（テンプレート・キレイでまとめた錠）は 1 つずつ比べられる
 }
 function overlayGroups() {
   const s = new Set();
@@ -50,7 +51,7 @@ async function overlayDXF(file) {
   sel = new Set(Object.keys(doc.ents).filter((id) => !before.has(id) && entEditable(doc.ents[id])).map((id) => 'e:' + id));
   renderLayers(); fitView(); redraw();
   const cn = { 1: '赤', 5: '青', 6: '紫', 3: '緑', 30: '橙' }[aci];
-  toast(`${name} を${cn}で重ねました（${n} 個・選択中）。キレイで整理 →「移動」で基準点を合わせられます${skippedNote(shapes)}`);
+  toast(`${name} を${cn}で重ねました（${n} 個・選択中）。錠ケースなら「キレイ」で整理すると、そのまま「おすすめ配置」で比べられます。ほかは「移動」で基準点を合わせます${skippedNote(shapes)}`);
 }
 
 // ---------- 吸着: 端点・中心・交点・中点・線上 ----------
@@ -350,7 +351,7 @@ TOOLS.compare = () => {
     hint: '比較: 2つの図面の、片方にしかない線を色分け（Esc で閉じる）。「重ねる」で読み込んだ図面どうしを比べます',
     start() {
       const gs = groups();
-      if (gs.length < 2) { toast('比べる図面がありません。「重ねる」で DXF を読み込んでください'); setTool('select'); return; }
+      if (gs.length < 2) { toast('比べる図面がありません。「重ねる」で DXF を読み込むか、「テンプレ」で錠ケースを 2 つ入れてください'); setTool('select'); return; }
       gA = gs[0]; gB = gs[gs.length - 1];
       sel.clear(); run(); panel(); redraw();
     },
