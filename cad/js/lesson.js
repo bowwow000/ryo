@@ -50,11 +50,11 @@ const lsCorner = (m) => {
 // 寸法の数字の位置（幅 W の寸法）
 const lsDimAt = (m) => { const c = Object.values(doc.cons).find((q) => q.type === 'hdist' && !q.ref && lsEq(q.v, m.W)); if (!c) return null; const F = dimFrame(c), p = G.add(F.o, G.add(G.mul(F.u, c.pos.t), G.mul(F.n, c.pos.h))); return [p.x - m.x0, m.y1 - p.y]; };
 // テンプレートの画面・左の欄の中の、押す所
-const lsTpl = (id, bs) => {
-  const d = $('#new-dlg form.tpl'), name = `${id.slice(4)} の ${bs}`; if (!d) return { icon: 'tpl' };
+const lsTpl = (id) => {
+  const d = $('#new-dlg form.tpl'), name = id.slice(4); if (!d) return { icon: 'tpl' };
   const q = d.querySelector(`input[name=t][value="${id}"]`), row = q && q.closest('label').offsetParent ? q.closest('label') : null;   // 「すべて」のままでも、見えていればそのまま選べる
   if (!row) return tplCls !== 'prod' ? { el: d.querySelector('[data-cls=prod]'), say: '「製品」を押す' } : { el: d.querySelector('[name=q]'), say: `${id.slice(4)} と入れて探す` };
-  const b = row.querySelector(`[data-bs="${bs}"]`); return q.checked && (!b || b.classList.contains('on')) ? { el: d.querySelector('.ok'), say: '「今の図面に追加」を押す' } : { el: b || row, say: `${name} を押す（BS = バックセット。扉の端から鍵穴の中心まで）` };
+  return q.checked ? { el: d.querySelector('.ok'), say: '「今の図面に追加」を押す' } : { el: row, say: `${name} の行を押す（バックセットは、どれでも大丈夫）` };
 };
 const LS_DIM = '「<b>寸法</b>」を押して、';
 const LESSONS = [
@@ -83,10 +83,10 @@ const LESSONS = [
     { t: '幅を 100 に変えてみる', g: (m) => { const a = lsDimAt(m); return { b: 'select', v: 100, m: a ? [{ k: 'p', a, t: 'ダブルクリック', dbl: true }] : [] }; }, d: '「<b>選択</b>」に戻して、上の <b>90</b> の寸法をダブルクリック。<b>100</b> にして <kbd>Enter</kbd>。<br>右のビス穴が、端から 10 のまま付いてきます。', ok: (m) => lsEq(m.W, 100) && lsHole(m, 4, 90, 10) && lsHole(m, 4, 90, 240) },
   ], end: '1 つ描いて写すと、直すのも 1 か所で済みます。左上の <b>10</b> を変えると、4 つの穴が全部動きます。試してみてください。' },
   { id: 'c', level: '上級', title: '錠を替えて、元の穴を隠すエスカを選ぶ', min: 5, steps: [
-    { t: '前に付いていた錠 LA を入れる', g: () => lsTpl('caseLA', 64), d: '「<b>テンプレ</b>」→「<b>製品</b>」で、<b>LA</b> の <b>64</b>（バックセット）を押し、「<b>今の図面に追加</b>」。', ok: () => lsLock('LA') },
-    { t: '新しい錠 AU も入れる', g: () => lsTpl('caseAU', 76), d: '同じように、<b>AU</b> の <b>76</b> を押して「<b>今の図面に追加</b>」。横に並びます。', ok: () => lsLock('LA') && lsLock('AU') },
+    { t: '前に付いていた錠 LA を入れる', g: () => lsTpl('caseLA'), d: '「<b>テンプレ</b>」→「<b>製品</b>」で <b>LA</b> の行を押し、「<b>今の図面に追加</b>」。<br>BS はバックセット（扉の端から鍵穴の中心まで）です。この練習では、どれを選んでも大丈夫です。', ok: () => lsLock('LA') },
+    { t: '新しい錠 AU も入れる', g: () => lsTpl('caseAU'), d: '同じように、<b>AU</b> の行を押して「<b>今の図面に追加</b>」。バックセットは、こちらもどれでも大丈夫です。横に並びます。', ok: () => lsLock('LA') && lsLock('AU') },
     { t: '2 つを重ねる', g: () => { const q = tool.name === 'place' && $('#tidy-opts [data-at="0"]'); return q ? { el: q, say: 'いちばん上の候補を押す' } : { icon: 'place' }; }, d: '「<b>おすすめ配置</b>」を押し、向きが <b>LA → AU</b> になっているのを見て、いちばん上の候補をクリック。<br>扉の先端と高さを合わせて重なります。', ok: () => { const a = lsLock('LA'), b = lsLock('AU'); return a && b && isOver(a, b); } },
-    { t: '元の穴が隠れるエスカを選ぶ', g: () => { const q = tool.name === 'recommend' && $('#tidy-opts .go'); return q ? { el: q, say: '一覧から選んで「図面に追加」を押す' } : { icon: 'recommend' }; }, d: '「<b>おすすめエスカ</b>」を押すと、合いそうな順に並びます。どれかを選んで、「<b>図面に追加</b>」。<br>合う品がないときは「自作する」で板を作れます。', ok: () => lsLock('LA') && lsLock('AU') && doc.layers.some((l) => Object.values(doc.ents).some((e) => e.layer === l.id) && (/自作/.test(l.name) || TEMPLATES.some((t) => t.kind === 'エスカッション' && l.name.startsWith(t.layer || t.name)))) },
+    { t: '元の穴が隠れるエスカを選ぶ', g: () => { const q = tool.name === 'recommend' && $('#tidy-opts .go'); if (!q) return { icon: 'recommend' }; if ($('#tidy-opts .own')) return { el: q, say: '板の大きさはそのままで、「図面に追加」を押す' }; return $('#tidy-opts .rec-list [data-i]') ? { el: q, say: '一覧から選んで「図面に追加」を押す' } : { el: $('#tidy-opts [data-own="1"]'), say: 'この組み合わせに合う品がないので、「自作する」を押す' }; }, d: '「<b>おすすめエスカ</b>」を押すと、合いそうな順に並びます。どれかを選んで、「<b>図面に追加</b>」。<br>合う品がないときは「自作する」で板を作れます。<br>寸法が多くて見にくいときは、右のパレットの「<b>寸法</b>」のチェックを外しても大丈夫です。付け直せば、また出ます。', ok: () => lsLock('LA') && lsLock('AU') && doc.layers.some((l) => Object.values(doc.ents).some((e) => e.layer === l.id) && (/自作/.test(l.name) || TEMPLATES.some((t) => t.kind === 'エスカッション' && l.name.startsWith(t.layer || t.name)))) },
   ], end: '錠の交換の下調べができました。レイヤーの目の印で、錠やエスカを 1 つずつ隠して見比べられます。<br>実際の加工の前には、必ず実物とメーカーの資料で寸法を確かめてください。' },
 ];
 const lsLock = (s) => findLocks().find((l) => l.short.split(' ')[0] === s);
