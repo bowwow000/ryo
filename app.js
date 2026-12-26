@@ -354,7 +354,7 @@ async function touchProject(pid) {
 async function viewHome(stale) {
   const [projects, items] = await Promise.all([db.all('projects'), db.all('items')]);
   if (stale()) return;
-  setBar({ title: '現場一覧', actions: [...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
+  setBar({ title: '現場一覧', actions: [{ label: '？', onClick: openManual }, ...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
   projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const cnt = {};
   items.forEach((i) => {
@@ -397,13 +397,20 @@ function progressHtml(c) {
     <div class="prog"><i style="width:${pct}%"></i></div>`;
 }
 
+// 図解の説明書（PDF）。一度開けば、電波がなくても見られる（sw.js がキャッシュする）
+function openManual() {
+  window.open('manual.pdf', '_blank', 'noopener');
+}
+
 async function homeMenu() {
   const a = await actionSheet(null, [
+    { label: '📖 説明書（図解 PDF）', value: 'manual' },
     ...(cloud.isConfigured() ? [{ label: '☁ OneDrive 連携', value: 'cloud' }] : []),
     { label: '全データをバックアップ', value: 'backup' },
     { label: 'バックアップから復元', value: 'restore' },
     { label: '使用容量を確認', value: 'usage' },
   ]);
+  if (a === 'manual') openManual();
   if (a === 'cloud') cloudMenu();
   if (a === 'backup') exportBackup();
   if (a === 'restore') importBackup();

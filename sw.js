@@ -1,5 +1,5 @@
 // オフライン対応（アプリ本体をキャッシュ）
-const VERSION = 'v8';
+const VERSION = 'v9';
 const CACHE = `genba-pin-${VERSION}`;
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './db.js', './cloud.js', './report-pdf.js', './manifest.webmanifest',
@@ -33,7 +33,8 @@ self.addEventListener('fetch', (e) => {
   // アプリ本体: キャッシュを即返しつつ裏で更新（stale-while-revalidate）
   e.respondWith(
     caches.open(CACHE).then(async (c) => {
-      const key = req.mode === 'navigate' ? './index.html' : req;
+      // 画面の移動はアプリ本体を返す。ただし説明書の PDF などファイルを開くときはそのファイル
+      const key = req.mode === 'navigate' && !/\.[a-z0-9]+$/i.test(rel) ? './index.html' : req;
       const hit = await c.match(key);
       const net = fetch(req).then((res) => {
         if (res.ok && res.type === 'basic') c.put(key, res.clone());

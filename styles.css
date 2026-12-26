@@ -282,7 +282,10 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
 .sheet-form .row .btn { flex: 1; }
 .checks { display: flex; flex-direction: column; gap: 2px; background: var(--bg); border-radius: 10px; padding: 4px 10px; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; }
-.check input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.check input, .fld .check input {
+  width: 22px; height: 22px; min-height: 0; padding: 0; margin: 0; border: 0; border-radius: 0; background: none;
+  -webkit-appearance: checkbox; appearance: auto; accent-color: var(--accent); flex: none;
+}
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 #toast {
