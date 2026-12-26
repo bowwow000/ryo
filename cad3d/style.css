@@ -17,7 +17,7 @@ button.on { background: var(--accent-bg); border-color: #8db7ec; color: #124f9f;
 .app-title { display: flex; align-items: center; gap: 5px; white-space: nowrap; margin-right: 4px; } .app-title img { width: 30px; height: 30px; }
 .wm { display: flex; flex-direction: column; line-height: 1; font-weight: 800; letter-spacing: -.2px; } .wm span { font-size: 11px; color: #1B2A4A; } .wm b { font-size: 14px; color: #0066FF; margin-top: 1px; } .wm b i { font-style: normal; color: #e03131; }
 .wm .preview-badge { margin-top: 2px; padding: 1px 5px; border-radius: 4px; background: #b85c00; color: #fff; font-size: 10px; font-weight: 600; align-self: flex-start; }
-.ur { display: inline-flex; align-items: center; gap: 3px; flex: none; min-height: 32px; padding: 3px 10px; } .ur i { font-style: normal; font-size: 18px; line-height: 1; } .ur + .ur { margin-left: -3px; } .ur:disabled { opacity: .4; cursor: default; }
+.ur { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 32px; padding: 3px 10px; } .ur svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .ur + .ur { margin-left: -3px; } .ur:disabled { opacity: .4; cursor: default; }
 .flat { border-color: transparent; background: none; } .ic { font-size: 16px; padding: 2px 9px; }
 #dname { border: 1px solid transparent; background: none; border-radius: 4px; padding: 4px 7px; width: 190px; font-weight: 600; } #dname:hover, #dname:focus { border-color: #aeb8c2; background: #fff; }
 .finish { background: #1f7a3a; border-color: #1f7a3a; color: #fff; font-weight: 600; margin-left: auto; padding: 6px 16px; } .finish:hover:not(:disabled) { background: #17612d; }
@@ -88,6 +88,6 @@ dialog table { border-collapse: collapse; width: 100%; } dialog td { padding: 4p
 @media (max-width: 760px) {
   #browser { width: 170px; max-height: 45%; } #browser.fold { width: auto; } #cmd { left: 6px; right: 6px; top: auto; bottom: 6px; width: auto; max-height: 48%; } #viewcube { right: 14px; top: 16px; }
   .row { min-height: 38px; } button { padding: 7px 10px; } #dname { width: 120px; } #dimbox { display: none; } #hint { bottom: auto; top: 6px; display: none; } #toast { bottom: auto; top: 118px; width: max-content; }
-  .ur { font-size: 0; padding: 3px 9px; } body.sketching .ur, body.sketching #links { display: none; }   /* スケッチ中の「元に戻す」は、スケッチのメニューにある */
+  .ur { font-size: 0; gap: 0; padding: 3px 9px; } body.sketching .ur, body.sketching #links { display: none; }   /* スケッチ中の「元に戻す」は、スケッチのメニューにある */
   body.sketching #b-file, body.sketching #dname, #ver { display: none; } #links { margin-left: auto; } #b-help span { display: none; } .b-notes .l { display: none; } .b-notes .s { display: inline; } .app-title .wm { display: none; } .finish { margin-left: auto; } .finish:not([hidden]) ~ #links { margin-left: 0; }
 }
