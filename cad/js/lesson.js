@@ -17,13 +17,17 @@ const lsHole = (m, d, x, y) => m.c.some((c) => lsEq(c.d, d) && (x === undefined 
 const lsN = (m, d) => m.c.filter((c) => lsEq(c.d, d)).length;
 // 次に触る所（板の左上から測った位置）。k: l 線 / c 円 / p 点 / z だいたいの場所（どこでもよい。dx・dy は画面の px）/ s 同じく、画面の割合の位置
 const lsTop = (m, t = '上の線') => ({ k: 'l', a: [0, 0], b: [m.W, 0], t }), lsLeft = (m, t = '左の線') => ({ k: 'l', a: [0, 0], b: [0, m.H], t }), lsBot = (m) => ({ k: 'l', a: [0, m.H], b: [m.W, m.H], t: '下の線' }), lsRight = (m) => ({ k: 'l', a: [m.W, 0], b: [m.W, m.H], t: '右の線' });
-const lsC = (c, t) => ({ k: 'c', a: [c.x, c.y], r: c.d / 2, t }), lsP = (x, y, t) => ({ k: 'p', a: [x, y], t }), lsZ = (x, y, dx = 0, dy = 0) => ({ k: 'z', a: [x, y], dx, dy, t: 'おおよそこの辺り' });
+const lsC = (c, t) => ({ k: 'c', a: [c.x, c.y], r: c.d / 2, t }), lsP = (x, y, t) => ({ k: 'p', a: [x, y], t }), lsZ = (x, y, dx = 0, dy = 0) => ({ k: 'z', a: [x, y], dx, dy, t: 'この辺りをクリック' });
 const lsNew = (x, y, d) => ({ b: 'circle', v: d, m: [lsZ(x, y)] }), lsNear = (m, d, x, y) => m.c.filter((c) => lsEq(c.d, d)).sort((p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y))[0];
 // 穴 c を、左から x・上から y（下の穴は、下から）に置く。横が済んでいれば縦
 const lsPut = (m, c, x, y, t) => {
   if (Object.values(doc.cons).some((q) => (q.f && ENT(q.f).c === ENT(c.id).c && q.type !== 'ang') || (q.g && isDim(q) && ENT(q.g).c === ENT(c.id).c))) return { icon: 'undo', say: '円のふちまでの寸法になっています。「元に戻す」を押して、＋（中心）で付け直す' };
-  const low = y > m.H / 2; if (!lsEq(c.x, x)) return { b: 'dim', v: x, m: [lsLeft(m), lsP(c.x, c.y, t), lsZ(c.x / 2, c.y + (low ? -1 : 1) * (c.d > 9 ? -40 : 22))] };
-  return { b: 'dim', v: low ? m.H - y : y, m: [low ? lsBot(m) : lsTop(m), lsP(c.x, c.y, t), lsZ(c.x + m.W * 0.35, c.y)] };
+  const low = y > m.H / 2, hz = !lsEq(c.x, x), v = hz ? x : low ? m.H - y : y, R = c.d / 2 * view.s, cp = ENT(c.id).c;
+  // もう付いているのに値が違うときは、付け直さずに、その数字を直す
+  const had = Object.values(doc.cons).find((q) => { if (q.type !== 'pldist' || q.ref || q.p !== cp) return false; const a = PT(ENT(q.e).a), b = PT(ENT(q.e).b); return hz ? lsEq(a.x, b.x) && lsEq(a.x, m.x0) : lsEq(a.y, b.y) && lsEq(a.y, low ? m.y1 - m.H : m.y1); });
+  if (had) { const p = dimLabel(had); return { b: 'select', v, m: [{ k: 'p', a: [p.x - m.x0, m.y1 - p.y], t: 'この数字を直す', dbl: true, n: dimText(had) }] }; }
+  if (hz) return { b: 'dim', v, m: [lsLeft(m), lsP(c.x, c.y, t), lsZ(c.x, c.y, 0, (low || c.d > 9 ? -1 : 1) * (R + 58))] };   // 穴の真下（か真上）
+  return { b: 'dim', v, m: [low ? lsBot(m) : lsTop(m), lsP(c.x, c.y, t), lsZ(c.x, c.y, R + 56, 0)] };
 };
 // 中心線を引いて作図線にする。a → b = まん中どうし、at(線の両端) = 引いた線かどうか
 const lsAxis = (m, up) => {
@@ -50,7 +54,7 @@ const lsTpl = (id) => { const d = $('#new-dlg form.tpl'); if (!d) return { icon:
 const LS_DIM = '「<b>寸法</b>」を押して、';
 const LESSONS = [
   { id: 'a', level: '初級', title: '四角いエスカを 1 枚描く', min: 5, goal: { W: 90, H: 250, r: 5, c: [[45, 100, 35], [45, 10, 4], [45, 240, 4]] }, steps: [
-    { t: '四角を描く', g: (m) => ({ b: 'rect', m: [{ k: 's', a: [0.4, 0.2], t: 'おおよそこの辺り' }, { k: 's', a: [0.55, 0.6], t: 'おおよそこの辺り' }] }), d: '「<b>長方形</b>」を押して、図面の上で 1 回クリック。右下へ動かして、もう 1 回クリック。<br>大きさは、だいたいで大丈夫です。あとで寸法で決めます。', ok: (m) => m.W > 3 && m.H > 3 },
+    { t: '四角を描く', g: (m) => ({ b: 'rect', m: [{ k: 's', a: [0.4, 0.2], t: 'この辺りをクリック' }, { k: 's', a: [0.55, 0.6], t: 'この辺りをクリック' }] }), d: '「<b>長方形</b>」を押して、図面の上で 1 回クリック。右下へ動かして、もう 1 回クリック。<br>大きさは、だいたいで大丈夫です。あとで寸法で決めます。', ok: (m) => m.W > 3 && m.H > 3 },
     { t: '幅を 90 にする', g: (m) => ({ b: 'dim', v: 90, m: [lsTop(m), lsZ(m.W / 2, 0, 0, -45)] }), d: LS_DIM + '四角の<b>上の線</b>をクリック。少し上でもう 1 回クリックすると、数字を入れられます。<br><b>90</b> と入れて <kbd>Enter</kbd>。', ok: (m) => lsEq(m.W, 90) },
     { t: '高さを 250 にする', g: (m) => ({ b: 'dim', v: 250, m: [lsLeft(m), lsZ(0, m.H / 2, -45, 0)] }), d: '同じように<b>左の線</b>をクリックし、少し左でクリック。<b>250</b> と入れて <kbd>Enter</kbd>。<br>はみ出したら「<b>全体表示</b>」（F6）を押します。', ok: (m) => lsEq(m.H, 250) },
     { t: '四隅を R5 で丸くする', g: lsCorner, d: (m) => `「<b>フィレット</b>」を押して、角を作る 2 本の線を続けてクリック。<b>5</b> と入れて <kbd>Enter</kbd>。<br>四隅ともやります（あと <b>${Math.max(0, 4 - m.r.filter((r) => lsEq(r, 5)).length)}</b> か所）。`, ok: (m) => m.r.filter((r) => lsEq(r, 5)).length >= 4 },
@@ -144,7 +148,7 @@ function lessonGuide() {
   const i = q.i ?? tool.n ?? 0, c = q.m[i]; if (!c) return { say: q.v ? num : '' }; if (c.say) return { say: c.say };
   const p = lsScr(c), out = c.k === 's' ? false : c.k === 'l' ? Math.max(p[0].x, p[1].x) < 0 || Math.min(p[0].x, p[1].x) > W || Math.max(p[0].y, p[1].y) < 0 || Math.min(p[0].y, p[1].y) > H : p[0].x < 0 || p[0].x > W || p[0].y < 0 || p[0].y > H;
   if (out && !c.dx && !c.dy) return { icon: 'fit', say: '画面からはみ出しています。「全体表示」を押す' };
-  return { marks: q.m.filter((t) => !t.say), cur: c, say: 'sz'.includes(c.k) ? '薄い丸の辺りをクリック（だいたいで大丈夫）' : c.dbl ? `光っている ${q.v === 100 ? '90' : ''} の数字をダブルクリック` : `光っている「${c.t}」をクリック` };
+  return { marks: q.m.filter((t) => !t.say), cur: c, say: 'sz'.includes(c.k) ? '薄い丸の辺りをクリック（だいたいで大丈夫）' : c.dbl ? `光っている ${c.n || '90'} の数字をダブルクリック` : `光っている「${c.t}」をクリック` };
 }
 // 印の画面の位置
 function lsScr(c) {
@@ -157,14 +161,14 @@ function lessonMarks() {
   const q = lessonGuide(); if (!q.marks) return; const done = q.marks.indexOf(q.cur), w = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0.6 + 0.4 * Math.sin(Date.now() / 190), all = q.marks.map((c, i) => [c, i]).slice(done);
   ctx.save(); ctx.lineCap = ctx.lineJoin = 'round'; ctx.textBaseline = 'middle';
   for (const [c, i] of all.reverse()) {   // 今の印がいちばん上
-    const on = c === q.cur, zone = 'sz'.includes(c.k), p = lsScr(c), R = zone ? 30 : c.k === 'c' ? Math.max(9, c.r * view.s) : 9, f = on ? 1 : 0.5;
+    const on = c === q.cur, zone = 'sz'.includes(c.k), p = lsScr(c), R = zone ? 24 : c.k === 'c' ? Math.max(9, c.r * view.s) : 9, f = on ? 1 : 0.5;
     const path = () => { ctx.beginPath(); if (c.k === 'l') { ctx.moveTo(p[0].x, p[0].y); ctx.lineTo(p[1].x, p[1].y); } else ctx.arc(p[0].x, p[0].y, R, 0, TAU); }, line = (a, lw) => { ctx.globalAlpha = a; ctx.lineWidth = lw; path(); ctx.stroke(); };
     ctx.strokeStyle = ctx.fillStyle = '#e8590c'; ctx.setLineDash([]);
     if (zone) { ctx.globalAlpha = 0.12 * f; path(); ctx.fill(); ctx.setLineDash([4, 5]); line(0.6 * f, 1); ctx.setLineDash([]); } else { if (on) line(0.1 + 0.2 * w, 8); line(on ? 1 : 0.4, 2); }
     let x = p[0].x + (zone ? 0 : R + 13), y = p[0].y; if (c.k === 'l') { const up = Math.abs(p[0].x - p[1].x) < 2; const g = up ? 0.3 : 0.75; x = p[0].x + (p[1].x - p[0].x) * g + (up ? 16 : 0); y = p[0].y + (p[1].y - p[0].y) * g + (up ? 0 : 18); }
     if (q.marks.length > 1) { ctx.globalAlpha = f; ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.font = 'bold 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(i + 1, x, y + 0.5); x += 14; }
     if (!on && !zone) continue;   // 名前は今の所だけ。だいたいの場所には、いつも「おおよそ」と添える
-    ctx.globalAlpha = on ? 1 : 0.75; ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'left'; if (zone) x = p[0].x + R + 6; ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.strokeText(c.t, x, y); ctx.fillStyle = '#b23c06'; ctx.fillText(c.t, x, y);
+    ctx.globalAlpha = on ? 1 : 0.75; ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'left'; if (zone) x = p[0].x + R + 6; else if (c.k !== 'l' && q.marks.length > 1) { x = p[0].x - 4; y += 20; } ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.strokeText(c.t, x, y); ctx.fillStyle = '#b23c06'; ctx.fillText(c.t, x, y);
   }
   ctx.restore();
 }
