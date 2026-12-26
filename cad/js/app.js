@@ -3027,10 +3027,12 @@ const RIBBON = [
     { id: 'fit', label: '全体表示', lines: '全体<br>表示', icon: 'fit', act: fitView, key: 'F6' },
   ] },
 ];
+// 今使っている道具のアイコンか。引数で分かれるのは長方形と拘束だけ（画像・ハッチは、直す相手が入る）
+function toolIs(it) { return !!(it.tool && tool && tool.name === it.tool && (!['rect', 'con'].includes(it.tool) || (tool.arg ?? null) === (it.arg ?? null))); }
 function updateRibbon() {
   for (const b of document.querySelectorAll('.rbtn')) {
     const it = RIBBON.flatMap((g) => g.items).find((x) => x.id === b.dataset.id);
-    const active = it.tool && tool && tool.name === it.tool && (tool.arg ?? null) === (it.arg ?? null);
+    const active = toolIs(it);
     b.classList.toggle('active', !!active || (it.id === 'cons' && settings.construction));
   }
   ribbonActive();

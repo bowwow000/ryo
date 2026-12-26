@@ -42,7 +42,7 @@ function buildRibbon() {
       b.className = 'rbtn'; b.dataset.id = it.id;
       b.innerHTML = icon(it.icon) + `<span>${it.lines || it.label}</span>`; if (it.lines) b.classList.add('two');
       b.setAttribute('aria-label', it.label); ribbonTip(b, it);
-      b.addEventListener('click', () => runRibbon(it));
+      b.addEventListener('click', (ev) => ribPress(it, ev));
       items.appendChild(b);
     }
     const lab = document.createElement('button'); lab.className = 'rlabel'; lab.textContent = g.group; lab.title = `「${g.group}」のアイコンを全部見る・固定する・並べ替える`; lab.setAttribute('aria-expanded', 'false');
@@ -91,7 +91,7 @@ function openRibMenu(gEl) {
     const b = document.createElement('button'); b.className = 'rm-item'; b.dataset.run = it.id; if (it.tip) b.title = it.tip;
     b.classList.toggle('active', gEl.querySelector(`[data-id="${it.id}"]`).classList.contains('active'));
     b.innerHTML = `${icon(it.icon)}<span>${escHtml(it.label)}</span>${it.key ? `<kbd>${escHtml(it.key)}</kbd>` : ''}`;
-    b.addEventListener('click', () => { closeRibMenu(); runRibbon(it); });
+    b.addEventListener('click', (ev) => { closeRibMenu(); ribPress(it, ev); });
     const p = document.createElement('button'); p.className = 'rm-pin'; p.dataset.pin = it.id; p.innerHTML = PIN_SVG;
     const show = () => { const on = ribPins.items.includes(it.id); p.classList.toggle('on', on); p.setAttribute('aria-pressed', on); p.title = on ? '固定を外す' : '固定: 画面が狭くても上に出しておく'; p.setAttribute('aria-label', `${it.label}を固定`); };
     p.addEventListener('click', () => { ribPins.items = ribPins.items.includes(it.id) ? ribPins.items.filter((x) => x !== it.id) : [...ribPins.items, it.id]; saveRibPins(); show(); fitRibbon(); });
@@ -113,6 +113,8 @@ function openRibMenu(gEl) {
   document.addEventListener('pointerdown', ribOutside, true); document.addEventListener('keydown', ribEsc, true);
 }
 function reopenRibMenu(gEl) { const y = $('#rib-menu')?.scrollTop || 0; closeRibMenu(); openRibMenu(gEl); $('#rib-menu').scrollTop = y; }
+// アイコンを押した。使っている最中の道具をもう一度押したら「選択」に戻る（ダブルクリックの 2 回目は数えない）
+function ribPress(it, ev) { if (ev.detail > 1) return; if (it.tool !== 'select' && window.toolIs?.(it)) { setTool('select'); cv.focus(); } else runRibbon(it); }
 function runRibbon(it) { if (it.act) it.act(); else setTool(it.tool, it.arg); if (!it.keepFocus) cv.focus(); }
 // ---------- 欄の並べ替え ----------
 const ribNames = () => RIBBON.map((g) => g.group);
