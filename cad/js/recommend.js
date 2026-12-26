@@ -7,23 +7,38 @@ function findLocks() {
   for (const l of doc.layers) {
     if (l.visible === false) continue;
     const t = CASE_TPL.find((c) => l.name === c.layer || l.name.startsWith(c.layer + ' (')); if (!t) continue;
-    const q = t.lock, ents = Object.values(doc.ents).filter((e) => e.layer === l.id && !e.cons), round = ents.filter((e) => isCirc(e)).map((e) => ({ x: PT(e.c).x, y: PT(e.c).y, r: radius(e) }));
-    const want = [...q.main, ...(q.holes || [])].flatMap((m) => lockDiscs(m, 0, m.y).filter((d) => !d.soft));
-    let best = null;
-    for (const w of want) for (const c of round) {
-      if (Math.abs(c.r - w.r) > 0.05) continue;
-      const x = c.x - w.x, y = c.y - w.y, n = want.filter((v) => round.some((d) => Math.abs(d.r - v.r) < 0.05 && Math.hypot(d.x - v.x - x, d.y - v.y - y) < 0.05)).length;
-      if (!best || n > best.n) best = { x, y, n };
-    }
+    const q = t.lock, ents = Object.values(doc.ents).filter((e) => e.layer === l.id && !e.cons);
+    const tl = caseTol(l.name), best = caseMatch(ents, q, tl).best;
     if (!best) continue;
     // 扉の先端: 横から見たフロント（高さ H の縦線が厚み T の間隔で 2 本）の、軸から遠い方
-    const up = ents.filter((e) => e.type === 'line' && Math.abs(PT(e.a).x - PT(e.b).x) < 0.01 && Math.abs(Math.abs(PT(e.a).y - PT(e.b).y) - q.front.H) < 0.05).map((e) => PT(e.a).x);
+    const up = ents.filter((e) => e.type === 'line' && Math.abs(PT(e.a).x - PT(e.b).x) < 0.01 && Math.abs(Math.abs(PT(e.a).y - PT(e.b).y) - q.front.H) < tl).map((e) => PT(e.a).x);
     let tip = null;
-    for (const a of up) for (const b of up) if (Math.abs(Math.abs(a - b) - q.front.T) < 0.02) { const far = Math.abs(a - best.x) > Math.abs(b - best.x) ? a : b; if (tip === null || Math.abs(far - best.x) < Math.abs(tip - best.x)) tip = far; }
+    for (const a of up) for (const b of up) if (Math.abs(Math.abs(a - b) - q.front.T) < tl * 0.4) { const far = Math.abs(a - best.x) > Math.abs(b - best.x) ? a : b; if (tip === null || Math.abs(far - best.x) < Math.abs(tip - best.x)) tip = far; }
     if (tip === null) tip = best.x - q.bs;
     out.push({ id: l.id, layer: l.name, t, q, x: best.x, y: best.y, tip, short: l.name.replace(/^(MIWA|GOAL) /, '').replace(/ ケース/, '') });
   }
   return out;
+}
+// 自分で登録した錠ケース（レイヤー名に「(自作」。取り込んだ DXF など）は、描き方の小さな違いを許す
+const CASE_MY_TOL = 0.3;
+const caseTol = (name) => (/\(自作/.test(name) ? CASE_MY_TOL : 0.05);
+// 選んだ図形の穴から、合いそうな錠ケースを探す（よく合う順）。登録のとき（my-tpl.js）に使う
+function caseGuess(ents) {
+  if (!ents.some((e) => isCirc(e))) return [];
+  return CASE_TPL.map((t) => ({ t, ...caseMatch(ents, t.lock, CASE_MY_TOL) })).filter((h) => h.best && h.best.n >= Math.min(2, h.of))
+    .sort((a, b) => b.best.n / b.of - a.best.n / a.of || b.best.n - a.best.n);
+}
+// 図形の円が、錠ケースの穴（ハンドル・シリンダーなど）といくつ重なるか。best = 錠の下端・軸の位置、n = 合った穴の数、of = 穴の数
+function caseMatch(ents, q, tol) {
+  const round = ents.filter((e) => isCirc(e)).map((e) => ({ x: PT(e.c).x, y: PT(e.c).y, r: radius(e) }));
+  const want = [...q.main, ...(q.holes || [])].flatMap((m) => lockDiscs(m, 0, m.y).filter((d) => !d.soft));
+  let best = null;
+  for (const w of want) for (const c of round) {
+    if (Math.abs(c.r - w.r) > tol) continue;
+    const x = c.x - w.x, y = c.y - w.y, n = want.filter((v) => round.some((d) => Math.abs(d.r - v.r) < tol && Math.hypot(d.x - v.x - x, d.y - v.y - y) < tol)).length;
+    if (!best || n > best.n) best = { x, y, n };
+  }
+  return { best, of: want.length };
 }
 // 扉の穴 1 つを、円の集まりで表す（soft: 図の円とは一致しない、覆えたかを見るためだけの点）
 function lockDiscs(m, x, y) {
@@ -228,3 +243,4 @@ TOOLS.recommend = () => {
     },
   };
 };
+

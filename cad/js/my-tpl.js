@@ -32,16 +32,30 @@ function buildMy(t, at) {
   if (l.length === 1 && !CASE_TPL.some((c) => l[0].name.startsWith(c.layer))) l[0].name = t.name;
   return insertClip(clip, at?.x || 0, at?.y || 0);
 }
+// 錠ケースとして登録: 図形を「MIWA LA ケース (自作)」のような 1 つのレイヤーにまとめる（おすすめ配置などは、この名前で錠ケースを見分ける）
+function caseClip(clip, t) {
+  const L = { id: 'Lcase', name: t.layer + ' (自作)', aci: clip.layers[0]?.aci ?? 7 };
+  for (const e of Object.values(clip.ents)) e.layer = L.id;
+  for (const p of Object.values(clip.pts)) if (p.layer) p.layer = L.id;
+  clip.layers = [L];
+}
 function myAddDialog() {
   const q = myClip(); if (!q) { setTool('select'); toast('先に、登録したい図形を選んでください（左上から右下へ囲むと、まとめて選べます）'); return; }
   const one = q.clip.layers.length === 1 && !/^(0|レイヤー ?\d*)$/.test(q.clip.layers[0].name) ? q.clip.layers[0].name : '';
-  ktForm(`<h3>テンプレートに登録</h3><div class="grid"><label>名前</label><input name="n" value="${escHtml(one)}" maxlength="60" placeholder="例: 〇〇ビル用エスカ"></div>
+  // 錠ケースらしければ（ハンドル・シリンダーの穴が合う）、おすすめ配置・おすすめエスカで使える形で登録できるようにする
+  const guess = typeof caseGuess === 'function' ? caseGuess([...sel].filter((k) => k[0] === 'e').map((k) => ENT(k.slice(2))).filter((e) => e && !e.cons)) : [];
+  const sure = guess[0]?.best.n >= 2;   // 穴 1 つだけ（シリンダーの丸だけなど）なら、エスカかもしれないので最初は選ばない
+  const caseHtml = guess.length ? `<div class="grid"><label>錠ケース</label><select name="c">${guess.slice(0, 8).map((h, i) => `<option value="${i}">${escHtml(h.t.lock.name)}（穴 ${h.best.n}/${h.of} が合う）</option>`).join('')}<option value="" ${sure ? '' : 'selected'}>錠ケースにしない</option></select></div>
+    <p class="note">穴の大きさと位置から、錠ケースの種類を当てました。錠ケースとして登録すると、図面に入れたあと「おすすめ配置」「おすすめエスカ」で、ほかの錠ケースと同じように使えます（図形は 1 つのレイヤーにまとめます）。${guess.filter((h) => h.best.n === h.of && h.best.n === guess[0].best.n).length > 1 ? '穴の並びが同じ錠ケースが複数あるので、品番を見て選んでください。' : ''}</p>` : '';
+  ktForm(`<h3>テンプレートに登録</h3><div class="grid"><label>名前</label><input name="n" value="${escHtml(sure ? guess[0].t.layer : one)}" maxlength="60" placeholder="例: 〇〇ビル用エスカ"></div>${caseHtml}
     <p class="note">選んだ ${q.n} 個の図形（${fmtNum(q.W)}×${fmtNum(q.H)} mm）を、寸法・拘束・レイヤーごと登録します。「テンプレ」の「カスタム」から、何度でも使えます。<br>このブラウザに保存します（ほかのパソコンやスマホには出ません）。</p>`, (f) => {
     const name = f.n.value.trim(), old = myLoad().find((x) => x.name === name); if (!name) { toast('名前を入れてください'); f.n.focus(); return false; }
     if (old && !confirm(`「${name}」はもうあります。今選んだ図形に置き換えますか？`)) return false;
-    const it = { id: 'my:' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), name, W: q.W, H: q.H, clip: q.clip };
+    const g = guess.length && f.c.value !== '' ? guess[+f.c.value] : null;
+    if (g) caseClip(q.clip, g.t);
+    const it = { id: 'my:' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), name, W: q.W, H: q.H, clip: q.clip, ...(g ? { lockOf: g.t.id } : {}) };
     if (!mySave((l) => (l.some((x) => x.name === name) ? l.map((x) => (x.name === name ? it : x)) : [...l, it]))) return false;
-    tplCls = 'my'; toast(`「${name}」を登録しました。「テンプレ」の「カスタム」にあります`); return true;
+    tplCls = 'my'; toast(`「${name}」を${g ? `${g.t.layer}として` : ''}登録しました。「テンプレ」の「カスタム」にあります`, g ? 6000 : 3000); return true;
   });
 }
 
