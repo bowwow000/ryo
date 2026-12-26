@@ -392,11 +392,35 @@ async function viewHome(stale) {
         const c = cnt[p.id] || { total: 0, done: 0, ng: 0 };
         return `<a class="card" href="#/p/${p.id}">
           <div class="card-main"><div class="card-title">${esc(p.name)}</div>
-          <div class="card-sub">${p.cloud ? '☁ ' : ''}${esc(p.address || '')}</div></div>
+          <div class="card-sub">${p.cloud ? '☁ ' : ''}${esc(p.address || '')}</div>
+          ${!p.cloud && cloud.hasSession() ? `<button class="up-btn" data-up="${p.id}">☁ まだ OneDrive にありません。押すと保存して、スマホなどでも見られます</button>` : ''}</div>
           <div class="card-meta">${progressHtml(c)}</div></a>`;
       }).join('') : `<div class="empty">現場がまだありません。<br>右下の「＋ 新規現場」から作成してください。</div>`}
     </div>
+    <div id="cloudNew"></div>
     <button class="fab" id="newProject">＋ 新規現場</button>`;
+  // まだ OneDrive にない現場を保存する
+  app.querySelectorAll('[data-up]').forEach((b) => b.addEventListener('click', async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    try {
+      b.disabled = true; toast('OneDrive に保存中…（写真が多いと時間がかかります）', 0);
+      await cloud.linkProject(b.dataset.up);
+      toast('OneDrive に保存しました。スマホなどでは ☁ →「OneDrive の現場を開く」で入れられます', 6000);
+      route();
+    } catch (err) { b.disabled = false; toast(`保存できませんでした: ${err.message}`, 6000); }
+  }));
+  // OneDrive にあって、この端末にまだない現場を知らせる
+  if (cloud.hasSession()) {
+    cloud.listCloudProjects().then((list) => {
+      if (stale()) return;
+      const linked = new Set(projects.filter((p) => p.cloud).map((p) => p.cloud.folderId));
+      const n = list.filter((e) => !linked.has(e.folderId)).length;
+      const box = $('#cloudNew'); if (!box || !n) return;
+      box.innerHTML = `<button class="tip cloud-new">☁ OneDrive に、この端末にまだない現場が ${n} 件あります。押すと選んで入れられます</button>`;
+      box.querySelector('button').onclick = openCloudPicker;
+      app.querySelector('.list')?.before(box);
+    }).catch(() => {});
+  }
   $('#newProject').onclick = async () => {
     const v = await formSheet('新規現場', [
       { k: 'name', label: '現場名', ph: '例: ○○ビル新築工事' },

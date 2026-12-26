@@ -366,3 +366,6 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
 .pv-stage-seg span { display: block; text-align: center; padding: 8px 0; border-radius: 8px; background: rgba(255,255,255,.15); color: #fff; font-weight: 600; font-size: 14px; }
 .pv-stage-seg input:checked + span { background: var(--accent); }
 .pv-cap .pv-stage-seg input { width: auto; }
+
+.up-btn { display: block; margin-top: 6px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--accent); background: none; color: var(--accent); font-size: 13px; font-weight: 600; text-align: left; white-space: normal; }
+.cloud-new { display: block; width: 100%; text-align: left; border: 0; color: inherit; font-weight: 600; cursor: pointer; }
