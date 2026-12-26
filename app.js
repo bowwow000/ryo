@@ -5,7 +5,7 @@ import { makeReportPdf } from './report-pdf.js';
 // ============================================================
 // 設定
 // ============================================================
-const APP_NAME = '現場ピン';
+const APP_NAME = 'LOCKSMITH GATE';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const MAX_DRAWING = 4000;   // 図面画像の最大辺(px)
@@ -293,7 +293,7 @@ function setBar({ title, back, actions = [] }) {
   actionsEl.innerHTML = '';
   for (const a of actions) {
     const b = document.createElement('button');
-    b.className = 'bar-btn' + (a.active ? ' active' : '');
+    b.className = 'bar-btn' + (a.active ? ' active' : '') + (a.cls ? ' ' + a.cls : '');
     b.textContent = a.label;
     if (a.id) b.id = a.id;
     b.onclick = a.onClick;
@@ -354,7 +354,7 @@ async function touchProject(pid) {
 async function viewHome(stale) {
   const [projects, items] = await Promise.all([db.all('projects'), db.all('items')]);
   if (stale()) return;
-  setBar({ title: '現場一覧', actions: [{ label: '？', onClick: openManual }, ...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
+  setBar({ title: '現場一覧', actions: [{ label: '？ 説明書', cls: 'pill', onClick: openManual }, ...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
   projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const cnt = {};
   items.forEach((i) => {
@@ -526,7 +526,7 @@ async function projectMenu(p) {
   ]);
   if (a === 'odopen') {
     if (p.cloud.webUrl) window.open(p.cloud.webUrl, '_blank');
-    else toast('フォルダの場所を取得できませんでした。OneDrive アプリで「現場ピン」フォルダを開いてください', 5000);
+    else toast('フォルダの場所を取得できませんでした。OneDrive アプリで「LOCKSMITH GATE」フォルダを開いてください', 5000);
   }
   if (a === 'sync') syncNow();
   if (a === 'link') {
@@ -1291,7 +1291,7 @@ async function exportBackup(project) {
         out.data[s].push(o);
       }
     }
-    const name = `${project ? project.name : '現場ピン全データ'}_backup_${dateStamp()}.json`;
+    const name = `${project ? project.name : 'LOCKSMITH GATE 全データ'}_backup_${dateStamp()}.json`;
     toast('保存先を選んでください');
     await shareOrDownload(new Blob([JSON.stringify(out)], { type: 'application/json' }), name);
   } catch (e) {

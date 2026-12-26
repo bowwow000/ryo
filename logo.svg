@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- LOCKSMITH GATE マーク: LOCKSMITHCAD と同じ南京錠 × 扉 × 図面のピン -->
+  <g fill="none" stroke-linecap="round">
+    <!-- 目盛り（LOCKSMITH シリーズ共通） -->
+    <path d="M51.10 17.59L53.05 17.14M48.99 14.43L51.73 13.21M48.06 10.76L49.69 9.61M44.92 8.62L47.00 6.46M42.67 5.56L43.76 3.88M38.97 4.75L40.09 1.97M35.74 2.76L36.12 0.80M32.00 4.20L32.00 -0.40M28.26 2.76L27.88 0.80M25.03 4.75L23.91 1.97M21.33 5.56L20.24 3.88M19.08 8.62L17.00 6.46M15.94 10.76L14.31 9.61M15.01 14.43L12.27 13.21M12.90 17.59L10.95 17.14" stroke="#64748B" stroke-width="1.1" transform="translate(0 1.4)"/>
+    <!-- つる -->
+    <path d="M20 29V21a12 12 0 0 1 24 0v8" stroke="#64748B" stroke-width="7.5"/>
+    <path d="M20 29V21a12 12 0 0 1 24 0v8" stroke="#0066FF" stroke-width="3.2"/>
+  </g>
+  <!-- 本体 -->
+  <path d="M11 27h42v15c0 11.6-9.4 19.5-21 19.5S11 53.6 11 42z" fill="#fff" stroke="#0066FF" stroke-width="4" stroke-linejoin="round"/>
+  <!-- 図面の方眼 -->
+  <g stroke="#64748B" stroke-width=".9" stroke-linecap="round" opacity=".55">
+    <path d="M13.5 35h37M13.5 43h37M14.5 51h35M21 29v24M43 29v24"/>
+  </g>
+  <!-- 扉（枠・扉・レバー） -->
+  <path d="M24 57V31.5h16V57" fill="none" stroke="#1B2A4A" stroke-width="2.2" stroke-linejoin="round"/>
+  <rect x="26.6" y="34" width="10.8" height="23" rx=".6" fill="#E6F0FF" stroke="#1B2A4A" stroke-width="1.4"/>
+  <path d="M35.2 45.2h-4" stroke="#1B2A4A" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="35.2" cy="45.2" r="1.3" fill="#00D2FF" stroke="#1B2A4A" stroke-width=".8"/>
+  <!-- 図面のピン -->
+  <path d="M9.4 53.6C5 47.6 2 44 2 39.4a7.4 7.4 0 0 1 14.8 0c0 4.6-3 8.2-7.4 14.2z" fill="#0066FF" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/>
+  <circle cx="9.4" cy="39.4" r="2.8" fill="#fff"/>
+</svg>

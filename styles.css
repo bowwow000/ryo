@@ -5,8 +5,10 @@
   --sub: #6e6e73;
   --line: #d1d1d6;
   --fill: #e9e9ee;
-  --accent: #0a66d8;
+  --accent: #1d6ad6;
   --danger: #d70015;
+  --barbg: #f4f6f8;
+  --barline: #d5dbe1;
   --bar-h: calc(50px + env(safe-area-inset-top));
   --safe-b: env(safe-area-inset-bottom);
   color-scheme: light dark;
@@ -21,6 +23,8 @@
     --fill: #2c2c2e;
     --accent: #3d8bfd;
     --danger: #ff453a;
+    --barbg: #1c1c1e;
+    --barline: #38383a;
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -43,12 +47,21 @@ input, select, textarea { font: inherit; color: inherit; }
   height: var(--bar-h);
   padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
   display: flex; align-items: center; gap: 4px;
-  background: var(--card);
-  background: color-mix(in srgb, var(--card) 86%, transparent);
+  background: var(--barbg);
+  background: color-mix(in srgb, var(--barbg) 92%, transparent);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 0.5px solid var(--line);
+  border-bottom: 1px solid var(--barline);
 }
+/* LOCKSMITH シリーズ共通のロゴ（LOCKSMITHCAD と同じ形）。現場一覧だけに出す */
+.app-title { display: none; align-items: center; gap: 5px; flex: none; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--barline); }
+body[data-view="home"] .app-title { display: flex; }
+.app-title img { width: 34px; height: 34px; flex: none; }
+.app-title .wm { display: flex; flex-direction: column; line-height: 1; font-weight: 800; letter-spacing: -.2px; }
+.app-title .wm span { font-size: 11.5px; color: #1B2A4A; }
+.app-title .wm b { font-size: 15px; color: #0066FF; margin-top: 1px; }
+@media (prefers-color-scheme: dark) { .app-title .wm span { color: #e6ebf2; } .app-title .wm b { color: #3d8bfd; } }
+body[data-view="home"] #bar h1 { font-size: 15px; }
 #bar h1 {
   flex: 1; min-width: 0; margin: 0 4px;
   font-size: 17px; font-weight: 600;
@@ -61,6 +74,7 @@ input, select, textarea { font: inherit; color: inherit; }
   color: var(--accent); font-weight: 600; font-size: 15px;
 }
 .bar-btn.active { background: var(--accent); color: #fff; }
+.bar-btn.pill { min-height: 28px; padding: 0 10px; border: 1px solid #c8d1da; background: var(--card); font-size: 13px; font-weight: 500; border-radius: 14px; align-self: center; }
 .bar-btn.danger { color: var(--danger); }
 
 main {
