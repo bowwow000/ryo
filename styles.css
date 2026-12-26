@@ -54,8 +54,9 @@ input, select, textarea { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--barline);
 }
 /* LOCKSMITH シリーズ共通のロゴ（LOCKSMITHCAD と同じ形）。現場一覧だけに出す */
-.app-title { display: none; align-items: center; gap: 5px; flex: none; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--barline); }
-body[data-view="home"] .app-title { display: flex; }
+.app-title { display: flex; align-items: center; gap: 5px; flex: none; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--barline); }
+/* スマホの幅では、現場一覧以外はマークだけにして、題名の場所を空ける（LOCKSMITHCAD と同じ） */
+@media (max-width: 640px) { body:not([data-view="home"]) .app-title .wm { display: none; } body:not([data-view="home"]) .app-title img { height: 32px; } }
 .app-title img { width: auto; height: 38px; flex: none; }
 .app-title .wm { display: flex; flex-direction: column; line-height: 1; font-weight: 800; letter-spacing: -.2px; }
 .app-title .wm span { font-size: 11.5px; color: #1B2A4A; }
