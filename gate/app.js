@@ -30,6 +30,11 @@ const NEW_LOCKS = [
   ['ALPHA', ['交換シリンダー']],
   ['その他', ['同じ品番で交換', 'その他（品番・メモに記入）']],
 ];
+// 写真の欄（前に撮った写真は「現場調査」）
+const PH_STAGES = [{ v: 'survey', label: '現場調査' }, { v: 'before', label: '施工前' }, { v: 'after', label: '施工後' }];
+const phStage = (ph) => (PH_STAGES.some((x) => x.v === ph.stage) ? ph.stage : 'survey');
+const phStageLabel = (ph) => PH_STAGES.find((x) => x.v === phStage(ph)).label;
+const sortPhotos = (l) => l.sort((a, b) => PH_STAGES.findIndex((x) => x.v === phStage(a)) - PH_STAGES.findIndex((x) => x.v === phStage(b)) || a.createdAt - b.createdAt);
 const LOCK_MAKERS = ['MIWA', 'GOAL', 'SHOWA', 'ALPHA', 'WEST', 'KABA', 'NAGASAWA', 'その他'];
 
 // 項目（扉など）の入力欄。CSV・レポートもこの定義から作られる
@@ -966,10 +971,13 @@ async function viewItem(id, stale) {
         <div class="loc-label">${esc(d?.name || '図面なし')} ・ タップで図面を開く</div>
       </button>
       <section>
-        <div class="sec-head"><h2>写真 <small id="phCount"></small></h2>
-          <div class="sec-actions"><button class="btn sm" id="cam">📷 撮影</button><button class="btn sm" id="lib">🖼 選択</button></div>
-        </div>
-        <div class="photos" id="photos"></div>
+        <h2>写真 <small id="phCount"></small></h2>
+        ${PH_STAGES.map((g) => `<div class="ph-group">
+          <div class="sec-head"><h3>${g.label} <small data-cnt="${g.v}"></small></h3>
+            <div class="sec-actions"><button class="btn sm" data-cam="${g.v}">📷 撮影</button><button class="btn sm" data-lib="${g.v}">🖼 選択</button></div>
+          </div>
+          <div class="photos" data-ph="${g.v}"></div>
+        </div>`).join('')}
       </section>
       <section>
         <h2>情報</h2>
@@ -992,14 +1000,18 @@ async function viewItem(id, stale) {
 
   // ---- 写真 ----
   const renderPhotos = async () => {
-    const photos = (await db.by('photos', 'itemId', it.id)).sort((a, b) => a.createdAt - b.createdAt);
+    const photos = sortPhotos(await db.by('photos', 'itemId', it.id));
     $('#phCount').textContent = photos.length || '';
-    $('#photos').innerHTML = photos.length
-      ? photos.map((ph) => `<button class="ph" data-id="${ph.id}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
-      : `<div class="ph-empty">写真はまだありません</div>`;
-    $('#photos').querySelectorAll('.ph').forEach((b) => {
-      b.onclick = () => openPhoto(photos.find((p) => p.id === b.dataset.id), renderPhotos);
-    });
+    for (const g of PH_STAGES) {
+      const l = photos.filter((ph) => phStage(ph) === g.v), box = $(`[data-ph="${g.v}"]`);
+      $(`[data-cnt="${g.v}"]`).textContent = l.length || '';
+      box.innerHTML = l.length
+        ? l.map((ph) => `<button class="ph" data-id="${ph.id}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
+        : `<div class="ph-empty">まだありません</div>`;
+      box.querySelectorAll('.ph').forEach((b) => {
+        b.onclick = () => openPhoto(photos.find((p) => p.id === b.dataset.id), renderPhotos);
+      });
+    }
   };
   viewRefresh = async () => {
     const cur = await db.get('items', it.id);
@@ -1007,7 +1019,7 @@ async function viewItem(id, stale) {
     renderPhotos();
     if (cur._mtime !== it._mtime && !cur._dirty) toast('他の人がこの項目を更新しました。開き直すと反映されます', 4000);
   };
-  const addPhotos = async (files) => {
+  const addPhotos = async (files, stage) => {
     if (!files.length) return;
     try {
       for (let n = 0; n < files.length; n++) {
@@ -1017,7 +1029,7 @@ async function viewItem(id, stale) {
         const th = await resizeToBlob(img, 360, 'image/jpeg', 0.75);
         await db.put('photos', {
           id: uid(), itemId: it.id, projectId: it.projectId, blob: full.blob, thumb: th.blob,
-          width: full.width, height: full.height, caption: '', createdAt: Date.now(),
+          width: full.width, height: full.height, caption: '', stage, createdAt: Date.now(),
         });
       }
       it.updatedAt = Date.now();
@@ -1028,8 +1040,8 @@ async function viewItem(id, stale) {
     }
     renderPhotos();
   };
-  $('#cam').onclick = async () => addPhotos(await pickFiles({ accept: 'image/*', capture: 'environment' }));
-  $('#lib').onclick = async () => addPhotos(await pickFiles({ accept: 'image/*', multiple: true }));
+  app.querySelectorAll('[data-cam]').forEach((b) => { b.onclick = async () => addPhotos(await pickFiles({ accept: 'image/*', capture: 'environment' }), b.dataset.cam); });
+  app.querySelectorAll('[data-lib]').forEach((b) => { b.onclick = async () => addPhotos(await pickFiles({ accept: 'image/*', multiple: true }), b.dataset.lib); });
   renderPhotos();
 
   // ---- 入力（自動保存） ----
@@ -1098,7 +1110,8 @@ function openPhoto(ph, onChange) {
       <button class="bar-btn danger" data-a="del">削除</button>
     </div>
     <div class="stage pv-stage"><div class="content"><img alt="" draggable="false"></div></div>
-    <div class="pv-cap"><input placeholder="キャプション（例: 丁番取付状況）" value="${esc(ph.caption || '')}"></div>`;
+    <div class="pv-cap"><div class="pv-stage-seg">${PH_STAGES.map((g) => `<label><input type="radio" name="pvst" value="${g.v}" ${phStage(ph) === g.v ? 'checked' : ''}><span>${g.label}</span></label>`).join('')}</div>
+      <input placeholder="キャプション（例: 丁番取付状況）" value="${esc(ph.caption || '')}"></div>`;
   document.body.appendChild(wrap);
   const url = URL.createObjectURL(ph.blob);
   $('img', wrap).src = url;
@@ -1107,8 +1120,8 @@ function openPhoto(ph, onChange) {
   const close = async () => {
     if (closed) return;
     closed = true;
-    const cap = $('.pv-cap input', wrap).value.trim();
-    if (cap !== (ph.caption || '')) { ph.caption = cap; await db.put('photos', ph); onChange?.(); }
+    const cap = $('.pv-cap input:not([type=radio])', wrap).value.trim(), st = $('[name=pvst]:checked', wrap)?.value || phStage(ph);
+    if (cap !== (ph.caption || '') || st !== phStage(ph)) { ph.caption = cap; ph.stage = st; ph.updatedAt = Date.now(); await db.put('photos', ph); onChange?.(); }
     URL.revokeObjectURL(url);
     wrap.remove();
   };
@@ -1164,7 +1177,7 @@ async function viewReport(pid, stale) {
             <table>${FIELDS.filter((f) => !f.status && f.k !== 'code' && i[f.k]).map((f) => `<tr><th>${f.label}</th><td>${esc(i[f.k]).replace(/\n/g, '<br>')}</td></tr>`).join('')}
               <tr><th>更新</th><td>${fmtDate(i.updatedAt)}</td></tr></table>
           </div>
-          ${(phBy[i.id] || []).length ? `<div class="r-photos">${phBy[i.id].map((ph) => `<figure><img src="${objUrl(ph.blob)}" alt="">${ph.caption ? `<figcaption>${esc(ph.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}
+          ${(phBy[i.id] || []).length ? `<div class="r-photos">${sortPhotos(phBy[i.id]).map((ph) => `<figure><img src="${objUrl(ph.blob)}" alt=""><figcaption>${esc([phStageLabel(ph), ph.caption].filter(Boolean).join('｜'))}</figcaption></figure>`).join('')}</div>` : ''}
         </article>`).join('')}
       </section>`;
     }).join('')}
@@ -1258,7 +1271,8 @@ async function buildReportPdf(p, drawings, opts) {
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
       STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, loadImageFromBlob,
-      photosOf: async (itemId) => (await db.by('photos', 'itemId', itemId)).sort((a, b) => a.createdAt - b.createdAt),
+      photosOf: async (itemId) => sortPhotos(await db.by('photos', 'itemId', itemId)),
+      phStageLabel,
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
     toast('', 1);
     const name = `${p.name}_${opts.title}_${dateStamp()}.pdf`;

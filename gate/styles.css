@@ -354,3 +354,15 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
   .r-drawing:first-of-type { break-before: auto; }
 }
 #backBtn2 { color: var(--accent); font-weight: 700; }
+
+/* 写真の欄（現場調査・施工前・施工後） */
+.ph-group { margin-top: 10px; }
+.ph-group + .ph-group { border-top: 1px solid var(--line, #e2e7ec); padding-top: 10px; }
+.ph-group h3 { margin: 0; font-size: 15px; }
+.ph-group h3 small { color: var(--sub); font-weight: 400; margin-left: 4px; }
+.pv-stage-seg { display: flex; gap: 6px; margin-bottom: 8px; }
+.pv-stage-seg label { flex: 1; }
+.pv-stage-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.pv-stage-seg span { display: block; text-align: center; padding: 8px 0; border-radius: 8px; background: rgba(255,255,255,.15); color: #fff; font-weight: 600; font-size: 14px; }
+.pv-stage-seg input:checked + span { background: var(--accent); }
+.pv-cap .pv-stage-seg input { width: auto; }
