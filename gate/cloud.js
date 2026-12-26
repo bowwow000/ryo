@@ -39,7 +39,9 @@ export class NeedLogin extends Error {
 // ------------------------------------------------------------
 // サインイン
 // ------------------------------------------------------------
-const redirectUri = () => location.origin + location.pathname;
+// ログイン後の戻り先は、Microsoft に登録済みの「https://bowwow000.github.io/ryo/」（アプリの一つ上）。
+// そこ（アプリ一覧のページ）が gate/ へそのまま送り返す
+const redirectUri = () => new URL('..', location.origin + location.pathname).href;
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 function randStr(n = 32) { const a = new Uint8Array(n); crypto.getRandomValues(a); return b64url(a); }
 async function challenge(v) { return b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))); }
@@ -77,7 +79,7 @@ export async function handleRedirect() {
   let saved = null;
   try { saved = JSON.parse(ls.get(K_PKCE) || 'null'); } catch { /* noop */ }
   ls.del(K_PKCE);
-  history.replaceState(null, '', redirectUri() + (saved?.hash || ''));
+  history.replaceState(null, '', location.origin + location.pathname + (saved?.hash || ''));
   if (p.has('error')) throw new Error(p.get('error_description') || p.get('error'));
   if (!saved || saved.state !== p.get('state')) throw new Error('ログインをやり直してください（状態が一致しません）');
   await tokenRequest({ grant_type: 'authorization_code', code: p.get('code'), code_verifier: saved.verifier, redirect_uri: redirectUri() });
