@@ -3284,6 +3284,8 @@ cv.addEventListener('wheel', (ev) => {
   if (tool && tool.move) tool.move(sx, sy);
 }, { passive: false });
 
+pinchNav(cv, (f, ev) => { const { sx, sy } = evPos(ev); zoomAt(sx, sy, f); });
+
 const KEYS = {
   l: () => setTool('line'), r: () => setTool('rect'), R: () => setTool('rect', true), c: () => setTool('circle'),
   a: () => setTool('arc'), p: () => setTool('point'), d: () => setTool('dim'), t: () => setTool('trim'),

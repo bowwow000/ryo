@@ -3,7 +3,7 @@
 // 2D ベクトル・幾何ユーティリティ
 // ============================================================
 // アプリのバージョン（2D・3D の画面で共通に使う）。左 = 使い方が大きく変わる・前のファイルが開けない / 中 = 機能やテンプレートが増えた / 右 = 直しだけ
-const APP_VER = { cad: '0.56.1', cad3d: '0.29.0' };
+const APP_VER = { cad: '0.56.2', cad3d: '0.29.1' };
 // 2D 版から 3D 版へ図形を渡す置き場（同じ窓の間だけ残る）と、2D 版のタブの一覧
 const TO3D_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.to3d' : 'sketchcad.to3d', TABS2D_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.tabs' : 'sketchcad.tabs';
 // 画面に出す形: Ver. 0.9.0（12/23 9:00）。stamp = 公開した日時 [年, 月, 日, 時, 分]（UTC）
@@ -26,12 +26,20 @@ let wheelRun = { t: -1e9, pad: false };
 // → { pan: [横, 縦] }（画面の px）か { zoom: 倍率 }。続けて動かしている間は、最初の見分けのまま
 function wheelAct(ev) {
   const k = ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1, notch = isNotch(ev), m = wheelMode();
-  if (ev.ctrlKey || ev.metaKey) return { zoom: Math.exp(-ev.deltaY * k * 0.0015 * (notch ? 1 : 4)) };   // つまむ・広げる
+  if (ev.ctrlKey || ev.metaKey) return { zoom: Math.exp(-ev.deltaY * k * (notch ? 0.0015 : 0.015)) };   // つまむ・広げる（0.01 で指の動きと同じ倍率。小さい動きでも効くように、少し大きめ）
   if (ev.timeStamp - wheelRun.t > 250) wheelRun.pad = !notch; wheelRun.t = ev.timeStamp;
   return m === 'pad' || (m === 'auto' && wheelRun.pad) ? { pan: [ev.deltaX * k, ev.deltaY * k] } : { zoom: Math.exp(-ev.deltaY * k * 0.0015) };
 }
+// Safari（Mac）はつまむ操作をホイールとして送らないので、専用のイベントを使う。指で触る機器は、画面ごとの 2 本指の処理に任せる
+function pinchNav(cv, zoom) {
+  if (navigator.maxTouchPoints > 0) return; let s = 1;
+  cv.addEventListener('gesturestart', (e) => { e.preventDefault(); s = e.scale || 1; });
+  cv.addEventListener('gesturechange', (e) => { e.preventDefault(); if (e.scale > 0) { zoom((e.scale / s) ** 1.5, e); s = e.scale; } });
+  cv.addEventListener('gestureend', (e) => e.preventDefault());
+}
 // 3D の画面に付ける。o = { pan(dx, dy), rotate(dx, dy), zoom(倍率, ev), ok() }。スペースキーを押しながら動かす = 移動
 function padNav(cv, o) {
+  pinchNav(cv, (f, e) => { if (o.ok()) o.zoom(f, e); });
   let space = false, at = null, over = false; const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
   cv.addEventListener('wheel', (e) => { stop(e); if (!o.ok()) return; const a = wheelAct(e); if (a.zoom) o.zoom(a.zoom, e); else if (e.shiftKey) o.rotate(-a.pan[0], -a.pan[1]); else o.pan(-a.pan[0], -a.pan[1]); }, { capture: true, passive: false });
   addEventListener('keydown', (e) => {
