@@ -55,9 +55,9 @@ function placeHide(old, neu, y) {
 const SEEN_LAYER = '元穴の見える所';
 const hatchOn = () => settings.seenHatch !== false;
 function placeHatch(old, neu, y, on) {
-  const z = on ? placeSeen(old, neu, y) : null, k = old.q.strike, at = k && placeScrews(old, k.H - 2 * k.screw[0], k.screw[1] / 2), l0 = doc.layers.find((l) => l.name === SEEN_LAYER), keep = doc.curLayer;
+  const z = on ? placeSeen(old, neu, y) : null, k = old.q.strike, at = k && { x: lockSplit(old).at.strike }, l0 = doc.layers.find((l) => l.name === SEEN_LAYER), keep = doc.curLayer;
   if (l0) { const mine = (e) => e && e.layer === l0.id; for (const c of Object.values(doc.cons)) if (conEnts(c).some((e) => mine(doc.ents[e]))) delete doc.cons[c.id]; for (const e of Object.values(doc.ents)) if (mine(e)) delete doc.ents[e.id]; }
-  if (!z || !at || !z.rects.length) { if (l0) { doc.layers = doc.layers.filter((l) => l !== l0); if (keep === l0.id) doc.curLayer = neu.id; } return; }
+  if (!z || at?.x === undefined || !z.rects.length) { if (l0) { doc.layers = doc.layers.filter((l) => l !== l0); if (keep === l0.id) doc.curLayer = neu.id; } return; }
   doc.curLayer = layerByName(SEEN_LAYER, freeLayerColor([30, 6, 200, 94, 4, 3])).id; const cy = old.y + placeStrike(old);
   for (const [a, b, c, d] of z.rects) {
     const p = [[a, c], [b, c], [b, d], [a, d]].map(([x, v]) => addPt(at.x + x, cy + v)), ls = p.map((q, i) => addLine(q, p[(i + 1) % 4])); ls.forEach((e, i) => addCon({ type: i % 2 ? 'ver' : 'hor', e }));

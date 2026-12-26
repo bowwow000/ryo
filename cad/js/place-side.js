@@ -24,6 +24,7 @@ function lockSplit(l) {
   }
   const side = new Set(Object.values(doc.ents).filter((e) => mine(e.id) && isCirc(e) && Math.abs(PT(e.c).x - l.x) < 0.05).map((e) => root(e.c))), name = new Map(), at = {}, q = l.q, k = q.strike;
   for (const [n, s] of [['front', placeScrews(l, q.front.H - 2 * q.screw[0], q.screw[1] / 2)], ['strike', k && placeScrews(l, k.H - 2 * k.screw[0], k.screw[1] / 2)]]) if (s && !side.has(root(s.c)) && !name.has(root(s.c))) { name.set(root(s.c), n); at[n] = s.x; }
+  lockViews(l, root, side, name, at);
   at.case = l.tip;
   const part = (p) => name.get(root(p)) || 'case', box = {};
   const grow = (n, x) => { const b = box[n] || (box[n] = [x, x]); b[0] = Math.min(b[0], x); b[1] = Math.max(b[1], x); };
@@ -34,6 +35,24 @@ function lockSplit(l) {
     const n = [...ns][0]; for (const s of g.segs) for (const v of s) grow(n, v.x); grow(n, g.text.x - 3); grow(n, g.text.x + 3);
   }
   return { l, pts, part, at, box, cut };
+}
+// メーカーの図面などから作った錠（自作のテンプレート）: ねじ穴の径が違う・端の穴がない・部品の線がつながっていないときも、外形と穴の間隔からフロントとストライクの正面図を見つける
+function lockViews(l, root, side, name, at) {
+  const q = l.q, k = q.strike, dir = Math.sign(l.x - l.tip) || 1, ents = Object.values(doc.ents).filter((e) => e.layer === l.id && !e.cons && isGeo(e)), bb = new Map();
+  for (const e of ents) { const b = tidyBox(e), r = root(entPts(e)[0]), v = bb.get(r); bb.set(r, v ? { x0: Math.min(v.x0, b.x0), x1: Math.max(v.x1, b.x1), y0: Math.min(v.y0, b.y0), y1: Math.max(v.y1, b.y1) } : { ...b }); }
+  const whole = (n, h) => [...name].some(([r, m]) => m === n && bb.has(r) && bb.get(r).y1 - bb.get(r).y0 > h * 0.8); if (whole('front', q.front.H) && (!k || whole('strike', k.H))) return;   // 部品がひとまとまりで見つかっている
+  const out = (x) => (l.tip - x) * dir > 1, cs = ents.filter((e) => e.type === 'circle' && out(PT(e.c).x)), ups = ents.filter((e) => e.type === 'line' && Math.abs(PT(e.a).x - PT(e.b).x) < 0.05 && out(PT(e.a).x)).map((e) => { const a = PT(e.a), b = PT(e.b); return { x: a.x, m: (a.y + b.y) / 2, h: Math.abs(a.y - b.y) }; });
+  const holes = (gap) => { for (const a of cs) for (const b of cs) { const p = PT(a.c), r = PT(b.c); if (Math.abs(r.y - p.y - gap) < 0.3 && Math.abs(p.x - r.x) < 0.1 && Math.abs(a.r - b.r) < 0.05 && a.r < 8) return p.x; } };   // 上下の取付ねじの穴（径は問わない）
+  const edges = (w, h) => { for (const a of ups) for (const b of ups) if (Math.abs(b.x - a.x - w) < 0.6 && Math.abs(a.m - b.m) < 1 && [a, b].every((v) => v.h > h * 0.7 && v.h < h + 0.6)) return [a.x, b.x]; };   // 外形の左右の辺（角の丸みの分は短い）
+  if (at.front === undefined) { const e = edges(q.front.W, q.front.H), x = e ? (e[0] + e[1]) / 2 : holes(q.front.H - 2 * q.screw[0]); if (x !== undefined) at.front = x; }
+  if (k && at.strike === undefined) { let x = holes(k.H - 2 * k.screw[0]); if (x === undefined) { const e = edges(k.l + k.r, k.H); if (e) x = dir > 0 ? e[0] + k.l : e[1] - k.l; } if (x !== undefined) at.strike = x; }
+  // ほかの線は、正面図の中にあればその部品に。ストライクより外側の図（横から見た形など）は、ストライクと一緒に動かす
+  const half = k ? Math.max(...strikeSpan(k)) : 0;
+  for (const [r, b] of bb) {
+    if (name.has(r) || side.has(r)) continue; const c = (b.x0 + b.x1) / 2; if (!out(c)) continue;
+    const f = at.front === undefined ? Infinity : Math.abs(c - at.front), s = at.strike === undefined ? Infinity : Math.abs(c - at.strike);
+    if (f <= q.front.W / 2 + 1 && f <= s) name.set(r, 'front'); else if (s <= half || (at.strike - c) * dir > 0) name.set(r, 'strike');
+  }
 }
 // 前の錠の説明文が、横に来た新しい錠と重なるときは、図の下へ逃がす
 function sideNotes(old, neu, A, B) {

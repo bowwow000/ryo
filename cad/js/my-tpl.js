@@ -43,7 +43,9 @@ function myAddDialog() {
   const q = myClip(); if (!q) { setTool('select'); toast('先に、登録したい図形を選んでください（左上から右下へ囲むと、まとめて選べます）'); return; }
   const one = q.clip.layers.length === 1 && !/^(0|レイヤー ?\d*)$/.test(q.clip.layers[0].name) ? q.clip.layers[0].name : '';
   // 錠ケースらしければ（ハンドル・シリンダーの穴が合う）、おすすめ配置・おすすめエスカで使える形で登録できるようにする
-  const guess = typeof caseGuess === 'function' ? caseGuess([...sel].filter((k) => k[0] === 'e').map((k) => ENT(k.slice(2))).filter((e) => e && !e.cons)) : [];
+  // もう錠ケースのレイヤーになっている図形は、そのまま使えるので聞かない（外装のレイヤーも分かれたまま残す）
+  const done = q.clip.layers.some((l) => CASE_TPL.some((c) => l.name === c.layer || l.name.startsWith(c.layer + ' (')));
+  const guess = !done && typeof caseGuess === 'function' ? caseGuess([...sel].filter((k) => k[0] === 'e').map((k) => ENT(k.slice(2))).filter((e) => e && !e.cons)) : [];
   const sure = guess[0]?.best.n >= 2;   // 穴 1 つだけ（シリンダーの丸だけなど）なら、エスカかもしれないので最初は選ばない
   const caseHtml = guess.length ? `<div class="grid"><label>錠ケース</label><select name="c">${guess.slice(0, 8).map((h, i) => `<option value="${i}">${escHtml(h.t.lock.name)}（穴 ${h.best.n}/${h.of} が合う）</option>`).join('')}<option value="" ${sure ? '' : 'selected'}>錠ケースにしない</option></select></div>
     <p class="note">穴の大きさと位置から、錠ケースの種類を当てました。錠ケースとして登録すると、図面に入れたあと「おすすめ配置」「おすすめエスカ」で、ほかの錠ケースと同じように使えます（図形は 1 つのレイヤーにまとめます）。${guess.filter((h) => h.best.n === h.of && h.best.n === guess[0].best.n).length > 1 ? '穴の並びが同じ錠ケースが複数あるので、品番を見て選んでください。' : ''}</p>` : '';
