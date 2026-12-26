@@ -4,6 +4,7 @@
 // ============================================================
 import * as K from '#kernel';
 import { View } from '#view';
+import { PIVOTS, pivotMode, setPivotMode } from '#pivot';
 import { regionsOf, findRegion, inRegion, inPoly } from '#regions';
 import { stlFile, mf3File } from '#export';
 import { textReady, loadText, isTextProfile, missingChars } from '#text';
@@ -613,12 +614,15 @@ function menu(x, y, items) {
 }
 const closeMenu = () => { $('menu').hidden = true; };
 addEventListener('pointerdown', (e) => { if (!e.target.closest('#menu')) closeMenu(); }, true);
+// 回すときの支点（何もない所か、キューブの右クリック）
+const pivotMenu = () => PIVOTS.map(([v, t]) => ['回転の支点：' + t, () => { setPivotMode(v); toast(v === 'origin' ? '回転の支点を原点にしました' : '回転の支点を、掴んだ所にしました'); }, pivotMode() === v ? '✓' : '']);
+$('viewcube').addEventListener('contextmenu', (e) => { e.preventDefault(); if (!sketching) menu(e.clientX, e.clientY, pivotMenu()); });
 function ctxMenu(x, y, h) {
   const c = (t, l, k) => [l, () => startCmd(t), k], l = [];
   if (h?.k === 'region') l.push(c('extrude', '押し出し', 'E'), c('revolve', '回転'), ['スケッチを編集', () => editFeat(feat(h.sk))]);
   if (h?.k === 'face') l.push(...(faceOf(h).n ? [c('sketch', 'この面にスケッチ', 'S'), c('extrude', '押し出し（プッシュ・プル）', 'E'), c('hole', '穴', 'H')] : []), c('fillet', 'まわりの角をフィレット', 'F'), c('shell', 'この面を開けてシェル'));
   if (h?.k === 'edge') l.push(c('fillet', 'フィレット', 'F'), c('chamfer', '面取り'));
-  if (h?.b) l.push(null, ...bodyMenu(h.b)); if (!h) l.push(c('sketch', 'スケッチを作成', 'S'), c('extrude', '押し出し', 'E'), c('measure', '測る', 'I'), null, ['元に戻す', undo, 'Ctrl+Z'], ['やり直し', redo, 'Ctrl+Y'], ['全体を表示', () => view.home(), 'F6']);
+  if (h?.b) l.push(null, ...bodyMenu(h.b)); if (!h) l.push(c('sketch', 'スケッチを作成', 'S'), c('extrude', '押し出し', 'E'), c('measure', '測る', 'I'), null, ['元に戻す', undo, 'Ctrl+Z'], ['やり直し', redo, 'Ctrl+Y'], ['全体を表示', () => view.home(), 'F6'], null, ...pivotMenu());
   if (sect) l.push(['断面をやめる', () => { sect = null; show(); }]); menu(x, y, l);
 }
 // 右クリックから移動・コピー（いくつか選んだボディの上で押したら、選んだ全部が対象）
@@ -784,8 +788,8 @@ function exportDialog(pre) {
   for (const b of dlg.querySelectorAll('[data-x]')) b.addEventListener('click', () => { const r = exportFile(b.dataset.x, picks(), inp.value); if (!r) { toast('ボディを選んでください'); return; } if (typed) expNames.set(key(), fileTitle(inp.value)); save(r.data, r.name, 'application/octet-stream'); toast(`${r.name} を書き出しました`); dlg.close(); }); dlg.showModal(); inp.focus(); inp.select();
 }
 function helpDialog() {
-  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '掴んだ所を中心に回す（右上のキューブでも）'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
-  dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。スケッチ中の操作は 2D 版と同じです。</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><p class="row"><span>ホイール・二本指の動き</span>${wheelSelect()}</p><p class="note">自動でうまく見分けられないとき（なぞると拡大する、ホイールで動いてしまうなど）に変えてください。2D・「合うか調べる」にも効きます。</p><div class="btns"><button class="cancel">閉じる</button></div>`; dlg.showModal();
+  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）。支点は下で選べる'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
+  dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。スケッチ中の操作は 2D 版と同じです。</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><p class="row"><span>回転の支点</span><select id="pv" aria-label="回転の支点">${PIVOTS.map(([v, t]) => `<option value="${v}"${pivotMode() === v ? ' selected' : ''}>${t}</option>`).join('')}</select></p><p class="note">「原点」は、赤・緑・青の線が交わる所です。何もない所の右クリックでも変えられます。「合うか調べる」にも効きます。</p><p class="row"><span>ホイール・二本指の動き</span>${wheelSelect()}</p><p class="note">自動でうまく見分けられないとき（なぞると拡大する、ホイールで動いてしまうなど）に変えてください。2D・「合うか調べる」にも効きます。</p><div class="btns"><button class="cancel">閉じる</button></div>`; $('pv').addEventListener('change', (e) => setPivotMode(e.target.value)); dlg.showModal();
 }
 
 // ============================================================

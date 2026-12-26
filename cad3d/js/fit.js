@@ -3,7 +3,7 @@
 //   座標（mm）: x = 横（扉の先端が 0）/ y = 高さ（ハンドル中心が 0）/ z = 厚み（扉の中央が 0、外側が +）
 // ============================================================
 import * as TH from '#three';
-import { grabPivot } from '#pivot';
+import { grabPivot, PIVOTS, pivotMode, setPivotMode } from '#pivot';
 import * as P from '#profile';
 import * as S from '#solid';
 import { stepFile } from '#step';
@@ -566,6 +566,10 @@ function renderPanel(checks) {
     <div class="row"><input type="range" id="sec-pos" min="${r[0]}" max="${r[1]}" step="0.5" value="${sec.pos}" aria-label="切る位置"><input type="text" inputmode="decimal" data-num="section.pos" value="${fmtNum(sec.pos)}"><span class="unit">mm</span></div>
     <div class="btns"><button data-set="section.flip" data-val="${!sec.flip}">残す側を反対に</button><button data-act="seccyl">軸の中心で切る</button></div>` : ''}
   </section>
+  <section><h3>表示</h3>
+    <div class="row"><span>回転の支点</span><select id="pv" aria-label="回転の支点">${PIVOTS.map(([v, t]) => `<option value="${v}" ${pivotMode() === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <p class="note">ここの原点は、扉の先端の、ハンドルの高さです。3D の画面と同じ設定です。</p>
+  </section>
   <section><h3>書き出し</h3>
     <div class="row"><span>部品</span><select id="exp-what"><option value="plates">表示中の板すべて</option>${bodies.map((b) => `<option value="${b.key}" ${expWhat === b.key ? 'selected' : ''}>${esc(b.name)}${b.key[0] === 'p' ? `（${b.prisms[0].frame.x[0] < 0 ? '内' : st.plates.find((p) => 'p' + p.id === b.key).face === 'out' ? '外' : '単品'}）` : ''}</option>`).join('')}<option value="all" ${expWhat === 'all' ? 'selected' : ''}>表示中のものすべて</option></select></div>
     <div class="row"><span>向き</span><select id="exp-lay"><option value="flat">寝かせて並べる（印刷用）</option><option value="as" ${expLay === 'as' ? 'selected' : ''}>画面の配置のまま</option></select></div>
@@ -594,6 +598,7 @@ panel.addEventListener('change', (e) => {
   } else if (D.chk) { set(D.chk, t.checked); if (D.chk === 'section.on' && t.checked) secCenter(); commit(); }
   else if (D.align) { const p = st.plates[+D.align], [a, h] = t.value.split(':'); p.align = a; p.hole = +(h || 0); commit(); }
   else if (t.id === 'case-sel') setCase(t.value);
+  else if (t.id === 'pv') setPivotMode(t.value);
   else if (t.id === 'sec-pos') commit();
   else if (t.id === 'exp-what') { expWhat = t.value; expName = ''; $('exp-name').value = ''; $('exp-name').placeholder = autoTitle(expPicks()); }
   else if (t.id === 'exp-name') expName = fileTitle(t.value);

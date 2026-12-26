@@ -24,7 +24,7 @@ export class View {
     this.g = {}; for (const k of ['grid', 'planes', 'bodies', 'tool', 'sketches', 'hi', 'mark', 'arrow']) { this.g[k] = new TH.Group(); this.scene.add(this.g[k]); }
     const c = (this.ctl = new TH.OrbitControls(this.cam, cv)); c.addEventListener('end', () => this.onturn?.()); c.zoomToCursor = true; c.enableDamping = false; c.mouseButtons = { LEFT: 0, MIDDLE: 2, RIGHT: null };
     c.addEventListener('change', () => this.draw());
-    grabPivot({ cv, cam: this.cam, ctl: c, hit: (x, y) => this.hitBody(x, y)?.p, center: () => this.box().getCenter(new TH.Vector3()) });   // padNav より先に（どちらもホイールを見る）
+    this.pivot = grabPivot({ cv, cam: this.cam, ctl: c, hit: (x, y) => this.hitBody(x, y)?.p, center: () => this.box().getCenter(new TH.Vector3()) });   // padNav より先に（どちらもホイールを見る）
     padNav(cv, { ok: () => c.enabled, pan: (x, y) => this.panBy(x, y), rotate: (x, y) => { this.rotateBy(x, y); this.onturn?.(); }, zoom: (f, e) => { this.zoomAt(f, e); this.onturn?.(); } });
     this.half = 150; this.pickList = []; this.regions = []; this.planes = []; this.points = [];
     this.buildCube(cubeEl); this.buildGrid();
@@ -77,7 +77,7 @@ export class View {
     this.cube = F.map(([t, n, r]) => { const d = document.createElement('div'); d.className = 'cf'; d.textContent = t; d.dataset.t = t; box.appendChild(d); return { d, n, r, u: V.cross(n, r) }; });
     el.querySelector('.home').addEventListener('click', () => this.home());
     let st = null;
-    box.addEventListener('pointerdown', (e) => { st = { x: e.clientX, y: e.clientY, f: this.cube.find((c) => c.d === e.target), ox: e.offsetX, oy: e.offsetY, moved: false }; box.setPointerCapture(e.pointerId); });
+    box.addEventListener('pointerdown', (e) => { st = { x: e.clientX, y: e.clientY, f: this.cube.find((c) => c.d === e.target), ox: e.offsetX, oy: e.offsetY, moved: false }; if (this.ctl.enabled) this.pivot.origin(e); box.setPointerCapture(e.pointerId); });
     box.addEventListener('pointermove', (e) => {
       if (!st) return; const dx = e.clientX - st.x, dy = e.clientY - st.y; if (!st.moved && Math.hypot(dx, dy) < 4) return; st.moved = true; st.x = e.clientX; st.y = e.clientY;
       if (!this.ctl.enabled) return; const o = this.cam.position.clone().sub(this.ctl.target), r = o.length(); let az = Math.atan2(o.y, o.x) - dx * 0.012, el2 = Math.asin(Math.max(-1, Math.min(1, o.z / r))) + dy * 0.012; el2 = Math.max(-1.5706, Math.min(1.5706, el2));
