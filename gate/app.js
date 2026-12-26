@@ -955,6 +955,7 @@ async function viewItem(id, stale) {
         <div class="meta">登録 ${fmtDate(it.createdAt)} ・ 更新 <span id="upd">${fmtDate(it.updatedAt)}</span></div>
       </section>
       <div class="bottom-actions">
+        <button class="btn" id="backBtn2">‹ 図面に戻る</button>
         <button class="btn" id="moveBtn">図面上の位置を変更</button>
         <button class="btn danger" id="delBtn">この項目を削除</button>
       </div>
@@ -1034,6 +1035,7 @@ async function viewItem(id, stale) {
   }
 
   $('#moveBtn').onclick = () => go(`#/d/${it.drawingId}?move=${it.id}`);
+  $('#backBtn2').onclick = () => goBack(`#/d/${it.drawingId}`);
   $('#delBtn').onclick = () => removeItem(it);
 }
 

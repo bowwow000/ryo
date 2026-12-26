@@ -68,7 +68,10 @@ body[data-view="home"] #bar h1 { font-size: 15px; }
   font-size: 17px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.back-btn { font-size: 34px; line-height: 1; color: var(--accent); width: 36px; height: 44px; margin-top: -4px; }
+.back-btn { display: flex; align-items: center; gap: 1px; flex: none; color: var(--accent); height: 44px; padding: 0 6px 0 2px; border-radius: 10px; }
+.back-btn .chev { font-size: 34px; line-height: 1; margin-top: -5px; }
+.back-btn .bl { font-size: 15px; font-weight: 600; }
+.back-btn:active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #actions { display: flex; gap: 4px; }
 .bar-btn {
   min-height: 34px; padding: 0 12px; border-radius: 17px;
@@ -350,3 +353,4 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
   .r-drawing { break-before: page; }
   .r-drawing:first-of-type { break-before: auto; }
 }
+#backBtn2 { color: var(--accent); font-weight: 700; }
