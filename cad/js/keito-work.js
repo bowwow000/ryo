@@ -4,7 +4,30 @@
 // ============================================================
 let ktKbNow = 'k2';   // 最後に選んだ区分（'' = 区分なし）
 const ktKbOk = (e) => !!e && (e.type === 'sym' || e.type === 'wire' || e.type === 'text') && entEditable(e);
-function ktSetKb(ids, kb) { for (const id of ids) { const e = ENT(id); if (!ktKbOk(e)) continue; if (kb) e.kb = kb; else delete e.kb; } }
+function ktSetKb(ids, kb) { for (const id of ids) { const e = ENT(id); if (!ktKbOk(e)) continue; if (kb) { ktToLayer(e, kb); entLayer(e).visible = true; } else { if (entLayer(e).kb) e.layer = ktPlain(); delete e.kb; } } }
+// 施工区分ごとに、同じ名前・同じ色のレイヤーを使う（layer.kb = 区分の id）。色とレイヤーが、いつもそろうように
+const ktPlain = () => { if (!layerById(doc.curLayer).kb) return doc.curLayer; const l = doc.layers.find((x) => !x.kb && !x.frame); if (l) return l.id; const n = { id: nid('L'), name: '0', aci: 7, visible: true, locked: false }; doc.layers.push(n); return n.id; };   // 区分のない物のレイヤー
+function ktToLayer(e, kb) {
+  e.kb = kb; if (entLayer(e).kb === kb) return; const k = ktKind(kb); let l = doc.layers.find((x) => x.kb === kb);
+  if (!l) {
+    l = doc.layers.find((x) => x.name === k.n && !x.kb && !x.frame && x.aci === k.aci);   // 前から同じ名前・同じ色のレイヤーがあれば、それを使う
+    if (!l) { let n = k.n; for (let i = 2; doc.layers.some((x) => x.name === n); i++) n = `${k.n} (${i})`; l = { id: nid('L'), name: n, aci: k.aci, visible: true, locked: false }; doc.layers.push(l); } l.kb = kb;
+  }
+  e.layer = l.id;
+}
+// 図形の区分とレイヤーをそろえる（変更のたび・図面を開いたとき）。区分のレイヤーに入れた図形は、その区分になる
+function ktKbSync() {
+  for (const l of [...doc.layers]) if (l.kb && !ktKind(l.kb)) { delete l.kb; if (l.id !== doc.curLayer && !Object.values(doc.ents).some((e) => e.layer === l.id)) doc.layers = doc.layers.filter((x) => x !== l); }
+  for (const id in doc.ents) {
+    const e = doc.ents[id]; if (!['sym', 'wire', 'text'].includes(e.type)) continue; const l = entLayer(e);
+    if (l.kb) e.kb = l.kb; else if (ktKind(e.kb)) ktToLayer(e, e.kb);
+  }
+}
+// レイヤーの名前・色を変えたら、区分も同じに。逆も
+function ktLayerEdited(l, was) {
+  const k = l.kb && ktKind(l.kb); if (!k) return; doc.ktk = ktKinds().map((x) => (x.id !== k.id ? { ...x } : { ...x, aci: l.aci, n: was && was === x.n ? l.name : x.n })); for (const x of doc.layers) if (x.kb === l.kb) x.aci = l.aci;
+}
+function ktKindsEdited(old) { for (const l of doc.layers) { const k = l.kb && ktKind(l.kb); if (!k) continue; l.aci = k.aci; const o = old.find((x) => x.id === k.id); if (o && l.name === o.n && !doc.layers.some((x) => x.name === k.n)) l.name = k.n; } }
 // 同じ記号・同じ配線種（電源は電源どうし）。文字は 1 つずつ
 const ktSameKey = (e) => (e.type === 'sym' ? 's' + ktKey(e) : e.type === 'wire' ? `w${e.w || ''}|${/^AC/i.test(e.to || '')}` : 'e' + e.id);
 function ktAlike(ids) { const ks = new Set(ids.map((id) => ktSameKey(ENT(id)))); return Object.values(doc.ents).filter((e) => ktKbOk(e) && ks.has(ktSameKey(e))).map((e) => e.id); }
@@ -25,7 +48,7 @@ TOOLS.ktkb = () => {
   };
   const hit = (sx, sy) => pick(sx, sy, { pts: false, glyphs: false, dims: false, entFilter: ktKbOk })?.slice(2) || null;
   const T = {
-    get hint() { return own.length ? '左の欄で区分を選ぶと、選んだ図形に色が付きます／Esc で終わり' : '左の欄で区分を選び、記号・配線・文字をクリックすると、その色になります／Esc で終わり'; },
+    get hint() { return own.length ? '左の欄で区分を選ぶと、選んだ図形に色が付きます／Esc で終わり' : '左の欄で区分を選び、記号・配線・文字をクリックすると、その区分のレイヤーに移り、色が付きます／Esc で終わり'; },
     start: bar, stop: ktBarOff, reset() { own = own.filter((id) => ENT(id)); bar(); },
     move(sx, sy) { over = hit(sx, sy); hoverKey = over ? 'e:' + over : null; redraw(); },
     down(ev, sx, sy) { if (ev.button !== 0) return; const id = hit(sx, sy); if (!id) return; own = []; sel.clear(); paint([id]); bar(); setHint(T.hint); redraw(); },
@@ -38,10 +61,10 @@ function ktKindDialog() {
   const used = new Set(Object.values(doc.ents).flatMap((e) => [e.kb, ...(e.type === 'work' ? (e.rows || []).flatMap((r) => r.k || []) : [])]).filter(Boolean));
   const row = (k) => `<div class="kt-c kd" data-id="${escHtml(k.id)}"><i></i><input data-f="n" value="${escHtml(k.n)}" placeholder="例: 鍵工事" aria-label="名前" maxlength="12"><select data-f="aci" aria-label="色">${(LAYER_COLORS.some((c) => c.aci === k.aci) ? LAYER_COLORS : [...LAYER_COLORS, { aci: k.aci, name: `色 ${k.aci}` }]).map((c) => `<option value="${c.aci}"${c.aci === k.aci ? ' selected' : ''}>${c.name}</option>`).join('')}</select><button type="button" class="x" title="${used.has(k.id) ? '図で使っているので消せません' : 'この区分を消す'}"${used.has(k.id) ? ' disabled' : ''}>×</button></div>`;
   const read = (d) => ({ id: d.dataset.id, n: d.querySelector('[data-f=n]').value.trim(), aci: +d.querySelector('[data-f=aci]').value });
-  ktForm(`<h3>施工区分</h3><div class="kt-cl">${ktKinds().map(row).join('')}</div><button type="button" class="kt-add">＋ 施工区分を足す</button><p class="note">上から順に、表の左から並びます。この図面に保存されます。</p>`, (f) => {
+  ktForm(`<h3>施工区分</h3><div class="kt-cl">${ktKinds().map(row).join('')}</div><button type="button" class="kt-add">＋ 施工区分を足す</button><p class="note">上から順に、表の左から並びます。名前と色は、レイヤーにも使います。この図面に保存されます。</p>`, (f) => {
     const l = [...f.querySelectorAll('.kt-c')].map((d) => ({ d, v: read(d) })), bad = l.find((x) => !x.v.n && used.has(x.v.id)); if (bad) { toast('施工区分の名前を入れてください'); bad.d.querySelector('input').focus(); return false; }
     const ks = l.filter((x) => x.v.n).map((x) => ({ ...x.v, id: x.v.id || nid('c') })); if (!ks.length) { toast('施工区分を 1 つ以上入れてください'); return false; }
-    const ok = commit(() => { doc.ktk = ks; }); if (ok && tool?.name === 'ktkb') tool.reset(); return ok;
+    const ok = commit(() => { const old = ktKinds(); doc.ktk = ks; ktKindsEdited(old); }); if (ok && tool?.name === 'ktkb') tool.reset(); return ok;
   }, (f) => {
     const show = (d) => { d.querySelector('i').style.background = aciHex(read(d).aci); }; f.querySelectorAll('.kt-c').forEach(show); f.addEventListener('input', (ev) => { const d = ev.target.closest('.kt-c'); if (d) show(d); });
     f.addEventListener('click', (ev) => {

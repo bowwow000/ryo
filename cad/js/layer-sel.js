@@ -37,7 +37,7 @@ function laySelCopy() {
   const own = Object.values(doc.ents).filter((e) => ids.has(entLayer(e).id)).map((e) => e.id), clip = extract(own, [...pl].filter(([p, l]) => p !== 'O' && ids.has(l)).map(([p]) => p));
   for (const id in clip.ents) clip.ents[id].layer = entLayer(clip.ents[id]).id;
   for (const id in clip.pts) if (clip.pts[id].user) clip.pts[id].layer = pl.get(id);
-  clip.layers = ls.map((l) => ({ id: l.id, name: l.name, aci: l.aci, dash: l.dash, of: l.of })); clipboard = clip; laySelReset(); sel.clear(); renderLayers(); redraw();   // チェックは外す（次に、貼る所のレイヤーを選べるように）
+  clip.layers = ls.map((l) => ({ id: l.id, name: l.name, aci: l.aci, dash: l.dash, of: l.of, kb: l.kb })); clipboard = clip; laySelReset(); sel.clear(); renderLayers(); redraw();   // チェックは外す（次に、貼る所のレイヤーを選べるように）
   const lost = own.length - Object.keys(clip.ents).length;
   toast(`レイヤーを ${ls.length} 個コピーしました。貼る所のレイヤーを選んで「貼り付け」（別のタブにも貼れます。Ctrl+V はいちばん下に）${lost ? `（囲む線が別のレイヤーにあるハッチ ${lost} 個は入りません）` : ''}`, 5000);
   return true;
@@ -56,7 +56,7 @@ function clipLayers(list, after) {
     const base = s.name.replace(/ \(\d+\)$/, ''); let name = s.name;
     for (let k = 2; doc.layers.some((l) => l.name === name); k++) name = `${base} (${k})`;
     const l = { id: nid('L'), name, aci: doc.layers.some((x) => x.aci === s.aci && (cnt[x.id] || used.has(x.id))) ? freeLayerColor() : s.aci, visible: true, locked: false };
-    if (s.dash) l.dash = true;
+    if (s.dash) l.dash = true; if (s.kb) l.kb = s.kb;
     doc.layers.splice(++at, 0, l); map[s.id] = l.id; used.add(l.id);
   }
   for (const s of list) if (s.of && map[s.of]) layerById(map[s.id]).of = map[s.of];   // 外装と錠ケースの組

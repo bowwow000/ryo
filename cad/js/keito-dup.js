@@ -10,7 +10,7 @@ function ktRoomAct() {
   const same = Object.values(doc.ents).find((e) => e.type === 'room' && entEditable(e) && e.ps.length === ps.length && e.ps.every((p) => ps.includes(p)));
   if (same) { ktRoomDialog(same.id); return; }
   ktRoomForm({ n: '', fr: es.some((e) => e.type === 'room') }, (v) => {
-    let id; const ok = commit(() => { id = nid('e'); doc.ents[id] = { id, type: 'room', ps, ...v, layer: doc.curLayer }; });
+    let id; const ok = commit(() => { id = nid('e'); doc.ents[id] = { id, type: 'room', ps, ...v, layer: ktPlain() }; });
     if (ok) { setTool('select'); sel = new Set(['e:' + id]); redraw(); toast('囲みを付けました。同じ形の部屋を増やすには「組で増やす」を押してください'); } return ok;
   });
 }

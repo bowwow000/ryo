@@ -2772,7 +2772,7 @@ function renderLayers() {
     row.querySelector('.lay-pick').addEventListener('click', (ev) => laySelToggle(l.id, ev.shiftKey));
     row.querySelector('.lay-name').addEventListener('dblclick', () => renameLayer(l.id));
     row.querySelector('.lay-color').addEventListener('click', (ev) => {
-      popMenu(ev.currentTarget, LAYER_COLORS.map((c) => ({ swatch: c.hex, label: c.name, act: () => commit(() => { layerById(l.id).aci = c.aci; }) })));
+      popMenu(ev.currentTarget, LAYER_COLORS.map((c) => ({ swatch: c.hex, label: c.name, act: () => commit(() => { const x = layerById(l.id); x.aci = c.aci; ktLayerEdited(x); }) })));
     });
     row.querySelector('.lay-eye').addEventListener('click', () => commit(() => { const x = layerById(l.id); x.visible = x.visible === false; }));
     row.querySelector('.lay-lock').addEventListener('click', () => commit(() => { const x = layerById(l.id); x.locked = !x.locked; }));
@@ -2826,7 +2826,7 @@ function renameLayer(id) {
     const v = inp.value.trim();
     if (ok && v && v !== layerById(id).name) {
       if (doc.layers.some((l) => l.name === v && l.id !== id)) { toast('同じ名前のレイヤーがあります'); renderLayers(); return; }
-      commit(() => { layerById(id).name = v; });
+      commit(() => { const x = layerById(id), was = x.name; x.name = v; ktLayerEdited(x, was); });
     } else renderLayers();
   };
   inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') finish(true); else if (ev.key === 'Escape') finish(false); });
@@ -2844,7 +2844,7 @@ function moveSelToLayer(id) {
   const ents = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2));
   const pts = [...sel].filter((k) => k[0] === 'p').map((k) => k.slice(2)).filter((p) => doc.pts[p] && doc.pts[p].user);
   if (!ents.length && !pts.length) { toast('移動する図形を選択してください'); return; }
-  commit(() => { for (const e of ents) ENT(e).layer = id; for (const p of pts) PT(p).layer = id; });
+  commit(() => { for (const e of ents) { ENT(e).layer = id; delete ENT(e).kb; } for (const p of pts) PT(p).layer = id; });
   toast(`${ents.length + pts.length} 個の図形をレイヤー「${layerById(id).name}」へ移動しました`);
 }
 function layerMenu(id, anchor) {

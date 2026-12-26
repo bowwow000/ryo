@@ -396,7 +396,7 @@ function tidyApply(res, on, mode) {
         // 重ねた図面（「AU:…」のレイヤー）は「AU:整理_…」へ分ける
         const nm = entLayer(e).name, i = nm.indexOf(':');
         const lay = layerByName((i > 0 ? nm.slice(0, i + 1) : '') + c.layer, 8); lay.visible = false;
-        e.layer = lay.id;
+        e.layer = lay.id; delete e.kb;
       }
       n++;
     }

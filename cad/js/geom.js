@@ -3,7 +3,7 @@
 // 2D ベクトル・幾何ユーティリティ
 // ============================================================
 // アプリのバージョン（2D・3D の画面で共通に使う）。左 = 使い方が大きく変わる・前のファイルが開けない / 中 = 機能やテンプレートが増えた / 右 = 直しだけ
-const APP_VER = { cad: '0.50.0', cad3d: '0.25.0' };
+const APP_VER = { cad: '0.51.0', cad3d: '0.25.0' };
 // 2D 版から 3D 版へ図形を渡す置き場（同じ窓の間だけ残る）と、2D 版のタブの一覧
 const TO3D_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.to3d' : 'sketchcad.to3d', TABS2D_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.tabs' : 'sketchcad.tabs';
 // 画面に出す形: Ver. 0.9.0（12/23 9:00）。stamp = 公開した日時 [年, 月, 日, 時, 分]（UTC）

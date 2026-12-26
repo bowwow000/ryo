@@ -175,7 +175,27 @@ function ktRoutes() {
     for (const up of [true, false]) l.filter((o) => !straight(o) && far(o) > c === up).sort((p, q) => Math.abs(far(p) - c) - Math.abs(far(q) - c)).forEach((o, i) => { (o.r.sh ||= [0, 0])[o.end === 'a' ? 0 : 1] = i * 3 * z; });
   }
   const map = run((r, da, db) => { const keep = da || db || r.pa !== undefined || r.pb !== undefined; return { ...ktPath(r.A, r.B, r.rt, r.e.m, r.oa || 0, r.ob || 0, r.sh, keep ? (r.e.ja ? da : r.sa) : undefined, keep ? (r.e.jb ? db : ktTied(r.e) ? r.sb : undefined) : undefined, r.pa ?? r.e.pa, r.pb ?? r.e.pb), rt: r.rt, A: r.A }; });
-  _kt = { sig, map }; return map;
+  ktMarkSpots(map, z); _kt = { sig, map }; return map;
+}
+// 印をはじめに置く所（道のりの割合 R.mk0）。いちばん長い所の真ん中。ほかの配線と重なる・交わる所なら、その配線だけが通るいちばん長い所の真ん中
+function ktMarkSpots(map, z) {
+  const S = [], m = 2.6 * z, e = 1.5 * z;
+  for (const [id, R] of map) { let sum = 0; R.seg = []; for (let i = 0; i + 1 < R.pts.length; i++) { const a = R.pts[i], b = R.pts[i + 1], d = G.dist(a, b); if (d > 1e-9) { const s = { id, a, b, d, at: sum }; S.push(s); R.seg.push(s); } sum += d; } R.len = sum; }
+  for (const [id, R] of map) {
+    if (!R.seg.length) continue; const big = R.seg.reduce((p, q) => (q.d > p.d + 1e-6 ? q : p));
+    const free = (s) => {   // 線分 s の上の、ほかの配線がない範囲
+      const u = G.norm(G.sub(s.b, s.a)), n = { x: -u.y, y: u.x }, cut = [];
+      for (const o of S) {
+        if (o.id === id) continue; const P = G.sub(o.a, s.a), Q = G.sub(o.b, s.a), h = G.dot(P, n), k = G.dot(Q, n); if (Math.min(h, k) > e || Math.max(h, k) < -e) continue;
+        const p = G.dot(P, u), q = G.dot(Q, u); let l = [p, q]; if (Math.abs(h - k) > 2 * e) { const t = Math.max(0, Math.min(1, h / (h - k))), c = p + (q - p) * t; l = [c, c]; }
+        const lo = Math.min(...l) - m, hi = Math.max(...l) + m; if (hi > 0 && lo < s.d) cut.push([lo, hi]);
+      }
+      const out = []; let x = 0; for (const [a, b] of cut.sort((a, b) => a[0] - b[0])) { if (a > x) out.push([x, a]); x = Math.max(x, b); } if (x < s.d) out.push([x, s.d]); return out;
+    };
+    let at = big.at + big.d / 2;
+    if (!free(big).some(([a, b]) => a <= big.d / 2 && b >= big.d / 2)) { let w = 0; for (const s of R.seg) for (const [a, b] of free(s)) if (b - a > w + 1e-6) { w = b - a; at = s.at + (a + b) / 2; } }
+    R.mk0 = at / R.len;
+  }
 }
 // 線の途中につく端の点を、今の線の上へ（followAnno から）
 function ktSync() {
@@ -213,14 +233,14 @@ function ktMark(o, a, b, cab, z, M = G.mid(a, b)) {
   if (cab.tx) o.texts.push(flat ? { x: M.x, y: M.y + (n ? 1.7 : 0.8) * z, s: cab.tx, h: 2.4 * z, al: 'c' } : { x: M.x + (n ? 1.8 : 0.9) * z, y: M.y - 0.9 * z, s: cab.tx, h: 2.4 * z, al: 'l' });
 }
 // 印を描く所 { a, b, M }（線分 a-b の上の M）。角にはかからないように、線分の中へ寄せる
-function ktMarkAt(e, p, z) {
+function ktMarkAt(e, p, z, mk = e.mk) {
   const d = p.slice(1).map((q, i) => G.dist(p[i], q)), sum = d.reduce((s, v) => s + v, 0); if (!(sum > 0)) return null;
-  let i = 0, t; if (Number.isFinite(e.mk)) { t = Math.max(0, Math.min(1, e.mk)) * sum; while (i < d.length - 1 && t > d[i]) t -= d[i++]; } else { d.forEach((v, k) => { if (v > d[i] + 1e-6) i = k; }); t = d[i] / 2; }
+  let i = 0, t; if (Number.isFinite(mk)) { t = Math.max(0, Math.min(1, mk)) * sum; while (i < d.length - 1 && t > d[i]) t -= d[i++]; } else { d.forEach((v, k) => { if (v > d[i] + 1e-6) i = k; }); t = d[i] / 2; }
   const m = Math.min(d[i] / 2, (Math.max(0, (ktCable(e.w)?.sl | 0) - 1) * 0.6 + 1.2) * z); t = Math.max(m, Math.min(d[i] - m, t));
   return { a: p[i], b: p[i + 1], M: G.add(p[i], G.mul(G.sub(p[i + 1], p[i]), d[i] ? t / d[i] : 0)) };
 }
 function ktWireParts(e, R, z) {
-  const o = ktEmpty(), p = R.pts, K = ktMarkAt(e, p, z);
+  const o = ktEmpty(), p = R.pts, K = ktMarkAt(e, p, z, e.mk ?? R.mk0);
   for (let i = 0; i + 1 < p.length; i++) if (G.dist(p[i], p[i + 1]) > 1e-9) o.lines.push([p[i], p[i + 1]]);
   if (K) ktMark(o, K.a, K.b, ktCable(e.w), z, K.M);
   for (const [j, q] of [['ja', p[0]], ['jb', p[p.length - 1]]]) if (e[j]) o.dots.push({ c: q, r: 0.75 * z });   // 分かれる所の ●

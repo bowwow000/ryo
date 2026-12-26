@@ -7,7 +7,7 @@
 const lsEq = (a, b) => Math.abs(a - b) < 0.02;
 // 板（四角）と穴を、左上から測った値にする
 function lessonModel() {
-  const es = Object.values(doc.ents).filter((e) => !e.cons), ln = es.filter((e) => e.type === 'line').map((e) => [PT(e.a), PT(e.b)]), v = ln.filter(([a, b]) => lsEq(a.x, b.x) && !lsEq(a.y, b.y)), h = ln.filter(([a, b]) => lsEq(a.y, b.y) && !lsEq(a.x, b.x)), m = { W: 0, H: 0, r: [], c: [], ax: [] };
+  const es = Object.values(doc.ents).filter((e) => !e.cons && !entLayer(e).frame), ln = es.filter((e) => e.type === 'line').map((e) => [PT(e.a), PT(e.b)]), v = ln.filter(([a, b]) => lsEq(a.x, b.x) && !lsEq(a.y, b.y)), h = ln.filter(([a, b]) => lsEq(a.y, b.y) && !lsEq(a.x, b.x)), m = { W: 0, H: 0, r: [], c: [], ax: [] };
   if (v.length < 2 || h.length < 2) return m;
   m.solid = ln; const xs = v.map((l) => l[0].x), ys = h.map((l) => l[0].y), x0 = Math.min(...xs), y1 = Math.max(...ys); m.W = Math.max(...xs) - x0; m.H = y1 - Math.min(...ys); m.x0 = x0; m.y1 = y1;
   m.r = es.filter((e) => e.type === 'arc').map(radius); m.c = es.filter((e) => e.type === 'circle').map((e) => ({ id: e.id, x: PT(e.c).x - x0, y: y1 - PT(e.c).y, d: radius(e) * 2 }));
@@ -32,7 +32,7 @@ const lsPut = (m, c, x, y, t) => {
 };
 // 中心線を引いて作図線にする。a → b = まん中どうし、at(線の両端) = 引いた線かどうか
 const lsAxis = (m, up) => {
-  const mid = up ? m.x0 + m.W / 2 : m.y1 - m.H / 2, e = Object.values(doc.ents).find((q) => q.type === 'line' && !q.cons && [q.a, q.b].every((p) => Math.abs((up ? PT(p).x : PT(p).y) - mid) < 0.02));
+  const mid = up ? m.x0 + m.W / 2 : m.y1 - m.H / 2, e = Object.values(doc.ents).find((q) => q.type === 'line' && !q.cons && !entLayer(q).frame && [q.a, q.b].every((p) => Math.abs((up ? PT(p).x : PT(p).y) - mid) < 0.02));
   if (!e) return { b: 'line', m: up ? [lsP(m.W / 2, 0, '上の線のまん中'), lsP(m.W / 2, m.H, '下の線のまん中')] : [lsP(0, m.H / 2, '左の線のまん中'), lsP(m.W, m.H / 2, '右の線のまん中')] };
   if (tool.name === 'line') return { say: 'Esc を押す（「選択」に戻る）' };
   if (!sel.has('e:' + e.id)) return { b: 'select', m: [up ? { k: 'l', a: [m.W / 2, m.H * 0.55], b: [m.W / 2, m.H * 0.9], t: '引いた線' } : { k: 'l', a: [m.W * 0.55, m.H / 2], b: [m.W * 0.95, m.H / 2], t: '引いた線' }] };
@@ -59,9 +59,9 @@ const lsTpl = (id) => {
 };
 const LS_DIM = '「<b>寸法</b>」を押して、';
 const LESSONS = [
-  { id: 'a', level: '初級', title: '四角いエスカを 1 枚描く', min: 5, goal: { W: 90, H: 250, r: 5, c: [[45, 100, 35], [45, 10, 4], [45, 240, 4]] }, steps: [
-    { t: '四角を描く', g: (m) => ({ b: 'rect', m: [{ k: 's', a: [0.4, 0.2], t: 'この辺りをクリック' }, { k: 's', a: [0.55, 0.6], t: 'この辺りをクリック' }] }), d: '「<b>長方形</b>」を押して、図面の上で 1 回クリック。右下へ動かして、もう 1 回クリック。<br>大きさは、だいたいで大丈夫です。あとで寸法で決めます。', ok: (m) => m.W > 3 && m.H > 3 },
-    { t: '幅を 90 にする', g: (m) => ({ b: 'dim', v: 90, m: [lsTop(m), lsZ(m.W / 2, 0, 0, -45)] }), d: LS_DIM + '四角の<b>上の線</b>をクリック。少し上でもう 1 回クリックすると、数字を入れられます。<br><b>90</b> と入れて <kbd>Enter</kbd>。', ok: (m) => lsEq(m.W, 90) },
+  { id: 'a', sheet: ['A3', 1, '四角いエスカ'], level: '初級', title: '四角いエスカを 1 枚描く', min: 5, goal: { W: 90, H: 250, r: 5, c: [[45, 100, 35], [45, 10, 4], [45, 240, 4]] }, steps: [
+    { t: '四角を描く', g: (m) => ({ b: 'rect', m: [lsKtZ(60, 255), lsKtZ(140, 25)] }), d: 'A3 の図枠の中に描きます。「<b>長方形</b>」を押して、枠の中で 1 回クリック。右下へ動かして、もう 1 回クリック。<br>大きさは、だいたいで大丈夫です。あとで寸法で決めます。', ok: (m) => m.W > 3 && m.H > 3 },
+    { t: '幅を 90 にする', g: (m) => ({ b: 'dim', v: 90, m: [lsTop(m), lsZ(m.W / 2, 0, 0, -30)] }), d: LS_DIM + '四角の<b>上の線</b>をクリック。少し上でもう 1 回クリックすると、数字を入れられます。<br><b>90</b> と入れて <kbd>Enter</kbd>。', ok: (m) => lsEq(m.W, 90) },
     { t: '高さを 250 にする', g: (m) => ({ b: 'dim', v: 250, m: [lsLeft(m), lsZ(0, m.H / 2, -45, 0)] }), d: '同じように<b>左の線</b>をクリックし、少し左でクリック。<b>250</b> と入れて <kbd>Enter</kbd>。<br>はみ出したら「<b>全体表示</b>」（F6）を押します。', ok: (m) => lsEq(m.H, 250) },
     { t: '四隅を R5 で丸くする', g: lsCorner, d: (m) => `「<b>フィレット</b>」を押して、角を作る 2 本の線を続けてクリック。<b>5</b> と入れて <kbd>Enter</kbd>。<br>四隅ともやります（あと <b>${Math.max(0, 4 - m.r.filter((r) => lsEq(r, 5)).length)}</b> か所）。`, ok: (m) => m.r.filter((r) => lsEq(r, 5)).length >= 4 },
     { t: 'シリンダーの穴 φ35 を描く', g: (m) => lsNew(m.W * 0.45, m.H * 0.36, 35), d: '「<b>円</b>」を押して、板の中の上寄りをクリック。そのまま <b>35</b> と入れて <kbd>Enter</kbd>。<br>CAD では、直径を φ（ファイ）と書きます。', ok: (m) => lsHole(m, 35) },
@@ -71,7 +71,7 @@ const LESSONS = [
     { t: 'ビス穴を、左から 45・上から 10 に', g: (m) => lsPut(m, lsNear(m, 4, 45, 10), 45, 10, '小さい円の中心'), d: 'さっきと同じやり方です。<b>左の線</b> → <b>小さい円の中心</b> で <b>45</b>、<b>上の線</b> → <b>小さい円の中心</b> で <b>10</b>。', ok: (m) => lsHole(m, 4, 45, 10) },
     { t: '下にもビス穴を 1 つ', g: (m) => (lsN(m, 4) < 2 ? lsNew(m.W * 0.42, m.H - 16, 4) : lsPut(m, lsNear(m, 4, 45, 240), 45, 240, '小さい円の中心')), d: '下の端の近くにも φ<b>4</b> の円を描き、<b>左の線</b>から <b>45</b>、<b>下の線</b>から <b>10</b> に。', ok: (m) => lsHole(m, 4, 45, 240) },
   ], end: 'エスカが 1 枚描けました。大きさも、穴の位置も、全部寸法で決まっています。<br>寸法をダブルクリックして値を変えると、形が付いてきます。「<b>保存</b>」でファイルに残せます。' },
-  { id: 'b', level: '中級', title: '四隅のビス穴を、鏡写しで作る', min: 5, goal: { W: 100, H: 250, r: 5, c: [[45, 100, 35], [10, 10, 4], [90, 10, 4], [10, 240, 4], [90, 240, 4]] }, setup: () => { buildTemplate({ id: 'lesson', name: '練習', outline: { type: 'rect', W: 90, H: 250 }, features: [{ type: 'circle', d: 35, x: 45, y: 150 }], screws: false });
+  { id: 'b', sheet: ['A3', 1, 'ビス穴 4 か所のエスカ', 60, 14], level: '中級', title: '四隅のビス穴を、鏡写しで作る', min: 5, goal: { W: 100, H: 250, r: 5, c: [[45, 100, 35], [10, 10, 4], [90, 10, 4], [10, 240, 4], [90, 240, 4]] }, setup: () => { buildTemplate({ id: 'lesson', name: '練習', outline: { type: 'rect', W: 90, H: 250 }, features: [{ type: 'circle', d: 35, x: 45, y: 150 }], screws: false });
     // 幅 90・高さ 250 を直に変えられるように、右の 45 と下の 150 の代わりに、全体の寸法で決める
     const d = Object.values(doc.cons).filter(isDim), mx = (c) => PT(c.p).x + PT(c.q).x, r = d.filter((c) => c.type === 'hdist' && c.v === 45).sort((p, q) => mx(q) - mx(p))[0];
     for (const c of [r, d.find((c) => c.v === 150)]) delete doc.cons[c.id]; for (const c of d) delete c.ref; for (const k in doc.ents) if (ENT(k).type === 'text') delete doc.ents[k]; cleanup(); }, steps: [
@@ -83,14 +83,14 @@ const LESSONS = [
     { t: '上の 2 つを、下へ写す', g: (m) => lsMirror(m, [lsNear(m, 4, 10, 10), lsNear(m, 4, m.W - 10, 10)], false), d: '先に上の「<b>ミラー</b>」を押してから、<b>上のビス穴</b>を <b>1 つずつ、2 つとも</b>クリック → <kbd>Enter</kbd> → <b>横の中心線</b>。', ok: (m) => lsN(m, 4) >= 4 && lsHole(m, 4, 10, m.H - 10) && lsHole(m, 4, m.W - 10, m.H - 10) },
     { t: '幅を 100 に変えてみる', g: (m) => { const a = lsDimAt(m); return { b: 'select', v: 100, m: a ? [{ k: 'p', a, t: 'ダブルクリック', dbl: true }] : [] }; }, d: '「<b>選択</b>」に戻して、上の <b>90</b> の寸法をダブルクリック。<b>100</b> にして <kbd>Enter</kbd>。<br>右のビス穴が、端から 10 のまま付いてきます。', ok: (m) => lsEq(m.W, 100) && lsHole(m, 4, 90, 10) && lsHole(m, 4, 90, 240) },
   ], end: '1 つ描いて写すと、直すのも 1 か所で済みます。左上の <b>10</b> を変えると、4 つの穴が全部動きます。試してみてください。' },
-  { id: 'c', level: '上級', title: '錠を替えて、元の穴を隠すエスカを選ぶ', min: 5, steps: [
+  { id: 'c', sheet: ['A3', 3, '錠の交換'], level: '上級', title: '錠を替えて、元の穴を隠すエスカを選ぶ', min: 5, steps: [
     { t: '前に付いていた錠 LA を入れる', g: () => lsTpl('caseLA'), d: '「<b>テンプレ</b>」→「<b>製品</b>」で <b>LA</b> の行を押し、「<b>今の図面に追加</b>」。<br>BS はバックセット（扉の端から鍵穴の中心まで）です。この練習では、どれを選んでも大丈夫です。', ok: () => lsLock('LA') },
     { t: '新しい錠 AU も入れる', g: () => lsTpl('caseAU'), d: '同じように、<b>AU</b> の行を押して「<b>今の図面に追加</b>」。バックセットは、こちらもどれでも大丈夫です。横に並びます。', ok: () => lsLock('LA') && lsLock('AU') },
     { t: '2 つを重ねる', g: () => { const q = tool.name === 'place' && $('#tidy-opts [data-at="0"]'); return q ? { el: q, say: 'いちばん上の候補を押す' } : { icon: 'place' }; }, d: '「<b>おすすめ配置</b>」を押し、向きが <b>LA → AU</b> になっているのを見て、いちばん上の候補をクリック。<br>扉の先端と高さを合わせて重なります。', ok: () => { const a = lsLock('LA'), b = lsLock('AU'); return a && b && isOver(a, b); } },
     { t: '元の穴が隠れるエスカを選ぶ', g: () => { const q = tool.name === 'recommend' && $('#tidy-opts .go'); const nx = tool.name === 'place' && $('#tidy-opts .next'); if (!q && !(lsLock('LA') && lsLock('AU') && isOver(lsLock('LA'), lsLock('AU')))) { const at = tool.name === 'place' && $('#tidy-opts [data-at="0"]'); return at ? { el: at, say: '重なりが戻っています。いちばん上の候補を押す' } : { icon: 'place', say: '重なりが戻っています。もう一度「おすすめ配置」を押す' }; } if (!q) return nx ? { el: nx, say: '下の「おすすめエスカへ」を押す' } : { icon: 'recommend' }; if ($('#tidy-opts .own')) return { el: q, say: '板の大きさはそのままで、「図面に追加」を押す' }; return $('#tidy-opts .rec-list [data-i]') ? { el: q, say: '一覧から選んで「図面に追加」を押す' } : { el: $('#tidy-opts [data-own="1"]'), say: 'この組み合わせに合う品がないので、「自作する」を押す' }; }, d: '「<b>おすすめエスカ</b>」を押すと、合いそうな順に並びます。どれかを選んで、「<b>図面に追加</b>」。<br>合う品がないときは「自作する」で板を作れます。<br>寸法が多くて見にくいときは、右のパレットの「<b>寸法</b>」のチェックを外しても大丈夫です。付け直せば、また出ます。', ok: () => lsLock('LA') && lsLock('AU') && doc.layers.some((l) => Object.values(doc.ents).some((e) => e.layer === l.id) && (/自作/.test(l.name) || TEMPLATES.some((t) => t.kind === 'エスカッション' && l.name.startsWith(t.layer || t.name)))) },
   ], end: '錠の交換の下調べができました。レイヤーの目の印で、錠やエスカを 1 つずつ隠して見比べられます。<br>実際の加工の前には、必ず実物とメーカーの資料で寸法を確かめてください。' },
-  { id: 'k1', level: '系統図 1', title: '制御盤・電気錠・リーダーを配線でつなぐ', min: 4, steps: [
-    { t: '電気錠制御盤を置く', g: () => lsKtPut('電気錠制御盤', { k: 's', a: [0.52, 0.28], t: 'この辺りをクリック' }), d: '系統図は、機器を記号で、つながりを線で表す図です。寸法は要りません。<br>「<b>記号</b>」を押し、左の欄で「<b>電気錠制御盤</b>」を選んで、図面をクリック。', ok: () => lsKt('電気錠制御盤')[0] },
+  { id: 'k1', sheet: ['A4', 1, '電気錠 系統図'], level: '系統図 1', title: '制御盤・電気錠・リーダーを配線でつなぐ', min: 4, steps: [
+    { t: '電気錠制御盤を置く', g: () => lsKtPut('電気錠制御盤', lsKtZ(120, 165)), d: '系統図は、機器を記号で、つながりを線で表す図です。寸法は要りません。<br>「<b>記号</b>」を押し、左の欄で「<b>電気錠制御盤</b>」を選んで、図枠の中をクリック。', ok: () => lsKt('電気錠制御盤')[0] },
     { t: '電気錠を置く', g: () => { const p = lsKtAt('電気錠制御盤'); return lsKtPut('電気錠', lsKtZ(p.x - 20, p.y - 35)); }, d: '左の欄で「<b>電気錠</b>」（<b>E</b>）に替えて、制御盤の<b>左下</b>をクリック。', ok: () => lsKt('電気錠制御盤')[0] && lsKt('電気錠')[0] },
     { t: 'カードリーダーを置く', g: () => { const p = lsKtAt('電気錠制御盤'), e = lsKtAt('電気錠'); return lsKtPut('カードリーダー', lsKtZ(p.x + 20, e.y)); }, d: '「<b>カードリーダー</b>」（<b>CR</b>）を、電気錠の<b>右</b>に置きます。高さの近くでは、ほかの記号とそろう所に吸い付きます。', ok: () => ['電気錠制御盤', '電気錠', 'カードリーダー'].every((n) => lsKt(n)[0]) },
     { t: '制御盤と電気錠をつなぐ', g: () => lsKtWire('電気錠制御盤', '電気錠'), d: '「<b>配線</b>」を押して、<b>制御盤</b> → <b>電気錠</b> の順にクリック。<br>線に付く斜線は、ペア数の印です。配線種は左の欄で選べます（練習では、どれでも大丈夫）。', ok: () => lsKtTied('電気錠制御盤', '電気錠') },
@@ -105,7 +105,7 @@ const LESSONS = [
     }, d: '「<b>選択</b>」に戻して、<b>電気錠</b>（E）をダブルクリック。「<b>図に出す文字</b>」に <b>通用口</b> と入れて「<b>決定</b>」。', ok: () => lsKt('電気錠').some((e) => e.lb) },
     { t: '凡例を置く', g: () => { const p = lsKtAt('電気錠制御盤'), e = lsKtAt('電気錠'); return { b: 'ktleg', m: [lsKtZ(p.x - 40, e.y - 25)] }; }, d: '「<b>凡例</b>」を押して、図の<b>下</b>をクリック。<br>使った記号と配線種の一覧が、自動でできます。', ok: () => Object.values(doc.ents).some((e) => e.type === 'legend') },
   ], end: '系統図の基本ができました。「<b>選択</b>」で記号をドラッグすると、配線が付いてきます。試してみてください。<br>記号や配線を足すと、凡例も自動で変わります。' },
-  { id: 'k2', level: '系統図 2', title: '階ごとに増やして、施工区分で色分けする', min: 4, zoom: 4, setup: () => {
+  { id: 'k2', sheet: ['A4', 1, '電気錠 系統図（1〜4 階）', 62, 115], level: '系統図 2', title: '階ごとに増やして、施工区分で色分けする', min: 4, setup: () => {
     const s = (n, x, y) => PT(ENT(ktAddSym(KT_SYMS.flatMap((g) => g.items).find((q) => q.n === n), { x, y })).p).id, a = s('電気錠制御盤', 0, 40), w = (b, c) => { const id = nid('e'); doc.ents[id] = { id, type: 'wire', a, b, sa: true, sb: true, w: c, layer: doc.curLayer }; };
     w(s('電気錠', -10, 0), 'c1'); w(s('カードリーダー', 10, 0), 'c2');
   }, steps: [
@@ -119,7 +119,7 @@ const LESSONS = [
       const r = lsRooms()[0]; if (sel.has('e:' + r.id)) return { icon: 'ktdup' }; const b = ktBox(r); return { b: 'select', m: [{ k: 'l', w: { x: b.x0, y: r.fr ? b.y0 : b.y0 + 1 }, w2: { x: b.x1, y: r.fr ? b.y0 : b.y0 + 1 }, t: '1F の囲み' }], say: '1F の囲みの線をクリックして選ぶ' };
     }, d: '囲みを選んだまま「<b>組で増やす</b>」。「<b>増やす数</b>」を <b>3</b> にして「<b>3 組増やす</b>」。<br>名前は <b>2F・3F・4F</b> と自動で進み、制御盤への配線も一緒に増えます。', ok: () => lsRooms().length >= 4 },
     { t: '施工区分で色分けする', g: () => {
-      const bb = docBBox(false), p = toS({ x: bb.x0, y: bb.y1 }), q = toS({ x: bb.x1, y: bb.y0 }); if (p.x < 0 || p.y < 0 || q.x > W || q.y > H) return { icon: 'fit', say: '画面からはみ出しています。「全体表示」を押す' };
+      const c = Object.values(doc.ents).filter(isKt).flatMap(ktCorners), p = toS({ x: Math.min(...c.map((v) => v.x)), y: Math.max(...c.map((v) => v.y)) }), q = toS({ x: Math.max(...c.map((v) => v.x)), y: Math.min(...c.map((v) => v.y)) }); if (p.x < 0 || p.y < 0 || q.x > W || q.y > H) return { icon: 'fit', say: '画面からはみ出しています。「全体表示」を押す' };
       const x = lsKbNext(), b = tool.name === 'ktkb' && ktKbNow !== x.kb && $(`#kt-bar [data-k="${x.kb}"]`); if (b) return { el: b, say: `左の欄で「${ktKind(x.kb).n}」を押す` };
       if (tool.name === 'select' && sel.size) return { b: 'select', m: [lsKtZ(Math.min(...lsKt('電気錠').map((e) => PT(e.p).x)) - 15, lsKtAt('電気錠制御盤').y)], say: '何もない所をクリックして、選択を外す' }; return { b: 'ktkb', m: [x.m] };
     }, d: '誰が施工するかを、色で分けます。「<b>施工区分</b>」を押し、左の欄で区分を選んで図をクリック。同じ記号・同じ配線種は、まとめて変わります。<br>練習では、電気錠 = <b>建築</b>、配線 = <b>電気</b>、リーダーと制御盤 = <b>システム</b>にします。', ok: () => lsRooms().length >= 4 && !lsKbNext() },
@@ -151,8 +151,14 @@ let lesson = null;   // { l, tab タブの id, i 今の手順（steps.length = �
 function startLesson(n) {
   stopLesson(); setTool('select'); const l = LESSONS[n];
   if (isBlankDoc()) { useTabFor(`練習 ${l.level}`); renderTabs(); } else newTab(`練習 ${l.level}`);
-  if (l.setup) { doc = newDoc(); l.setup(); solveAll(); undoStack.length = redoStack.length = 0; }
-  reanalyze(); renderLayers(); autosave(); if (l.setup) { fitView(); if (l.zoom) view.s = Math.min(view.s, l.zoom); } redraw();
+  // 図枠の中で始める。描いてある物は、まず原点のそばに作ってから、寸法ごと枠の中へずらす（図枠の左下が原点のまま）
+  const [size, scale, name, x, y] = l.sheet; doc = newDoc();
+  if (l.setup) {
+    l.setup(); solveAll(); const o = addPt(0, 0); Object.assign(PT(o), { fixed: true, user: true, corner: true }); for (const t of ['ents', 'cons']) doc[t] = JSON.parse(JSON.stringify(doc[t]).replaceAll('"O"', `"${o}"`));
+    for (const p in doc.pts) if (p !== 'O') { doc.pts[p].x += x; doc.pts[p].y += y; } solveAll();
+  }
+  buildSheet({ size, scale, fields: { title: `練習 ${l.level}`, name, date: todayStr() } }); cleanup();
+  undoStack.length = redoStack.length = 0; sel.clear(); reanalyze(); renderLayers(); autosave(); lsView(l);
   if (innerWidth <= 640) $('#palette').classList.add('collapsed');   // スマホでは、右の欄が図面を隠すので閉じる
   const box = document.createElement('section'); box.id = 'lesson'; box.setAttribute('aria-label', `練習 ${l.level}`); cv.parentElement.appendChild(box);
   lesson = { l, tab: tabs[tabIdx].id, i: 0, seen: 0, marks: [undoStack.length], box, html: '', tmr: setInterval(lessonTick, 300) }; lsTools();
@@ -178,6 +184,8 @@ function lsTools() {
   if (settings.construction) { settings.construction = false; saveSettings(); updateRibbon(); }
   if (lesson.l.id === 'k1') { ktPick = null; ktCab = 'c1'; }   // 記号を選ぶ所から練習する
 }
+// 図枠の全体を見せる。スマホでは小さすぎるので、描く所に寄せる
+function lsView(l) { fitView(); if (innerWidth <= 640) { const k = l.id[0] === 'k', f = k ? 2.4 : 1.35; if (view.s < f) { view.s = f; if (k) { view.cx = 120; view.cy = 130; } else { view.cx = 105; view.cy = 140; } redraw(); } } }
 function stopLesson() { if (!lesson) return; clearInterval(lesson.tmr); lesson.box.remove(); lesson = null; lessonGlow(null); }
 function lessonTick() {
   const s = lesson; if (!s) return; if (!tabs.some((t) => t.id === s.tab)) { stopLesson(); return; }
