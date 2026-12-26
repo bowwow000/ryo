@@ -638,15 +638,15 @@ function templateDialog() {
 }
 // 置く場所（テンプレートの基準点の位置）: 描いてある図形の右側。何もなければ原点から少し離す（原点には固定しない）
 function templateSpot(t) {
-  let x1 = -Infinity, y0 = Infinity, l = Infinity, b = Infinity;
+  let x1 = -Infinity, y0 = Infinity, l = Infinity, b = Infinity, top = -Infinity;
   for (const k in doc.ents) {
     const e = doc.ents[k]; if (!entVisible(e) || entLayer(e).frame) continue;
     for (const p of entSamples(e, 8)) { x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); }
   }
   const arc = (g) => Array.from({ length: 25 }, (_, i) => G.add(g.c, G.polar(g.r, g.a0 + G.wrap2pi(g.a1 - g.a0) * i / 24)));
-  for (const g of templateShapes(t)) for (const p of g.t === 'l' ? [g.a, g.b] : g.t === 'c' ? [{ x: g.c.x - g.r, y: g.c.y - g.r }] : arc(g)) { l = Math.min(l, p.x); b = Math.min(b, p.y); }
-  if (!isFinite(l)) l = b = 0;
-  const x = isFinite(x1) ? Math.ceil((x1 + 50) / 10) * 10 : 50, y = isFinite(y0) ? Math.floor(y0 / 10) * 10 : 50;
+  for (const g of templateShapes(t)) for (const p of g.t === 'l' ? [g.a, g.b] : g.t === 'c' ? [{ x: g.c.x - g.r, y: g.c.y - g.r }] : arc(g)) { l = Math.min(l, p.x); b = Math.min(b, p.y); top = Math.max(top, p.y); }
+  if (!isFinite(l)) l = b = top = 0;
+  const x = isFinite(x1) ? Math.ceil((x1 + 50) / 10) * 10 : 50, L = doc.sheet?.size && sheetLayout(doc.sheet.size), mid = L ? (L.th + L.H) / 2 * (doc.sheet.scale || 1) - (top - b) / 2 : 0, y = isFinite(y0) ? Math.floor(y0 / 10) * 10 : Math.max(50, Math.round(mid / 10) * 10);   // 図枠があれば、表題欄の上のまん中
   return { x: Math.round((x - l) * 100) / 100, y: Math.round((y - b) * 100) / 100 };
 }
 // newTab: true = 新しいタブ / false = 今の図面の空いている所に、別レイヤーで

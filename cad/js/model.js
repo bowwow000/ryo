@@ -47,6 +47,7 @@ function ensureLayers(d = doc) {
   if (!d.layers.some((l) => l.id === d.curLayer)) d.curLayer = d.layers[0].id;
   const cur = d.layers.find((l) => l.id === d.curLayer);
   cur.visible = true; cur.locked = false;   // 作図中のレイヤーは常に表示・編集可
+  if (d === doc && typeof ktKbSync === 'function') ktKbSync();   // 施工区分とレイヤーをそろえる（前の版の図面も）
 }
 function layerById(id) { return doc.layers.find((l) => l.id === id) || doc.layers[0]; }
 function layerByName(name, aci = 7) {
@@ -238,7 +239,7 @@ function entSamples(e, n = 32) {
 }
 // ---------- 整理（不要な点・壊れた拘束を消す） ----------
 function cleanup() {
-  ktCleanup();
+  ktCleanup(); if (typeof ktKbSync === 'function') ktKbSync();
   for (const id in doc.ents) {
     const e = doc.ents[id];
     if (entPts(e).some((p) => !doc.pts[p])) { delete doc.ents[id]; continue; }

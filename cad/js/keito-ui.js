@@ -30,7 +30,7 @@ function ktPaste(clip, ids, emap) {
   for (const id of ids) { const e = doc.ents[id]; for (const j of ['ja', 'jb']) if (e[j]) e[j] = emap[e[j]]; }
   if (clip.ktk) {   // 施工区分: 名前が同じなら、貼り付けた先の区分（色も先のもの）を使う
     const map = {}; for (const c of clip.ktk) { const hit = ktKinds().find((x) => x.n === c.n); if (hit) { map[c.id] = hit.id; continue; } const id = nid('c'); doc.ktk = [...ktKinds().map((x) => ({ ...x })), { ...c, id }]; map[c.id] = id; }
-    for (const id of ids) { const e = doc.ents[id]; if (e.kb) e.kb = map[e.kb] || e.kb; if (e.type === 'work' && e.rows) e.rows = e.rows.map((r) => (r.k ? { ...r, k: r.k.map((k) => map[k] || k) } : r)); }
+    for (const id of ids) { const e = doc.ents[id], l = entLayer(e); if (e.kb) { e.kb = map[e.kb] || e.kb; if (clip.layers && l.kb) { l.kb = e.kb; l.aci = ktKind(e.kb).aci; } else ktToLayer(e, e.kb); } if (e.type === 'work' && e.rows) e.rows = e.rows.map((r) => (r.k ? { ...r, k: r.k.map((k) => map[k] || k) } : r)); }
   }
   if (!clip.ktc) return; const map = {};
   for (const c of clip.ktc) {
@@ -221,7 +221,7 @@ const ktTableTool = (type) => () => {
   return {
     hint: `${KT_TBL[type][0]}の左上の位置をクリック／中身は、${KT_TBL[type][1]}／Esc でやめる`,
     move(sx, sy) { cur = ktAlign(toW(sx, sy)); redraw(); },
-    down(ev, sx, sy) { if (ev.button !== 0) return; const q = ktAlign(toW(sx, sy)); let id; if (commit(() => { id = nid('e'); doc.ents[id] = { id, type, p: addPt(q.x, q.y, { anno: true }), wd, layer: doc.curLayer }; })) { setTool('select'); sel = new Set(['e:' + id]); redraw(); } },
+    down(ev, sx, sy) { if (ev.button !== 0) return; const q = ktAlign(toW(sx, sy)); let id; if (commit(() => { id = nid('e'); doc.ents[id] = { id, type, p: addPt(q.x, q.y, { anno: true }), wd, layer: ktPlain() || doc.curLayer }; })) { setTool('select'); sel = new Set(['e:' + id]); redraw(); } },
     draw() { if (cur && mouse.inside) ktDraw({ type, wd }, COL.preview, false, cur); },
   };
 };
@@ -255,7 +255,7 @@ function ktMenu(id, x, y) {
   if (e.type === 'sym') rows.push({ row: '線', opts: [[false, '― 実線'], [true, '- - 点線']].map(([v, l]) => ({ label: l, title: '点線は、既設・移設の機器などに', on: !!e.old === v, act: () => commit(() => { for (const i of pickd) if (v) ENT(i).old = true; else delete ENT(i).old; }) })) });
   if (e.type === 'sym' || e.type === 'wire') rows.push({ row: '施工区分', opts: [...ktKinds(), { id: '', n: 'なし' }].map((c) => ({ label: c.n, on: (ktKind(e.kb)?.id || '') === c.id, act: () => commit(() => ktSetKb([...sel].filter((s) => s[0] === 'e').map((s) => s.slice(2)), c.id)) })) });
   popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [...rows, { label: { sym: '文字・名前を変える…', wire: '配線を直す…', legend: '凡例の幅を変える…', room: '名前・形を変える…', work: '表の行を足す・直す…' }[e.type], act: () => ktEdit(id) },
-    ...(mks.length ? [{ label: '印を真ん中に戻す', act: () => commit(() => { for (const i of mks) delete ENT(i).mk; }) }] : []),
+    ...(mks.length ? [{ label: '印を元の所に戻す', act: () => commit(() => { for (const i of mks) delete ENT(i).mk; }) }] : []),
     ...(e.type === 'sym' ? [{ label: 'この記号を続けて置く', act: () => { const { k: kk, t, n, m, old, nl, kb } = e; ktPick = { k: kk, t, n, m, ...(old ? { old } : {}), ...(nl ? { nl } : {}), ...(kb ? { kb } : {}) }; setTool('ktsym'); } }] : []),
     ...(e.type === 'sym' ? [{ label: '部屋・階で囲む…', act: ktRoomAct }] : []), ...(e.type === 'sym' || e.type === 'room' ? [{ label: '組で増やす…', act: ktDupAct }] : []),
     ...(e.type === 'legend' ? [{ label: '配線種を足す・直す…', act: ktCableDialog }] : []), ...(e.type === 'work' ? [{ label: '施工区分を足す・直す…', act: ktKindDialog }] : []), ...blockRow(e), { sep: true }, { label: '削除', danger: true, act: deleteSelection }]);

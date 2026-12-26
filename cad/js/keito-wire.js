@@ -215,7 +215,7 @@ function ktEndDrop(st) {
 
 // ---------- 配線種の印（斜線・文字）をつかんで、線の上を動かす ----------
 function ktMarkBox(e) {
-  const R = ktRoutes().get(e.id), c = ktCable(e.w), z = ktZ(), K = R && c && (c.sl > 0 || c.tx) && ktMarkAt(e, R.pts, z); if (!K) return null;
+  const R = ktRoutes().get(e.id), c = ktCable(e.w), z = ktZ(), K = R && c && (c.sl > 0 || c.tx) && ktMarkAt(e, R.pts, z, e.mk ?? R.mk0); if (!K) return null;
   const o = ktEmpty(); ktMark(o, K.a, K.b, c, z, K.M); const b = ktPartsBox(o), p = toS({ x: b.x0, y: b.y1 }), q = toS({ x: b.x1, y: b.y0 }); return { x0: p.x, y0: p.y, x1: q.x, y1: q.y, M: K.M };
 }
 // 印を押したか（配線の id）。線の端のほうが近いとき・記号の上は、そちらを先に
@@ -231,12 +231,12 @@ function ktMarkHit(sx, sy, k) {
   return best;
 }
 function ktMarkMove(st, w) {
-  const e = ENT(st.mark), p = ktRoutes().get(e.id).pts, n = ktOnPath(p, { x: st.at.x + w.x - st.w.x, y: st.at.y + w.y - st.w.y }); let sum = 0, at = 0, bd = Infinity, big = 0, mid = 0; const mids = [];
+  const e = ENT(st.mark), R = ktRoutes().get(e.id), p = R.pts, n = ktOnPath(p, { x: st.at.x + w.x - st.w.x, y: st.at.y + w.y - st.w.y }); let sum = 0, at = 0, bd = Infinity; const mids = [];
   for (let i = 0; i + 1 < p.length; i++) {
     const L = G.dist(p[i], p[i + 1]), r = G.segNearest(n.p, p[i], p[i + 1]).p, d = G.dist(n.p, r); if (d < bd - 1e-9) { bd = d; at = sum + G.dist(p[i], r); }
-    mids.push(sum + L / 2); if (L > big + 1e-6) { big = L; mid = sum + L / 2; } sum += L;
+    mids.push(sum + L / 2); sum += L;
   }
-  if (settings.osnap) { const m = mids.reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a)); if (Math.abs(m - at) * view.s < 6) at = m; }   // 真ん中に吸い付く
+  const mid = R.mk0 * sum; mids.push(mid); if (settings.osnap) { const m = mids.reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a)); if (Math.abs(m - at) * view.s < 6) at = m; }   // 真ん中に吸い付く
   if (Math.abs(at - mid) < 1e-6 * sum) delete e.mk; else e.mk = +(at / sum).toFixed(5);
 }
 function ktMarkRing(id, on) {
