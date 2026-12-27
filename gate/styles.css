@@ -378,3 +378,9 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
 
 .up-btn { display: block; margin-top: 6px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--accent); background: none; color: var(--accent); font-size: 13px; font-weight: 600; text-align: left; white-space: normal; }
 .cloud-new { display: block; width: 100%; text-align: left; border: 0; color: inherit; font-weight: 600; cursor: pointer; }
+
+/* OneDrive にログインしていないときの帯（ヘッダーの下の段） */
+body.nolog { --bar-h: calc(80px + env(safe-area-inset-top)); }
+body.nolog #bar { padding-bottom: 30px; }
+#nolog { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; border: 0; padding: 0 12px; background: #fff3bf; color: #7a4b00; font-size: 13px; font-weight: 700; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; border-top: 1px solid #f0d878; }
+@media (prefers-color-scheme: dark) { #nolog { background: #4a3a00; color: #ffe08a; border-top-color: #6b5600; } }

@@ -347,6 +347,7 @@ function setBar({ title, back, actions = [] }) {
 let routeToken = 0;
 let viewRefresh = null; // 他の人の変更を受信したときの画面更新（未設定なら画面を再表示）
 async function route() {
+  updateLoginBanner();
   trackNav();
   runCleanup();
   viewRefresh = null;
@@ -1489,6 +1490,14 @@ async function deleteProject(id, { localOnly = false } = {}) {
 // OneDrive 連携の画面
 // ============================================================
 const hhmm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+// ログインしていない（期限切れも）ときは、どの画面でもヘッダーの下に帯を出す
+function updateLoginBanner() {
+  const el = document.getElementById('nolog'); if (!el) return;
+  const out = cloud.isConfigured() && (!cloud.account() || !cloud.hasSession() || cloud.status.state === 'login');
+  el.textContent = cloud.account() ? '⚠ OneDrive のログイン切れ（同期していません）・押すとログイン' : '⚠ OneDrive 未ログイン（この端末だけに保存）・押すとログイン';
+  el.hidden = !out; document.body.classList.toggle('nolog', out);
+}
+document.getElementById('nolog')?.addEventListener('click', () => cloudMenu());
 function cloudText() {
   if (!cloud.isConfigured()) return '';
   const acc = cloud.account();
@@ -1504,7 +1513,7 @@ function cloudText() {
   }[s.state] || '';
   return `☁ OneDrive: ${esc(acc.name || acc.mail || '')} ・ ${t}`;
 }
-const cloudLineHtml = () => (cloud.isConfigured() ? `<button class="cloud-line" id="cloudLine">${cloudText()}</button>` : '');
+const cloudLineHtml = () => (cloud.isConfigured() && cloud.account() ? `<button class="cloud-line" id="cloudLine">${cloudText()}</button>` : '');
 document.addEventListener('click', (e) => { if (e.target.closest('#cloudLine')) cloudMenu(); });
 
 async function syncNow() {
@@ -1583,7 +1592,7 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 window.addEventListener('hashchange', route);
 
 cloud.setThumbMaker(async (blob, max) => (await resizeToBlob(await loadImageFromBlob(blob), max, 'image/jpeg', 0.8)).blob);
-cloud.onStatus(() => { const el = document.getElementById('cloudLine'); if (el) el.innerHTML = cloudText(); });
+cloud.onStatus(() => { const el = document.getElementById('cloudLine'); if (el) el.innerHTML = cloudText(); updateLoginBanner(); });
 cloud.onRemoteChange(async () => {
   await migrateItems().catch(console.error);
   if (sheetRoot.children.length || document.querySelector('.photo-view')) return; // 操作中は画面を変えない
