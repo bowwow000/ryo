@@ -13,7 +13,7 @@ const MAX_AREA = 16e6;      // iOS のキャンバス上限対策
 const MAX_PHOTO = 1920;     // 写真の最大辺(px)
 
 const STATUSES = [
-  { v: 'todo', label: '未確認', color: '#8e8e93' },
+  { v: 'todo', label: '現場調査', color: '#8e8e93' },
   { v: 'wip', label: '施工中', color: '#e8a100' },
   { v: 'done', label: '完了', color: '#28a745' },
   { v: 'ng', label: '要是正', color: '#e5242b' },
@@ -31,7 +31,7 @@ const NEW_LOCKS = [
   ['その他', ['同じ品番で交換', 'その他（品番・メモに記入）']],
 ];
 // 写真の欄（前に撮った写真は「現場調査」）
-const PH_STAGES = [{ v: 'survey', label: '現場調査' }, { v: 'before', label: '施工前' }, { v: 'after', label: '施工後' }];
+const PH_STAGES = [{ v: 'survey', label: '現場調査' }, { v: 'before', label: '施工前' }, { v: 'after', label: '施工後' }, { v: 'other', label: 'その他' }];
 const phStage = (ph) => (PH_STAGES.some((x) => x.v === ph.stage) ? ph.stage : 'survey');
 const phStageLabel = (ph) => PH_STAGES.find((x) => x.v === phStage(ph)).label;
 const sortPhotos = (l) => l.sort((a, b) => PH_STAGES.findIndex((x) => x.v === phStage(a)) - PH_STAGES.findIndex((x) => x.v === phStage(b)) || a.createdAt - b.createdAt);

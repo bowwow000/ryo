@@ -337,7 +337,7 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
     const tag = deps.phStageLabel ? deps.phStageLabel(ph) : '';
     if (tag) {   // 現場調査・施工前・施工後の札
       ctx.font = font(7, true); const tw2 = ctx.measureText(tag).width + 8;
-      ctx.fillStyle = { 現場調査: '#495057', 施工前: '#c26a00', 施工後: '#2b8a3e' }[tag] || '#495057'; ctx.fillRect(px, pyy + L.imgH + 2, tw2, 11);
+      ctx.fillStyle = { 現場調査: '#495057', 施工前: '#c26a00', 施工後: '#2b8a3e', その他: '#5f3dc4' }[tag] || '#495057'; ctx.fillRect(px, pyy + L.imgH + 2, tw2, 11);
       ctx.fillStyle = '#fff'; ctx.fillText(tag, px + 4, pyy + L.imgH + 4);
       ctx.font = font(7.5); ctx.fillStyle = '#333'; ctx.fillText(fitText(ctx, ph.caption || '', cw - tw2 - 4), px + tw2 + 4, pyy + L.imgH + 3);
     } else {
