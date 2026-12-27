@@ -138,7 +138,7 @@ main {
 .dthumb { aspect-ratio: 4 / 3; background: #fff; display: flex; align-items: center; justify-content: center; border-bottom: 0.5px solid var(--line); }
 .dthumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .dinfo { padding: 8px 36px 10px 10px; }
-.dname { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dname { font-weight: 600; font-size: 14px; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
 .dsub { font-size: 12px; color: var(--sub); }
 .dmenu { position: absolute; right: 4px; bottom: 6px; width: 32px; height: 32px; font-size: 18px; color: var(--sub); }
 
@@ -384,3 +384,39 @@ body.nolog { --bar-h: calc(80px + env(safe-area-inset-top)); }
 body.nolog #bar { padding-bottom: 30px; }
 #nolog { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; border: 0; padding: 0 12px; background: #fff3bf; color: #7a4b00; font-size: 13px; font-weight: 700; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; border-top: 1px solid #f0d878; }
 @media (prefers-color-scheme: dark) { #nolog { background: #4a3a00; color: #ffe08a; border-top-color: #6b5600; } }
+
+/* ---------- 図面: 写真の枚数・コメント・メモ・文字と矢印 ---------- */
+.pin .pc { position: absolute; top: -9px; right: -9px; min-width: 19px; height: 19px; padding: 0 4px; border-radius: 10px; background: #1c7ed6; color: #fff; font: 700 11px/15px -apple-system, sans-serif; font-style: normal; text-align: center; border: 2px solid #fff; box-sizing: border-box; pointer-events: none; }
+.pin .cmt, .r-pin .cmt { position: absolute; left: calc(100% + 5px); top: 0; white-space: pre; color: #e03131; font-size: 12px; font-weight: 700; line-height: 1.3; text-align: left;
+  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 3px #fff; pointer-events: none; }
+.pin.t-memo span, .r-pin.t-memo { border-radius: 4px; }
+.pin.t-text, .r-pin.t-text { padding: 0; transform: translate(-50%, -50%) scale(var(--inv, 1)); transform-origin: 50% 50%; }
+.pin.t-text::after { display: none; }
+.pin.t-text span { background: rgba(255,255,255,.88); color: #e03131; border: 1px solid rgba(224,49,49,.5); border-radius: 4px; box-shadow: none; white-space: pre; text-align: left; font-size: 13px; }
+.r-pin.t-text { background: rgba(255,255,255,.9) !important; color: #e03131 !important; white-space: pre; border: 1px solid rgba(224,49,49,.5) !important; }
+.pin.sel span { outline: 3px solid #1c7ed6; outline-offset: 2px; }
+.ahead { position: absolute; width: 14px; height: 12px; background: var(--c); clip-path: polygon(0 0, 100% 50%, 0 100%);
+  transform-origin: 0 0; transform: rotate(var(--a)) scale(var(--inv, 1)) translate(-100%, -50%); pointer-events: none; }
+/* 追加するものを選ぶ */
+.addbar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.seg2 { display: flex; background: rgba(0,0,0,.78); border-radius: 20px; padding: 3px; gap: 2px; }
+.seg2 button { color: #fff; font-size: 14px; font-weight: 600; padding: 7px 14px; border-radius: 17px; white-space: nowrap; }
+.seg2 button.on { background: #fff; color: #111; }
+.addhint { background: rgba(0,0,0,.7); color: #fff; padding: 5px 14px; border-radius: 14px; font-size: 13px; pointer-events: none; }
+/* 図面の横（せまい画面では下）の情報の枠 */
+.dview { position: absolute; inset: 0; }
+.dwrap { position: absolute; inset: 0; }
+.dpanel { position: absolute; z-index: 7; background: var(--bg); overflow: auto; -webkit-overflow-scrolling: touch; padding: 0 12px calc(16px + var(--safe-b)); max-width: none; margin: 0; }
+.dpanel section:first-of-type { margin-top: 0; }
+.pane-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 10px 0; background: var(--bg); }
+.pane-title { flex: 1; min-width: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.memo-tag { font-style: normal; font-size: 12px; color: #fff; background: #d6336c; border-radius: 4px; padding: 1px 6px; margin-right: 6px; vertical-align: 2px; }
+.dview.pane-open .dwrap { bottom: 52%; }
+.dpanel { left: 0; right: 0; bottom: 0; top: 48%; border-top: 1px solid var(--line); box-shadow: 0 -4px 14px rgba(0,0,0,.15); }
+@media (min-width: 760px) {
+  .dview.pane-open .dwrap { bottom: 0; right: min(420px, 45vw); }
+  .dpanel { top: 0; left: auto; width: min(420px, 45vw); border-top: 0; border-left: 1px solid var(--line); box-shadow: -4px 0 14px rgba(0,0,0,.12); }
+}
+.check-row { flex-direction: row !important; align-items: center; gap: 8px; }
+.check-row input { width: 20px; height: 20px; margin: 0; flex: none; }
+.r-pin .cmt { font-size: 8px; }

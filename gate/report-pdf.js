@@ -197,7 +197,7 @@ function drawCover(pg, o, deps) {
   }
 }
 
-async function drawPlan(pg, d, its, deps) {
+async function drawPlan(pg, d, its, deps, extra = []) {
   const { ctx, w, h } = pg;
   const ax = M, ay = TOP, aw = w - 2 * M, ah = h - M - TOP - 22;
   const img = await deps.getDrawingImage(d);
@@ -208,9 +208,9 @@ async function drawPlan(pg, d, its, deps) {
   ctx.strokeStyle = '#999';
   ctx.lineWidth = 0.6;
   ctx.strokeRect(ox, oy, dw, dh);
-  for (const it of its) {
-    const lead = typeof it.lx === 'number' && typeof it.ly === 'number' ? [ox + it.lx * dw, oy + it.ly * dh] : [];
-    deps.drawPinMarker(ctx, ox + it.x * dw, oy + it.y * dh, it.code, deps.statusOf(it.status).color, 0.7, 1, ...lead);
+  for (const it of [...extra, ...its]) {
+    const lead = typeof it.lx === 'number' && typeof it.ly === 'number' ? [ox + it.lx * dw, oy + it.ly * dh] : [null, null];
+    deps.drawMark(ctx, it, ox + it.x * dw, oy + it.y * dh, ...lead, 0.7, 1, it._pc);
   }
   // 凡例
   let x = M;
@@ -437,7 +437,7 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
       pg.ctx.fillText(`${i + 1} / ${plan.length}`, pg.w - M, pg.h - M + 9);
       pg.ctx.textAlign = 'left';
     } else if (p.type === 'plan') {
-      await drawPlan(pg, p.sec.d, p.sec.its, deps);
+      await drawPlan(pg, p.sec.d, p.sec.its, deps, p.sec.extra);
       frame(pg, { title: `${p.sec.d.name}　配置図`, right: `${p.sec.its.length} 件`, ...meta });
     } else if (p.type === 'list') {
       drawList(pg, p.rows, deps);
