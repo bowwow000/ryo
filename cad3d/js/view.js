@@ -6,7 +6,7 @@
 // ============================================================
 import * as TH from '#three';
 import { V, meshOf, faceInfo, edgeInfo, toWorld, toLocal } from '#kernel';
-import { grabPivot, nearBox } from '#pivot';
+import { grabPivot } from '#pivot';
 import { regionsOf, inRegion, piecePts } from '#regions';
 
 const v3 = (p) => new TH.Vector3(p[0], p[1], p[2]);
@@ -24,7 +24,7 @@ export class View {
     this.g = {}; for (const k of ['grid', 'planes', 'bodies', 'tool', 'sketches', 'hi', 'mark', 'arrow']) { this.g[k] = new TH.Group(); this.scene.add(this.g[k]); }
     const c = (this.ctl = new TH.OrbitControls(this.cam, cv)); c.addEventListener('end', () => this.onturn?.()); c.zoomToCursor = true; c.enableDamping = false; c.mouseButtons = { LEFT: 0, MIDDLE: 2, RIGHT: null };
     c.addEventListener('change', () => this.draw());
-    this.pivot = grabPivot({ cv, cam: this.cam, ctl: c, hit: (x, y) => this.hitBody(x, y)?.p, near: (x, y) => nearBox(this.pickList.map((b) => this.box([b])), this.cam, x, y, this.w, this.h) || this.box().getCenter(new TH.Vector3()) });   // padNav より先に（どちらもホイールを見る）
+    this.pivot = grabPivot({ cv, cam: this.cam, ctl: c, hit: (x, y) => this.hitBody(x, y)?.p, center: () => this.box().getCenter(new TH.Vector3()) });   // padNav より先に（どちらもホイールを見る）
     padNav(cv, { ok: () => c.enabled, pan: (x, y) => this.panBy(x, y), rotate: (x, y) => { this.rotateBy(x, y); this.onturn?.(); }, zoom: (f, e) => { this.zoomAt(f, e); this.onturn?.(); } });
     this.half = 150; this.pickList = []; this.regions = []; this.planes = []; this.points = [];
     this.buildCube(cubeEl); this.buildGrid();
@@ -41,7 +41,7 @@ export class View {
   get mmPerPx() { return (2 * this.k) / this.cam.zoom; }
   draw() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.sizeArrow(); this.ren.render(this.scene, this.cam); this.turnCube(); this.onframe?.(); }); }
   screen(p) { const q = v3(p).project(this.cam); return [((q.x + 1) / 2) * this.w, ((1 - q.y) / 2) * this.h]; }
-  box(only) { const b = new TH.Box3(); for (const x of only || this.pickList) { const m = meshOf(x.shape).pos; for (let i = 0; i < m.length; i += 3) b.expandByPoint(new TH.Vector3(m[i], m[i + 1], m[i + 2])); } if (!only) for (const r of this.sketchPts || []) b.expandByPoint(v3(r)); if (b.isEmpty()) b.set(v3([-60, -60, -20]), v3([60, 60, 40])); return b; }
+  box() { const b = new TH.Box3(); for (const x of this.pickList) { const m = meshOf(x.shape).pos; for (let i = 0; i < m.length; i += 3) b.expandByPoint(new TH.Vector3(m[i], m[i + 1], m[i + 2])); } for (const r of this.sketchPts || []) b.expandByPoint(v3(r)); if (b.isEmpty()) b.set(v3([-60, -60, -20]), v3([60, 60, 40])); return b; }
   // 向き dir（カメラのある方向）・上 up へなめらかに。fit = 全体が入る大きさに
   look(dir, { up = [0, 0, 1], fit = true, target, zoom, ms = 260, after } = {}) {
     const { cam, ctl } = this, b = this.box(), c = target ? v3(target) : fit ? b.getCenter(new TH.Vector3()) : ctl.target.clone(), d = v3(V.norm(dir));
