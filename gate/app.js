@@ -181,6 +181,8 @@ async function getDrawingImage(d) {
 }
 
 // 図面の一部（ピン周辺）を切り出して canvas に描く
+// 番号の札を、扉から引き出し線で離して置いてあるか
+const hasLead = (it) => typeof it.lx === 'number' && typeof it.ly === 'number';
 async function renderCrop(d, focus, others, canvas, cssW, cssH, frac = 0.22) {
   const img = await getDrawingImage(d);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -201,25 +203,41 @@ async function renderCrop(d, focus, others, canvas, cssW, cssH, frac = 0.22) {
     ctx.drawImage(img, x0, y0, x1 - x0, y1 - y0, (x0 - sx) * k, (y0 - sy) * k, (x1 - x0) * k, (y1 - y0) * k);
   }
   const toC = (it) => [(it.x * d.width - sx) * k, (it.y * d.height - sy) * k];
+  const lead = (it) => (hasLead(it) ? [(it.lx * d.width - sx) * k, (it.ly * d.height - sy) * k] : []);
   for (const o of others) {
     if (o.id === focus.id) continue;
     const [x, y] = toC(o);
     if (x < -50 || y < -50 || x > canvas.width + 50 || y > canvas.height + 50) continue;
-    drawPinMarker(ctx, x, y, o.code, statusOf(o.status).color, dpr * 0.8, 0.55);
+    drawPinMarker(ctx, x, y, o.code, statusOf(o.status).color, dpr * 0.8, 0.55, ...lead(o));
   }
   const [fx, fy] = toC(focus);
-  drawPinMarker(ctx, fx, fy, focus.code, statusOf(focus.status).color, dpr * 1.1, 1);
+  drawPinMarker(ctx, fx, fy, focus.code, statusOf(focus.status).color, dpr * 1.1, 1, ...lead(focus));
 }
 
-function drawPinMarker(ctx, x, y, label, color, scale, alpha) {
+// lx, ly があれば引き出し線: 扉の位置 (x, y) に点、そこから線を引いた先 (lx, ly) に番号の札
+function drawPinMarker(ctx, x, y, label, color, scale, alpha, lx, ly) {
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
   ctx.font = 'bold 13px -apple-system, "Hiragino Sans", sans-serif';
   const text = label || '●';
   const w = Math.max(28, ctx.measureText(text).width + 16);
   const h = 22;
+  if (lx != null) {
+    ctx.strokeStyle = color; ctx.lineWidth = 1.8 * scale;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(lx, ly); ctx.stroke();
+    ctx.fillStyle = color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * scale;
+    ctx.beginPath(); ctx.arc(x, y, 4 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.translate(lx, ly); ctx.scale(scale, scale);
+    ctx.lineWidth = 2;
+    roundRect(ctx, -w / 2, -h / 2, w, h, 11);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, 1);
+    ctx.restore();
+    return;
+  }
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
   ctx.fillStyle = color;
   ctx.strokeStyle = '#fff';
   ctx.lineWidth = 2;
@@ -727,7 +745,7 @@ async function importPdf(projectId, file, base) {
 // ============================================================
 // 図面ビューア（パン・ピンチズーム）
 // ============================================================
-function createViewer(stage, content, W, H, { onTap, onPin } = {}) {
+function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag } = {}) {
   let s = 1, tx = 0, ty = 0, minS = 0.05, maxS = 10;
   content.style.width = W + 'px';
   content.style.height = H + 'px';
@@ -772,6 +790,7 @@ function createViewer(stage, content, W, H, { onTap, onPin } = {}) {
     if (pts.size === 1) {
       const p = local(e);
       g = { type: 'pan', sx: p.x, sy: p.y, tx, ty, moved: false, t: Date.now(), pin: e.target.closest('.pin')?.dataset.id };
+      if (g.pin && onPinDrag) g.type = 'pin';   // 番号の札をつかんだ: 動かせば札が動く（扉の位置はそのまま）
     } else if (pts.size === 2) {
       const [a, b] = [...pts.values()];
       g = { type: 'pinch', d: dist(a, b) || 1, m: mid(a, b), s, tx, ty };
@@ -787,6 +806,10 @@ function createViewer(stage, content, W, H, { onTap, onPin } = {}) {
       s = clamp((g.s * dist(a, b)) / g.d, minS, maxS);
       tx = nm.x - px * s; ty = nm.y - py * s;
       apply();
+    } else if (g.type === 'pin') {
+      const p = local(e);
+      if (!g.moved && Math.hypot(p.x - g.sx, p.y - g.sy) > 8) g.moved = true;
+      if (g.moved) onPinDrag(g.pin, (p.x - tx) / s / W, (p.y - ty) / s / H, false, s * W);
     } else if (g.type === 'pan') {
       const p = local(e);
       const dx = p.x - g.sx, dy = p.y - g.sy;
@@ -798,7 +821,10 @@ function createViewer(stage, content, W, H, { onTap, onPin } = {}) {
     if (!pts.has(e.pointerId)) return;
     const p = local(e);
     pts.delete(e.pointerId);
-    if (g?.type === 'pan' && !g.moved && e.type === 'pointerup' && Date.now() - g.t < 600) {
+    if (g?.type === 'pin') {
+      if (g.moved) onPinDrag(g.pin, (p.x - tx) / s / W, (p.y - ty) / s / H, true, s * W);
+      else if (e.type === 'pointerup') onPin?.(g.pin);
+    } else if (g?.type === 'pan' && !g.moved && e.type === 'pointerup' && Date.now() - g.t < 600) {
       if (g.pin) onPin?.(g.pin);
       else {
         const nx = (p.x - tx) / s / W, ny = (p.y - ty) / s / H;
@@ -875,10 +901,12 @@ async function viewDrawing(id, q, stale) {
     </div>`;
 
   const renderPins = () => {
-    $('#pins').innerHTML = items
-      .filter((i) => !hidden.has(i.status || 'todo'))
-      .map((i) => `<div class="pin ${i.id === moveId ? 'moving' : ''} ${i.id === focusId ? 'focus' : ''}" data-id="${i.id}"
-          style="left:${i.x * 100}%;top:${i.y * 100}%;--c:${statusOf(i.status).color}"><span>${esc(i.code || '●')}</span></div>`)
+    const shown = items.filter((i) => !hidden.has(i.status || 'todo')), led = shown.filter(hasLead);
+    // 引き出し線（図面の大きさの SVG に描き、線の太さは拡大しても変わらない）と、扉の位置の点
+    $('#pins').innerHTML = (led.length ? `<svg class="leads" viewBox="0 0 ${d.width} ${d.height}" preserveAspectRatio="none">${led.map((i) => `<line x1="${i.x * d.width}" y1="${i.y * d.height}" x2="${i.lx * d.width}" y2="${i.ly * d.height}" stroke="${statusOf(i.status).color}"/>`).join('')}</svg>
+      ${led.map((i) => `<div class="gdot" style="left:${i.x * 100}%;top:${i.y * 100}%;--c:${statusOf(i.status).color}"></div>`).join('')}` : '') + shown
+      .map((i) => `<div class="pin ${hasLead(i) ? 'lead' : ''} ${i.id === moveId ? 'moving' : ''} ${i.id === focusId ? 'focus' : ''}" data-id="${i.id}"
+          style="left:${(hasLead(i) ? i.lx : i.x) * 100}%;top:${(hasLead(i) ? i.ly : i.y) * 100}%;--c:${statusOf(i.status).color}"><span>${esc(i.code || '●')}</span></div>`)
       .join('');
     $('#chips').innerHTML = STATUSES.map((s) => {
       const n = items.filter((i) => (i.status || 'todo') === s.v).length;
@@ -900,6 +928,19 @@ async function viewDrawing(id, q, stale) {
 
   const viewer = createViewer($('#stage'), $('#content'), d.width, d.height, {
     onPin: (pid) => { if (!moveId) go(`#/i/${pid}`); },
+    // 番号の札をつかんで動かす。扉の位置の近く（20px 以内）で離すと、引き出し線をやめて元の形に戻る
+    onPinDrag: moveId ? null : async (pid, nx, ny, done, px) => {
+      const it = items.find((i) => i.id === pid); if (!it) return;
+      it.lx = Math.min(1, Math.max(0, nx)); it.ly = Math.min(1, Math.max(0, ny));
+      const near = Math.hypot((it.lx - it.x) * px, (it.ly - it.y) * px * d.height / d.width) < 20;
+      if (done) {
+        if (near) { delete it.lx; delete it.ly; }
+        it.updatedAt = Date.now();
+        renderPins();
+        await db.put('items', it);
+        toast(near ? '番号を扉の位置に戻しました' : '番号の位置を変えました（扉の近くで離すと元に戻ります）', 2500);
+      } else renderPins();
+    },
     onTap: (nx, ny) => {
       if (nx < 0 || ny < 0 || nx > 1 || ny > 1) return false;
       if (moveId) {
@@ -1221,7 +1262,8 @@ async function viewReport(pid, stale) {
       return `<section class="r-drawing">
         <h2>${esc(d.name)} <small>${its.length} 件</small></h2>
         <div class="r-plan"><img src="${objUrl(d.blob)}" alt="">
-          ${its.map((i) => `<div class="r-pin" style="left:${i.x * 100}%;top:${i.y * 100}%;--c:${statusOf(i.status).color}">${esc(i.code || '●')}</div>`).join('')}
+          ${its.some(hasLead) ? `<svg class="leads" viewBox="0 0 ${d.width} ${d.height}" preserveAspectRatio="none">${its.filter(hasLead).map((i) => `<line x1="${i.x * d.width}" y1="${i.y * d.height}" x2="${i.lx * d.width}" y2="${i.ly * d.height}" stroke="${statusOf(i.status).color}"/>`).join('')}</svg>` : ''}
+          ${its.map((i) => `<div class="r-pin ${hasLead(i) ? 'lead' : ''}" style="left:${(hasLead(i) ? i.lx : i.x) * 100}%;top:${(hasLead(i) ? i.ly : i.y) * 100}%;--c:${statusOf(i.status).color}">${esc(i.code || '●')}</div>`).join('')}
         </div>
         ${its.map((i) => `<article class="r-item">
           <div class="r-item-head"><b>${esc(i.code || '(符号なし)')}</b><span class="st" style="--c:${statusOf(i.status).color}">${statusOf(i.status).label}</span></div>

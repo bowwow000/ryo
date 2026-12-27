@@ -192,6 +192,13 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
   border: 6px solid transparent; border-top: 10px solid var(--c); border-bottom: 0;
 }
 .pin.moving { opacity: .45; }
+/* 引き出し線で離した番号の札 */
+.pins .leads, .r-plan .leads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.leads line { stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.pin.lead { padding-bottom: 0; transform: translate(-50%, -50%) scale(var(--inv, 1)); transform-origin: 50% 50%; }
+.pin.lead::after { display: none; }
+.pin { cursor: grab; touch-action: none; }
+.gdot { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 0 2px rgba(0,0,0,.5); transform: translate(-50%, -50%) scale(var(--inv, 1)); pointer-events: none; }
 .pin.focus span { animation: pulse 1s ease-in-out 3; }
 @keyframes pulse { 50% { transform: scale(1.35); } }
 .hint {
@@ -329,6 +336,8 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
   font-size: 9px; font-weight: 700; padding: 1px 4px; border-radius: 6px; border: 1px solid #fff; white-space: nowrap;
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
+.r-pin.lead { transform: translate(-50%, -50%); }
+.r-plan .leads line { stroke-width: 1.2; }
 .r-item { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin-bottom: 10px; break-inside: avoid; }
 .r-item-head { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 8px; }
 .r-item-head .st { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

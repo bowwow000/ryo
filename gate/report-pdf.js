@@ -209,7 +209,8 @@ async function drawPlan(pg, d, its, deps) {
   ctx.lineWidth = 0.6;
   ctx.strokeRect(ox, oy, dw, dh);
   for (const it of its) {
-    deps.drawPinMarker(ctx, ox + it.x * dw, oy + it.y * dh, it.code, deps.statusOf(it.status).color, 0.7, 1);
+    const lead = typeof it.lx === 'number' && typeof it.ly === 'number' ? [ox + it.lx * dw, oy + it.ly * dh] : [];
+    deps.drawPinMarker(ctx, ox + it.x * dw, oy + it.y * dh, it.code, deps.statusOf(it.status).color, 0.7, 1, ...lead);
   }
   // 凡例
   let x = M;
