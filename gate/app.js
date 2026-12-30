@@ -8,6 +8,7 @@ import { makeReportPdf } from './report-pdf.js';
 const APP_NAME = 'LOCKSMITH GATE';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
+const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
 const MAX_DRAWING = 4000;   // 図面画像の最大辺(px)
 const MAX_AREA = 16e6;      // iOS のキャンバス上限対策
 const MAX_PHOTO = 1920;     // 写真の最大辺(px)
@@ -66,6 +67,8 @@ const FIELDS = [
 // 扉以外の印: メモ（番号つきの四角）と、文字・矢印の書き込み
 const MEMO_COLOR = '#d6336c', TEXT_COLOR = '#e03131', PC_COLOR = '#1c7ed6';
 const isDoor = (i) => !i.type;
+const tcls = (i) => (i.type === 'memo' || i.type === 'text' ? 't-' + i.type : '');   // 決まった種類だけを画面の部品の名前に使う
+const n01 = (v) => (Number.isFinite(+v) ? +v : 0.5);                                   // 図面上の位置（数字でなければ真ん中）
 const doorsOf = (l) => l.filter(isDoor);
 const MEMO_FIELDS = [
   { k: 'code', label: '番号・名前', ph: '例: 1' },
@@ -469,10 +472,10 @@ async function viewHome(stale) {
     <div class="list">
       ${projects.length ? projects.map((p) => {
         const c = cnt[p.id] || { total: 0, done: 0, ng: 0 };
-        return `<a class="card" href="#/p/${p.id}">
+        return `<a class="card" href="#/p/${esc(p.id)}">
           <div class="card-main"><div class="card-title">${esc(p.name)}</div>
           <div class="card-sub">${p.cloud ? '☁ ' : ''}${esc(p.address || '')}</div>
-          ${!p.cloud && cloud.hasSession() ? `<button class="up-btn" data-up="${p.id}">☁ まだ OneDrive にありません。押すと保存して、スマホなどでも見られます</button>` : ''}</div>
+          ${!p.cloud && cloud.hasSession() ? `<button class="up-btn" data-up="${esc(p.id)}">☁ まだ OneDrive にありません。押すと保存して、スマホなどでも見られます</button>` : ''}</div>
           <div class="card-meta">${progressHtml(c)}</div></a>`;
       }).join('') : `<div class="empty">現場がまだありません。<br>右下の「＋ 新規現場」から作成してください。</div>`}
     </div>
@@ -581,10 +584,10 @@ async function viewProject(id, tab, stale) {
     body.innerHTML = `
       <div class="grid">
         ${drawings.map((d) => `
-          <a class="dcard" href="#/d/${d.id}">
+          <a class="dcard" href="#/d/${esc(d.id)}">
             <div class="dthumb"><img src="${objUrl(d.thumb || d.blob)}" alt="" loading="lazy"></div>
             <div class="dinfo"><div class="dname">${esc(d.name)}</div><div class="dsub">GATE ${pinCount[d.id] || 0}</div></div>
-            <button class="dmenu" data-id="${d.id}" aria-label="メニュー">⋯</button>
+            <button class="dmenu" data-id="${esc(d.id)}" aria-label="メニュー">⋯</button>
           </a>`).join('')}
       </div>
       ${drawings.length ? '' : `<div class="empty">図面がありません。<br>PDF・画像・カメラ撮影で取り込めます。</div>`}
@@ -612,11 +615,11 @@ async function viewProject(id, tab, stale) {
       const q = $('#q').value.trim().toLowerCase();
       const list = items
         .filter((i) => !fs || (i.status || 'todo') === fs)
-        .filter((i) => !q || FIELDS.some((f) => String(i[f.k] ?? '').toLowerCase().includes(q)) || (dName[i.drawingId] || '').toLowerCase().includes(q))
+        .filter((i) => !q || FIELDS.some((f) => !f.check && String(f.status ? statusOf(i.status).label : i[f.k] ?? '').toLowerCase().includes(q)) || (dName[i.drawingId] || '').toLowerCase().includes(q))
         .sort((a, b) => natural(a.code, b.code));
       $('#rows').innerHTML = list.length ? list.map((i) => {
         const s = statusOf(i.status);
-        return `<a class="row-item" href="#/i/${i.id}">
+        return `<a class="row-item" href="#/i/${esc(i.id)}">
           <span class="dot" style="--c:${s.color}"></span>
           <div class="ri-main"><div class="ri-title">${esc(i.code || '(符号なし)')} <small>${esc([i.kind, i.openType].filter(Boolean).join(' / '))}</small></div>
           <div class="ri-sub">${esc(i.room || '')}${i.room ? ' ・ ' : ''}${esc(dName[i.drawingId] || '')}</div></div>
@@ -717,7 +720,7 @@ async function drawingMenu(d, after) {
   }
   if (a === 'delete') {
     const n = (await db.by('items', 'drawingId', d.id)).length;
-    if (!(await confirmSheet(`「${d.name}」${n ? `と配置済みの ${n} 件（写真含む）` : ''}を削除します。`))) return;
+    if (!(await confirmSheet(`「${d.name}」${n ? `と配置済みの ${n} 件（写真含む）` : ''}を削除します。${await sharedNote(d.projectId)}`))) return;
     await deleteDrawing(d.id);
     toast('削除しました');
     if (location.hash.startsWith('#/d/')) location.replace(`#/p/${d.projectId}`);
@@ -776,7 +779,8 @@ async function loadPdfJs() {
 async function importPdf(projectId, file, base) {
   toast('PDFを読み込み中…', 0);
   const pdfjs = await loadPdfJs();
-  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  // cMap = 文字を埋め込んでいない日本語の PDF を読むための表（ないと室名などの日本語が消える）
+  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), cMapUrl: PDFJS_CMAPS, cMapPacked: true, isEvalSupported: false }).promise;
   for (let n = 1; n <= pdf.numPages; n++) {
     toast(`PDFを変換中… ${n} / ${pdf.numPages} ページ`, 0);
     const page = await pdf.getPage(n);
@@ -980,20 +984,21 @@ async function viewDrawing(id, q, stale) {
   $('#addbar').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) { addKind = b.dataset.k; showAddBar(); } });
 
   const renderPins = () => {
+    if (stale() || !$('#pins')) return;   // ほかの画面に移ったあとに呼ばれても何もしない
     const W = d.width, H = d.height;
     const shown = items.filter((i) => !isDoor(i) || !hidden.has(i.status || 'todo')), led = shown.filter(hasLead);
     // 引き出し線（図面の大きさの SVG に描き、線の太さは拡大しても変わらない）と、扉の位置の点（文字は矢印）
-    $('#pins').innerHTML = (led.length ? `<svg class="leads" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${led.map((i) => `<line x1="${i.x * W}" y1="${i.y * H}" x2="${i.lx * W}" y2="${i.ly * H}" stroke="${markColor(i)}"/>`).join('')}</svg>
+    $('#pins').innerHTML = (led.length ? `<svg class="leads" viewBox="0 0 ${+W || 1} ${+H || 1}" preserveAspectRatio="none">${led.map((i) => `<line x1="${n01(i.x) * W}" y1="${n01(i.y) * H}" x2="${n01(i.lx) * W}" y2="${n01(i.ly) * H}" stroke="${markColor(i)}"/>`).join('')}</svg>
       ${led.map((i) => (i.type === 'text'
-        ? `<div class="ahead" style="left:${i.x * 100}%;top:${i.y * 100}%;--c:${markColor(i)};--a:${Math.atan2((i.y - i.ly) * H, (i.x - i.lx) * W)}rad"></div>`
-        : `<div class="gdot" style="left:${i.x * 100}%;top:${i.y * 100}%;--c:${markColor(i)}"></div>`)).join('')}` : '') + shown
+        ? `<div class="ahead" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)};--a:${Math.atan2((i.y - i.ly) * H, (i.x - i.lx) * W)}rad"></div>`
+        : `<div class="gdot" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)}"></div>`)).join('')}` : '') + shown
       .map((i) => {
         const L = hasLead(i);
-        const cls = ['pin', L ? 'lead' : '', i.type ? 't-' + i.type : '', i.id === moveId ? 'moving' : '', i.id === focusId ? 'focus' : '', i.id === paneId ? 'sel' : ''].join(' ');
-        const style = `left:${(L ? i.lx : i.x) * 100}%;top:${(L ? i.ly : i.y) * 100}%;--c:${markColor(i)}`;
-        if (i.type === 'text') return `<div class="${cls}" data-id="${i.id}" style="${style}"><span>${esc(i.note || '（文字）')}</span></div>`;
+        const cls = ['pin', L ? 'lead' : '', tcls(i), i.id === moveId ? 'moving' : '', i.id === focusId ? 'focus' : '', i.id === paneId ? 'sel' : ''].join(' ');
+        const style = `left:${n01(L ? i.lx : i.x) * 100}%;top:${n01(L ? i.ly : i.y) * 100}%;--c:${markColor(i)}`;
+        if (i.type === 'text') return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.note || '（文字）')}</span></div>`;
         const c = cmtOf(i), n = pc[i.id];
-        return `<div class="${cls}" data-id="${i.id}" style="${style}"><span>${esc(i.code || '●')}</span>${n ? `<i class="pc">${n}</i>` : ''}${c ? `<div class="cmt">${esc(c)}</div>` : ''}</div>`;
+        return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.code || '●')}</span>${n ? `<i class="pc">${n}</i>` : ''}${c ? `<div class="cmt">${esc(c)}</div>` : ''}</div>`;
       }).join('');
     $('#chips').innerHTML = STATUSES.map((s) => {
       const n = items.filter((i) => isDoor(i) && (i.status || 'todo') === s.v).length;
@@ -1046,7 +1051,7 @@ async function viewDrawing(id, q, stale) {
         if (a === 'full') { pane.flush(); go(`#/i/${cur.id}`); }
         if (a === 'move') startMove(cur.id);
         if (a === 'del') {
-          if (!(await confirmSheet(`「${cur.code || '(番号なし)'}」と写真を削除します。`))) return;
+          if (!(await confirmSheet(`「${cur.code || '(番号なし)'}」と写真を削除します。${await sharedNote(cur.projectId)}`))) return;
           await deleteItem(cur.id);
           items = items.filter((i) => i.id !== cur.id);
           closePane();
@@ -1318,7 +1323,7 @@ function itemPane(it, host, opt) {
       const l = memo ? photos : photos.filter((ph) => phStage(ph) === g.v), box = q(`[data-ph="${g.v}"]`);
       q(`[data-cnt="${g.v}"]`).textContent = l.length || '';
       box.innerHTML = l.length
-        ? l.map((ph) => `<button class="ph" data-id="${ph.id}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${boardOn(ph) ? `<i class="bd-tag ${ph.board.style === 'green' ? 'g' : ''}">黒板</i>` : ''}${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
+        ? l.map((ph) => `<button class="ph" data-id="${esc(ph.id)}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${boardOn(ph) ? `<i class="bd-tag ${ph.board.style === 'green' ? 'g' : ''}">黒板</i>` : ''}${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
         : `<div class="ph-empty">まだありません</div>`;
       box.querySelectorAll('.ph').forEach((b) => {
         b.onclick = () => openPhoto(photos.find((p) => p.id === b.dataset.id), () => { renderPhotos(); opt.onPhotos?.(); });
@@ -1397,7 +1402,7 @@ function itemPane(it, host, opt) {
 }
 
 async function removeItem(it) {
-  if (!(await confirmSheet(`「${it.code || '(符号なし)'}」と写真を削除します。`))) return;
+  if (!(await confirmSheet(`「${it.code || '(符号なし)'}」と写真を削除します。${await sharedNote(it.projectId)}`))) return;
   await deleteItem(it.id);
   toast('削除しました');
   goBack(`#/d/${it.drawingId}`);
@@ -1618,13 +1623,13 @@ async function viewReport(pid, stale) {
       return `<section class="r-drawing">
         <h2>${esc(d.name)} <small>${its.length} 件</small></h2>
         <div class="r-plan"><img src="${objUrl(d.blob)}" alt="">
-          ${(() => { const all = allItems.filter((i) => i.drawingId === d.id); return (all.some(hasLead) ? `<svg class="leads" viewBox="0 0 ${d.width} ${d.height}" preserveAspectRatio="none">${all.filter(hasLead).map((i) => `<line x1="${i.x * d.width}" y1="${i.y * d.height}" x2="${i.lx * d.width}" y2="${i.ly * d.height}" stroke="${markColor(i)}"/>`).join('')}</svg>` : '')
-            + all.map((i) => `<div class="r-pin ${hasLead(i) ? 'lead' : ''} ${i.type ? 't-' + i.type : ''}" style="left:${(hasLead(i) ? i.lx : i.x) * 100}%;top:${(hasLead(i) ? i.ly : i.y) * 100}%;--c:${markColor(i)}">${esc(i.type === 'text' ? i.note : i.code || '●')}${cmtOf(i) ? `<div class="cmt">${esc(cmtOf(i))}</div>` : ''}</div>`).join(''); })()}
+          ${(() => { const all = allItems.filter((i) => i.drawingId === d.id); return (all.some(hasLead) ? `<svg class="leads" viewBox="0 0 ${+d.width || 1} ${+d.height || 1}" preserveAspectRatio="none">${all.filter(hasLead).map((i) => `<line x1="${n01(i.x) * d.width}" y1="${n01(i.y) * d.height}" x2="${n01(i.lx) * d.width}" y2="${n01(i.ly) * d.height}" stroke="${markColor(i)}"/>`).join('')}</svg>` : '')
+            + all.map((i) => `<div class="r-pin ${hasLead(i) ? 'lead' : ''} ${tcls(i)}" style="left:${n01(hasLead(i) ? i.lx : i.x) * 100}%;top:${n01(hasLead(i) ? i.ly : i.y) * 100}%;--c:${markColor(i)}">${esc(i.type === 'text' ? i.note : i.code || '●')}${cmtOf(i) ? `<div class="cmt">${esc(cmtOf(i))}</div>` : ''}</div>`).join(''); })()}
         </div>
         ${its.map((i) => `<article class="r-item">
           <div class="r-item-head"><b>${esc(i.code || '(符号なし)')}</b><span class="st" style="--c:${statusOf(i.status).color}">${statusOf(i.status).label}</span></div>
           <div class="r-item-body">
-            <canvas class="r-crop" data-item="${i.id}" data-drawing="${d.id}"></canvas>
+            <canvas class="r-crop" data-item="${esc(i.id)}" data-drawing="${esc(d.id)}"></canvas>
             <table>${FIELDS.filter((f) => !f.status && !f.check && f.k !== 'code' && i[f.k]).map((f) => `<tr><th>${f.label}</th><td>${esc(i[f.k]).replace(/\n/g, '<br>')}</td></tr>`).join('')}
               <tr><th>更新</th><td>${fmtDate(i.updatedAt)}</td></tr></table>
           </div>
@@ -1680,7 +1685,7 @@ async function reportPdfDialog(p) {
         ${REPORT_FILTERS.map((f) => `<option value="${f.v}" ${o.filter === f.v ? 'selected' : ''}>${f.label}</option>`).join('')}</select></label>
     </div>
     <div class="fld full"><span>図面（フロア）※ 並び順は図面一覧の「⋯」で変更</span><div class="checks">
-      ${drawings.map((d) => `<label class="check"><input type="checkbox" name="d" value="${d.id}" ${o.drawings.includes(d.id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`).join('')}
+      ${drawings.map((d) => `<label class="check"><input type="checkbox" name="d" value="${esc(d.id)}" ${o.drawings.includes(d.id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`).join('')}
     </div></div>
     <div class="row"><button type="button" class="btn" data-cancel>キャンセル</button><button class="btn primary">PDFを作成</button></div>
   </form>`);
@@ -1717,6 +1722,7 @@ async function buildReportPdf(p, drawings, opts) {
     });
   const d0 = new Date();
   const date = `${d0.getFullYear()}年${d0.getMonth() + 1}月${d0.getDate()}日`;
+  let small = 0;   // 元の写真を取ってこられず、小さい見本で入れた枚数
   try {
     toast('PDFを作成中…', 0);
     const { blob, pageCount } = await makeReportPdf({
@@ -1725,13 +1731,13 @@ async function buildReportPdf(p, drawings, opts) {
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
       STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMark, loadImageFromBlob,
-      photosOf: async (itemId) => { const l = sortPhotos(await db.by('photos', 'itemId', itemId)); for (const ph of l) { if (!ph.blob) ph.blob = await photoBlob(ph, true); if (boardOn(ph)) ph.blob = await boardedBlob(ph, ph.blob); } return l; },
+      photosOf: async (itemId) => { const l = sortPhotos(await db.by('photos', 'itemId', itemId)); for (const ph of l) { if (!ph.blob) { ph.blob = await photoBlob(ph, true); if (ph.blob === ph.thumb) small++; } if (boardOn(ph)) ph.blob = await boardedBlob(ph, ph.blob); } return l; },
       phStageLabel,
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
     toast('', 1);
     const name = `${p.name}_${opts.title}_${dateStamp()}.pdf`;
     const mb = (blob.size / 1024 / 1024).toFixed(1);
-    const a = await actionSheet(`PDFができました（${pageCount} ページ・${mb}MB）`, [
+    const a = await actionSheet(`PDFができました（${pageCount} ページ・${mb}MB）${small ? `　※ 元の写真を取ってこられなかった ${small} 枚は、小さい写真で入っています（電波のある所で作り直すと、きれいに入ります）` : ''}`, [
       { label: 'プレビュー', value: 'view' },
       { label: '保存・共有（メール・ファイル・AirDrop など）', value: 'share' },
     ]);
@@ -1774,19 +1780,27 @@ async function exportBackup(project) {
   try {
     toast('バックアップを作成中…', 0);
     const out = { app: 'genba-pin', version: 1, exportedAt: Date.now(), data: {} };
+    let small = 0;   // 元の写真を取ってこられず、小さい見本しか入らない枚数
     for (const s of ['projects', 'drawings', 'items', 'photos']) {
       let rows = await db.all(s);
       if (project) rows = rows.filter((r) => (s === 'projects' ? r.id === project.id : r.projectId === project.id));
       out.data[s] = [];
       for (const r of rows) {
-        if (s === 'photos' && !r.blob) r.blob = await photoBlob(r, true);   // 元の写真が端末になければ取ってくる
+        if (s === 'photos' && !r.blob) {   // 元の写真が端末になければ取ってくる。取れないときは見本だけ（見本を元の写真として入れない）
+          const b = await photoBlob(r, true);
+          if (b && b !== r.thumb) r.blob = b; else small++;
+        }
         const o = { ...r };
-        for (const k of ['_etag', '_dirty', '_blobDone', 'cloud']) delete o[k];
+        for (const k of ['_etag', '_dirty', '_blobDone', '_base', 'cloud']) delete o[k];
         for (const k of ['blob', 'thumb']) if (o[k] instanceof Blob) o[k] = { __blob: await blobToDataUrl(o[k]) };
         out.data[s].push(o);
       }
     }
     const name = `${project ? project.name : 'LOCKSMITH GATE 全データ'}_backup_${dateStamp()}.json`;
+    if (small) {
+      toast('', 1);
+      if (!(await confirmSheet(`元の写真を取ってこられなかった写真が ${small} 枚あります（電波がない・ログインが切れている など）。この ${small} 枚は、小さい見本だけがバックアップに入ります。電波のある所でやり直すと、元の写真が入ります。`, 'このまま作る'))) return;
+    }
     toast('保存先を選んでください');
     await shareOrDownload(new Blob([JSON.stringify(out)], { type: 'application/json' }), name);
   } catch (e) {
@@ -1805,8 +1819,13 @@ async function importBackup() {
     if (!(await confirmSheet(`${n} 件の現場を復元します。同じデータがある場合は上書きされます。`, '復元する'))) return toast('', 1);
     for (const s of ['projects', 'drawings', 'items', 'photos']) {
       const rows = [];
-      for (const r of json.data[s] || []) {
-        for (const k of ['blob', 'thumb']) if (r[k]?.__blob) r[k] = await (await fetch(r[k].__blob)).blob();
+      for (const raw of json.data[s] || []) {
+        const r = cloud.clean(s, raw);   // 形を確かめる（おかしなものは入れない）
+        if (!r) continue;
+        for (const k of ['blob', 'thumb']) if (typeof raw[k]?.__blob === 'string' && raw[k].__blob.startsWith('data:image/')) r[k] = await (await fetch(raw[k].__blob)).blob();
+        // バックアップに元の写真が入っていないときは、この端末にある写真を残す
+        if ((s === 'photos' || s === 'drawings') && !r.blob) { const cur = await db.get(s, r.id); if (cur?.blob) r.blob = cur.blob; if (!r.thumb && cur?.thumb) r.thumb = cur.thumb; }
+        if (s === 'drawings' && !r.blob) continue;
         rows.push(r);
       }
       await db.putMany(s, rows);
@@ -1822,6 +1841,10 @@ async function importBackup() {
 // ============================================================
 // 削除（関連データもまとめて）
 // ============================================================
+// OneDrive で共有している現場では、消すとほかの人の端末からも消えることを伝える
+async function sharedNote(projectId) {
+  return (await db.get('projects', projectId))?.cloud ? ' OneDrive につないだ現場なので、ほかの端末・ほかの人の画面からも消えます。' : '';
+}
 async function deleteItem(id) {
   for (const ph of await db.by('photos', 'itemId', id)) await db.del('photos', ph.id);
   await db.del('items', id);
