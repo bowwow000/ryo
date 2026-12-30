@@ -191,6 +191,13 @@ async function mockGraph(ctx) {
   const [dl] = await Promise.all([pg.waitForEvent('download', { timeout: 30000 }), pg.click('text=保存・共有')]);
   await dl.saveAs(A('report.pdf'));
 
+  // OneDrive につないだ現場で扉を消すときの案内
+  await pg.evaluate(async (pid) => { const db = await import('./db.js'); const o = await db.get('projects', pid); o.cloud = { provider: 'onedrive', driveId: 'x', folderId: 'fp', sub: {}, webUrl: '' }; await db.putRaw('projects', o); }, pid);
+  await pg.goto(BASE + '#/i/i_1F-4'); await pg.waitForSelector('.item-page .form');
+  await pg.evaluate(() => window.scrollTo(0, 99999));
+  await pg.click('[data-a=del]');
+  await shot('23_delshared', [['.sheet .btn.danger, .sheet-btn.danger', 1, 'in']], 500);
+
   // ログインしていないとき（別の入れ物で）
   const ctx2 = await b.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1.5, serviceWorkers: 'block', locale: 'ja-JP' });
   await ctx2.route(/graph\.microsoft\.com|login\.microsoftonline/, (r) => r.abort());

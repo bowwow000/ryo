@@ -64,7 +64,7 @@ bash tools/test/run.sh r6j      # 名前で絞る
 
 画像がたくさんできるので、リポジトリの中では動かさない（`all.sh` は自分で作業用のフォルダに写す）。
 
-### `cad/` — 2D・3D（公開中の PDF と同じもの。2D は Ver. 0.57.3、3D は 0.33.0 の画面）
+### `cad/` — 2D・3D（公開中の PDF と同じもの。2D は Ver. 0.58.1、3D は 0.34.1 の画面）
 
 ```
 bash tools/manual/cad/all.sh         # 画面を撮って PDF を作る（1 分ほど）→ /tmp/lsc-manual/2d.pdf・3d.pdf
@@ -91,7 +91,7 @@ bash tools/manual/cad/all.sh text    # 撮り直さず、文だけ直したと�
 ### `gate/` — LOCKSMITH GATE（全部を最初から作る）
 
 ```
-bash tools/manual/gate/run.sh /tmp/gate-manual    # → /tmp/gate-manual/manual.pdf（19 ページ、1〜2 分）
+bash tools/manual/gate/run.sh /tmp/gate-manual    # → /tmp/gate-manual/manual.pdf（20 ページ、1〜2 分）
 ```
 
 - `run.sh` が順に動かす: アプリを `localhost:8123` で動かす（もう動いていればそのまま）→ `assets.py`（見本の図面 2 枚と扉の写真 4 枚。すべて絵で描いた架空のもの）→ `shoot.js`（タブレット横向き 1180×820 で画面の写真を撮り、番号の印の位置を `marks.json` に書く。報告書 PDF も作る）→ 報告書の 4 ページを画像に → `build.js`（A4 横の PDF）

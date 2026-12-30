@@ -27,7 +27,7 @@ const one = (n, items, extra = '', w = 172) => `<div class="row">${tab(n, '', w)
 const pages = [
   page('現場一覧', 'アプリを開くと最初に出る画面です。「現場一覧 → 現場 → 図面 → 扉」の順に開いていきます。',
     one('01_home', [
-      [1, '？ 説明書', 'この説明書が開きます'],
+      [1, '説明書', 'この説明書が開きます'],
       [2, '☁ OneDrive', 'ログイン・同期・OneDrive の現場を開く'],
       [3, '⋯ メニュー', 'バックアップ・復元・使用容量'],
       [4, 'OneDrive の状態', 'ログイン中の名前と、最後に同期した時刻'],
@@ -167,7 +167,7 @@ const pages = [
   page('一覧で探す', '現場の「一覧」タブ。全部の扉が番号順に並びます。',
     `<div class="row2">${tab('13_list', '一覧', 128)}${tab('14_list_search', '「WC」で検索したところ', 128, [])}</div>
     ${ex([
-      [1, '検索', '符号・室名・品番・メモの言葉で探す'],
+      [1, '検索', '符号・室名・品番・メモの言葉で探す。「要是正」など、状態の名前でも探せる'],
       [2, '状態で絞り込む', '「要是正」を押すと、直す扉だけが並ぶ'],
       [3, '扉', '押すとその扉の画面が開く。右に状態と写真の枚数'],
     ], 'cols')}`),
@@ -203,7 +203,8 @@ const pages = [
       [4, '一覧を CSV で出力', 'Excel で開ける一覧表'],
       [5, 'この現場をバックアップ', '1 つの現場だけを書き出す。別の人や別の機器に渡すときにも'],
     ], 'cols')}
-    <div class="warn">機種変更の前と、現場が終わったときは必ずバックアップを取ってください。</div>`),
+    <div class="note" style="margin-top:2mm">「元の写真を取ってこられなかった写真が ○ 枚あります」と出たら「キャンセル」を押し、電波のある所でもう一度作ります。そのまま作ると、小さい見本だけが入ります。</div>
+    <div class="warn" style="margin-top:2mm">機種変更の前と、現場が終わったときは必ずバックアップを取ってください。</div>`),
 
   page('OneDrive で共有する', '現場を OneDrive に置くと、パソコン・タブレット・スマホや、何人かで同じ現場を見て直せます。',
     `<div class="row2">${tab('22_nolog', 'ログインしていないとき', 128)}${tab('21_cloudmenu', '「☁」を押したところ', 128, [[2, 2]])}</div>
@@ -217,10 +218,25 @@ const pages = [
       <ul class="dots">
         <li>ログインしていない・ログインが切れたときは、どの画面でも上に黄色い帯が出る</li>
         <li>つながっている間は自動で同期。電波がない間の変更は、戻ってから送られる</li>
-        <li>同じ扉を 2 人で同時に直すと、あとから直した方が残る</li>
+        <li>同じ現場がもう OneDrive にあるときは、2 つに分かれず、そこへ合わさる</li>
         <li>写真は、開いたときに元の画像を取ってくる。現場の「⋯」→「この端末の写真の容量を空ける」で、送り終えた写真を機器から消せる（OneDrive には残る）</li>
       </ul>
     </div>`),
+
+  page('何人かで同じ現場を使うとき', 'OneDrive につないだ現場は、ほかの人の画面にも同じ内容が出ます。直し方と消し方の決まりです。',
+    `<div class="row">${tab('23_delshared', '扉を消すときの案内', 150)}<div class="side">
+      <h4>同じ扉を 2 人が直したとき</h4>
+      <table class="t">
+        <tr><th>別々の欄</th><td>両方残る。1 人が「メーカー」、もう 1 人が「状態」を直したときなど</td></tr>
+        <tr><th>同じ欄</th><td>あとから直した方が残る</td></tr>
+      </table>
+      <h4>消すとき</h4>
+      <table class="t">
+        <tr><th>図面・扉・写真</th><td>ほかの端末・ほかの人の画面からも消える。図面と扉は、消す前に案内が出る（<b>1</b>）</td></tr>
+        <tr><th>現場</th><td>「この端末から外す」になる。OneDrive とほかの人の画面には残る</td></tr>
+      </table>
+    </div></div>
+    <div class="note">電波がない所で直した分は、電波が戻ってから、同じ決まりで合わさります。ログインの続きも残るので、入り直しはいりません。</div>`),
 
   page('アプリとして入れる・困ったとき', '',
     `<div class="two">
@@ -247,6 +263,8 @@ const pages = [
           <tr><td>GATE の位置を間違えた</td><td>扉の画面の「図面上の位置を変更」</td></tr>
           <tr><td>GATE が重なって見にくい</td><td>番号の札をつかんで、空いている所へ動かす</td></tr>
           <tr><td>報告書のフロアの順番が違う</td><td>図面の「⋯」→「前へ移動」「後ろへ移動」</td></tr>
+          <tr><td>「OneDrive の別のフォルダとつながっています」と出る</td><td>同じ現場のフォルダが OneDrive に 2 つある。使わない方を OneDrive で消す</td></tr>
+          <tr><td>図面の日本語が消えている</td><td>前の版で取り込んだ図面は、PDF を取り込み直す</td></tr>
           <tr><td>新しい機能が出てこない</td><td>アプリを閉じて開き直す。自動で新しい版になる</td></tr>
         </table>
       </div>
@@ -274,7 +292,7 @@ const css = fs.readFileSync(path.join(__dirname, 'base.css'), 'utf8') + `
 `;
 const toc = pages.map((p, i) => `<tr><td class="no">${i + 1}</td><td>${p.title}</td><td class="pg">${i + 2}</td></tr>`).join('');
 const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>LOCKSMITH GATE 図解説明書</title><style>${css}
-.toc td { padding: 1.5mm 2mm; font-size: 10pt; }
+.toc td { padding: 1.3mm 2mm; font-size: 10pt; }
 </style></head><body>
 <div class="pg-wrap"><div class="cover">
   <div class="l"><img src="${img(path.join(REPO, 'gate/logo.png'))}">

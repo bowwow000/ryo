@@ -456,7 +456,7 @@ async function viewHome(stale) {
   const [projects, allItems] = await Promise.all([db.all('projects'), db.all('items')]);
   if (stale()) return;
   const items = doorsOf(allItems);
-  setBar({ title: '現場一覧', actions: [{ label: '？ 説明書', cls: 'pill', onClick: openManual }, ...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
+  setBar({ title: '現場一覧', actions: [{ label: '説明書', cls: 'pill', onClick: openManual }, ...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
   projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const cnt = {};
   items.forEach((i) => {
