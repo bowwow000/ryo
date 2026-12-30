@@ -176,6 +176,7 @@ function drawCover(pg, o, deps) {
   const cols = [{ label: '図面', w: 219 }, { label: '件数', w: 50, align: 'center' }, ...S.map((s) => ({ label: s.label, w: 50, align: 'center' }))];
   let total = 0;
   const sum = S.map(() => 0);
+  const devs = o.sections.flatMap((x) => x.devs || []);
   const rows = o.sections.map(({ d, its }) => {
     total += its.length;
     return [d.name, String(its.length), ...S.map((s, i) => {
@@ -188,12 +189,29 @@ function drawCover(pg, o, deps) {
   const tw = cols.reduce((a, c) => a + c.w, 0);
   ctx.font = font(11, true);
   ctx.fillStyle = '#111';
-  ctx.fillText('集計', (w - tw) / 2, 372);
+  ctx.fillText(devs.length ? '集計（扉）' : '集計', (w - tw) / 2, 372);
   table(ctx, (w - tw) / 2, 392, cols, rows, { rowH: 20, headH: 20, size: 9 });
+  let y = 392 + 20 * (rows.length + 1) + 8;
+  if (devs.length) {
+    // 機器は種類ごとに数える。紙に入りきらないときは合計だけ
+    const line1 = (name, l, bold) => [{ text: name, bold }, { text: String(l.length), bold }, ...S.map((s) => {
+      const n = l.filter((it) => (it.status || 'todo') === s.v).length;
+      return bold ? { text: String(n), bold } : n ? { text: String(n), color: s.v === 'todo' ? '#333' : s.color } : '—';
+    })];
+    const kinds = [...new Set(devs.map((i) => i.kind || '（種類なし）'))];
+    let dr = kinds.map((k) => line1(k, devs.filter((i) => (i.kind || '（種類なし）') === k)));
+    if (y + 34 + 20 * (dr.length + 2) > pg.h - M - 24) dr = [];
+    dr.push(line1('合計', devs, true));
+    ctx.font = font(11, true);
+    ctx.fillStyle = '#111';
+    ctx.fillText('集計（機器）', (w - tw) / 2, y + 12);
+    table(ctx, (w - tw) / 2, y + 32, [{ label: '種類', w: 219 }, ...cols.slice(1)], dr, { rowH: 20, headH: 20, size: 9 });
+    y += 32 + 20 * (dr.length + 1) + 8;
+  }
   if (o.filterLabel) {
     ctx.font = font(8.5);
     ctx.fillStyle = '#666';
-    ctx.fillText(`※ 対象: ${o.filterLabel}`, (w - tw) / 2, 392 + 20 * (rows.length + 1) + 8);
+    ctx.fillText(`※ 対象: ${o.filterLabel}`, (w - tw) / 2, y);
   }
 }
 
@@ -238,12 +256,27 @@ function drawList(pg, rows, deps) {
   }), { rowH: 20, headH: 20, size: 8.5 });
 }
 
+function drawDevList(pg, rows, deps) {
+  const cols = [
+    { label: '番号', w: 50 }, { label: '種類', w: 92 }, { label: 'メーカー・型番', w: 110 }, { label: '場所', w: 104 },
+    { label: 'つながる扉', w: 70 }, { label: 'メモ', w: 69 }, { label: '状態', w: 44, align: 'center' },
+  ];
+  table(pg.ctx, M, TOP, cols, rows.map((it) => {
+    const st = deps.statusOf(it.status);
+    return [
+      { text: it.code || '(番号なし)', bold: true }, it.kind, [it.maker, it.model].filter(Boolean).join(' '), it.room, it._links,
+      String(it.note || '').replace(/\s*\n\s*/g, ' '), { text: st.label, color: st.v === 'todo' ? '#555' : st.color },
+    ];
+  }), { rowH: 20, headH: 20, size: 8.5 });
+}
+
 async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
   const st = deps.statusOf(it.status);
   // 見出し
   ctx.fillStyle = '#111';
   ctx.font = font(14, true);
-  const code = it.code || '(符号なし)';
+  const dev = deps.isDev(it);
+  const code = it.code || (dev ? '(番号なし)' : '(符号なし)');
   ctx.fillText(code, x, y);
   let hx = x + ctx.measureText(code).width + 10;
   hx += pill(ctx, hx, y + 1, st.label, st.color, 8.5) + 10;
@@ -271,17 +304,26 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
   const tx = x + L.cropW + 10;
   const tw = w - L.cropW - 10;
   const dims = [it.w && `W${it.w}`, it.h && `H${it.h}`, it.t && `t${it.t}`].filter(Boolean).join(' × ');
-  const rows = [
+  const mm = [it.maker, it.model].filter(Boolean).join(' ');
+  // 行 = [見出し, 中身, 折り返してよい行数]
+  const rows = dev ? [
+    ['種類', it.kind],
+    ['メーカー・型番', mm],
+    ['場所', it.room],
+    ['つながる扉', it._links, 3],
+  ] : [
     ['種別 / 開き方', [it.kind, it.openType].filter(Boolean).join(' / ')],
-    ['寸法 (mm)', dims],
-    ['防火', it.fire],
-    ['メーカー・品番', [[it.maker, it.model].filter(Boolean).join(' '), it.bs && `BS${it.bs}`].filter(Boolean).join(' / ')],
+    // 機器があるときは、メモの場所がせまくならないように、寸法と防火を 1 行にする
+    ...(it._links ? [['寸法 / 防火', [dims, it.fire && (it.fire === 'なし' ? '防火なし' : it.fire)].filter(Boolean).join(' / ')], ['この扉の機器', it._links]] : [['寸法 (mm)', dims], ['防火', it.fire]]),
+    ['メーカー・品番', [mm, it.bs && `BS${it.bs}`].filter(Boolean).join(' / ')],
     ['変更予定', [it.newLock, it.newBs && (it.newBs === '同じ' ? 'BS 同じ' : `BS${it.newBs}`), it.newNote].filter(Boolean).join(' / ')],
     ['その他金物', it.otherHw],
   ];
-  const rh = 17;
   let ry = by;
-  for (const [k, v] of rows) {
+  for (const [k, v, n = 1] of rows) {
+    ctx.font = font(8.5);
+    const ls = n > 1 ? wrap(ctx, v || '—', tw - 80, n) : [fitText(ctx, v || '—', tw - 80)];
+    const rh = 17 + (ls.length - 1) * 11;
     ctx.fillStyle = '#f1f3f5';
     ctx.fillRect(tx, ry, 72, rh);
     ctx.font = font(8, true);
@@ -289,7 +331,7 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
     ctx.fillText(k, tx + 4, ry + 4.5);
     ctx.font = font(8.5);
     ctx.fillStyle = '#111';
-    ctx.fillText(fitText(ctx, v || '—', tw - 80), tx + 77, ry + 4);
+    ls.forEach((l, i) => ctx.fillText(l, tx + 77, ry + 4 + i * 11));
     ry += rh;
     line(ctx, tx, ry, tx + tw, ry, '#ddd', 0.5);
   }
@@ -403,7 +445,7 @@ function buildPdf(pages, title) {
 
 // ------------------------------------------------------------
 // 公開関数
-// o = { project, sections: [{ d, its, siblings }], title, author, date, footer,
+// o = { project, sections: [{ d, its（扉）, devs（機器）, siblings, extra（メモ・文字）}], title, author, date, footer,
 //       cover, plan, list, detail, perPage(1|2), photos(bool), filterLabel }
 // deps = { STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, loadImageFromBlob, photosOf(itemId) }
 // ------------------------------------------------------------
@@ -416,8 +458,11 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
     if (o.list && sec.its.length) {
       for (let i = 0; i < sec.its.length; i += LIST_ROWS) plan.push({ type: 'list', sec, rows: sec.its.slice(i, i + LIST_ROWS) });
     }
+    const devs = sec.devs || [];
+    if (o.list) for (let i = 0; i < devs.length; i += LIST_ROWS) plan.push({ type: 'devlist', sec, rows: devs.slice(i, i + LIST_ROWS) });
     if (o.detail) {
-      for (let i = 0; i < sec.its.length; i += o.perPage) plan.push({ type: 'detail', sec, its: sec.its.slice(i, i + o.perPage) });
+      const all = [...sec.its, ...devs];
+      for (let i = 0; i < all.length; i += o.perPage) plan.push({ type: 'detail', sec, its: all.slice(i, i + o.perPage) });
     }
   }
   if (!plan.length) throw new Error('出力する内容がありません');
@@ -437,8 +482,12 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
       pg.ctx.fillText(`${i + 1} / ${plan.length}`, pg.w - M, pg.h - M + 9);
       pg.ctx.textAlign = 'left';
     } else if (p.type === 'plan') {
-      await drawPlan(pg, p.sec.d, p.sec.its, deps, p.sec.extra);
-      frame(pg, { title: `${p.sec.d.name}　配置図`, right: `${p.sec.its.length} 件`, ...meta });
+      const dn = p.sec.devs?.length || 0;
+      await drawPlan(pg, p.sec.d, [...p.sec.its, ...(p.sec.devs || [])], deps, p.sec.extra);
+      frame(pg, { title: `${p.sec.d.name}　配置図`, right: dn ? `扉 ${p.sec.its.length} 件・機器 ${dn} 件` : `${p.sec.its.length} 件`, ...meta });
+    } else if (p.type === 'devlist') {
+      drawDevList(pg, p.rows, deps);
+      frame(pg, { title: `${p.sec.d.name}　機器一覧表`, right: `${p.sec.devs.length} 件`, ...meta });
     } else if (p.type === 'list') {
       drawList(pg, p.rows, deps);
       frame(pg, { title: `${p.sec.d.name}　一覧表`, right: `${p.sec.its.length} 件`, ...meta });
