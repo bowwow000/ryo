@@ -2,7 +2,7 @@
 // 各ページを画像（キャンバス）として描き、それを並べた PDF ファイルを作る。
 // 日本語フォントを埋め込まなくても端末の文字がそのまま使えるので、ファイルが軽く確実。
 
-import { swingOf, drawSwing } from './swing.js';
+import { swingOf, swingAfter, drawSwing } from './swing.js';
 
 const A4 = { w: 595.28, h: 841.89 }; // pt
 const K = 2;                          // 1pt あたりのピクセル数（約144dpi）
@@ -343,7 +343,7 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
   const tw = w - L.cropW - 10;
   const dims = [it.w && `W${it.w}`, it.h && `H${it.h}`, it.t && `t${it.t}`].filter(Boolean).join(' × ');
   const mm = [it.maker, it.model].filter(Boolean).join(' ');
-  const sw = dev ? null : swingOf(it);
+  const sw = dev ? null : swingOf(it), chg = dev ? null : swingAfter(it), aft = chg && swingOf(chg);   // aft = 施工で変わる扉の、変更後の向き
   // 行 = [見出し, 中身, 折り返してよい行数, 右に入れる図]
   const rows = dev ? [
     ['種類', it.kind],
@@ -353,17 +353,22 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
   ] : [
     ['種別 / 開き方', [[it.kind, it.openType].filter(Boolean).join(' / '), sw?.text].filter(Boolean).join('\n'), 3, sw],
     // 機器や開く向きの図があるときは、メモの場所がせまくならないように、寸法と防火を 1 行にする
-    ...(it._links || sw ? [['寸法 / 防火', [dims, it.fire && (it.fire === 'なし' ? '防火なし' : it.fire)].filter(Boolean).join(' / ')], ...(it._links ? [['この扉の機器', it._links]] : [])] : [['寸法 (mm)', dims], ['防火', it.fire]]),
+    ...(it._links || sw || aft ? [['寸法 / 防火', [dims, it.fire && (it.fire === 'なし' ? '防火なし' : it.fire)].filter(Boolean).join(' / ')], ...(it._links ? [['この扉の機器', it._links]] : [])] : [['寸法 (mm)', dims], ['防火', it.fire]]),
     ['メーカー・品番', [mm, it.bs && `BS${it.bs}`].filter(Boolean).join(' / ')],
-    ['変更予定', [it.newLock, it.newBs && (it.newBs === '同じ' ? 'BS 同じ' : `BS${it.newBs}`), it.newNote].filter(Boolean).join(' / ')],
+    ['変更予定', [aft && `開く向きを変更：${aft.text}`, [it.newLock, it.newBs && (it.newBs === '同じ' ? 'BS 同じ' : `BS${it.newBs}`), it.newNote].filter(Boolean).join(' / ')].filter(Boolean).join('\n'), aft ? 4 : 1, aft],
     ['その他金物', it.otherHw],
   ];
-  let ry = by;
-  for (const [k, v, n = 1, fig] of rows) {
-    const fw = fig ? 62 : 0;   // 開く向きの図の幅
+  // 変更後の図も入る扉は、メモが 2 行入る高さまで枠をのばす
+  let boxH = L.cropH;
+  const lay = rows.map(([k, v, n = 1, fig]) => {
     ctx.font = font(8.5);
-    const ls = n > 1 ? wrap(ctx, v || '—', tw - 80 - fw, n) : [fitText(ctx, v || '—', tw - 80)];
-    const rh = Math.max(17 + (ls.length - 1) * 11, fig ? 38 : 0);
+    const fw = fig ? 62 : 0;   // 開く向きの図の幅
+    const ls = n > 1 ? wrap(ctx, String(v || '').trim() || '—', tw - 80 - fw, n) : [fitText(ctx, v || '—', tw - 80)];
+    return { k, ls, fig, fw, rh: Math.max(17 + (ls.length - 1) * 11, fig ? 38 : 0) };
+  });
+  if (aft) boxH = Math.max(boxH, lay.reduce((a, r) => a + r.rh, 0) + 29);
+  let ry = by;
+  for (const { k, ls, fig, fw, rh } of lay) {
     ctx.fillStyle = '#f1f3f5';
     ctx.fillRect(tx, ry, 72, rh);
     ctx.font = font(8, true);
@@ -377,7 +382,7 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
     line(ctx, tx, ry, tx + tw, ry, '#ddd', 0.5);
   }
   // メモ
-  const memoH = L.cropH - (ry - by);
+  const memoH = boxH - (ry - by);
   if (memoH > 14) {
     ctx.fillStyle = '#f1f3f5';
     ctx.fillRect(tx, ry, 72, memoH);
@@ -390,12 +395,12 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
     lines.forEach((l, i) => ctx.fillText(l, tx + 77, ry + 4 + i * 11));
   }
   ctx.strokeStyle = '#aaa';
-  ctx.strokeRect(tx, by, tw, L.cropH);
-  line(ctx, tx + 72, by, tx + 72, by + L.cropH, '#ddd', 0.5);
+  ctx.strokeRect(tx, by, tw, boxH);
+  line(ctx, tx + 72, by, tx + 72, by + boxH, '#ddd', 0.5);
 
   // 写真
   if (!photos) return;
-  const py = by + L.cropH + 10;
+  const py = by + boxH + 10;
   const gap = 6;
   const cw = (w - gap * (L.cols - 1)) / L.cols;
   const max = L.cols * L.rows;

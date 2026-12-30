@@ -513,4 +513,8 @@ body.nolog #bar { padding-bottom: 30px; }
 .swing-cur svg { flex: 0 0 140px; width: 140px; }
 .swing-cur > div { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }
 .swing-cur b { font-size: 14px; line-height: 1.45; }
+.swing-chg { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.swing-chg > span { font-size: 12px; color: var(--sub); font-weight: 600; margin-right: auto; }
+.swing-chg .chip { min-height: 38px; padding: 6px 14px; }
+.swing:disabled { opacity: .45; }
 .r-swing svg { display: block; width: 130px; height: auto; margin-bottom: 2px; }
