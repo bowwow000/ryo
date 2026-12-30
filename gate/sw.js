@@ -1,9 +1,9 @@
 // オフライン対応（アプリ本体をキャッシュ）
-const VERSION = 'v37';
+const VERSION = 'v39';
 // 旧版（/ryo/ 直下にあったころ）の genba-pin-* とは別の名前にする（同じサイトでキャッシュを共有するため）
 const CACHE = `gate-${VERSION}`;
 const SHELL = [
-  './', './index.html', './styles.css', './app.js', './db.js', './cloud.js', './report-pdf.js', './manifest.webmanifest',
+  './', './index.html', './styles.css', './app.js', './db.js', './cloud.js', './cloud-common.js', './cloud-onedrive.js', './cloud-google.js', './cloud-dropbox.js', './report-pdf.js', './day-report.js', './manifest.webmanifest',
   './logo.png', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './vendor/pdfjs/pdf.min.js', './vendor/pdfjs/pdf.worker.min.js',
 ];

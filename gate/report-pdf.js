@@ -548,3 +548,5 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
   }
   return { blob: buildPdf(pages, `${o.project.name} ${o.title}`), pageCount: pages.length };
 }
+
+export { A4, M, font, newPage, fitText, wrap, line, pill, drawContain, buildPdf };
