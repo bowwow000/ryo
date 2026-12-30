@@ -109,3 +109,5 @@ dialog table { border-collapse: collapse; width: 100%; } dialog td { padding: 4p
 #cv, #viewcube, #browser, #tl, #tabs3, #menu { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #menu.held { pointer-events: none; } #menu { max-height: calc(100dvh - 12px); max-width: calc(100vw - 12px); }
 @media (pointer: coarse) { #menu { font-size: 14px; } #menu button { padding: 9px 12px; } #menu kbd:not(.on) { display: none; } }
+/* テンプレートの寸法の確かさの印（geom.js の tplBadge） */
+i.est { font-style: normal; font-size: 11px; line-height: 1.5; padding: 0 5px; border-radius: 3px; white-space: nowrap; background: #fff1dc; color: #8a4300; } i.est.need { background: #fde4e1; color: #b3261e; }

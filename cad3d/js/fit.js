@@ -40,7 +40,7 @@ function initialState() {
 function fromTemplate(id) {
   const t = TPL.find((x) => x.id === id);
   const rim = P.templateRim(t);
-  return { name: t.name, src: id, ...(rim && { rim }), ...(t.cyl && { cyl: t.cyl, align: 'cyl' }), profile: P.templateProfile(t), t: P.templateThickness(t), memo: [t.material ? '' : '板厚は図面になく仮の 1.5', t.memo].filter(Boolean).join('。') };
+  return { name: t.name, src: id, ...(rim && { rim }), ...(t.cyl && { cyl: t.cyl, align: 'cyl' }), profile: P.templateProfile(t), t: P.templateThickness(t), memo: [t.material ? '' : '板厚は図面になく仮の 1.5', tplMemo(t)].filter(Boolean).join('。') };
 }
 function addPlate(s, part, face) {
   const p = { id: s.seq++, on: true, face, align: 'none', hole: 0, dx: 0, dy: 0, ...part };
@@ -556,7 +556,7 @@ function renderPanel(checks) {
       ${p.from ? `<div class="row"><span>向き</span><button data-act="turn" data-i="${i}">90° 回す</button>${p.mesh || !hasCsk(p) ? `<button data-act="flip" data-i="${i}" title="扉に当てる面を反対にする">裏返す</button>` : ''}</div>` : ''}
       ${p.face === 'free' ? '' : `${p.cyl ? '' : `<div class="row"><span>合わせる</span><select data-align="${i}"><option value="none">中央に置く</option>${hs.map((h, j) => (h.csk || (h.d < 20 && j !== p.hole && hs.some((q) => q.d >= 20)) ? '' : roles.map(([a, l]) => `<option value="${a}:${j}" ${p.align === a && p.hole === j ? 'selected' : ''}>${l} ← ${esc(h.label)}（高さ ${fmtNum(h.y, 1)}）</option>`).join(''))).join('')}</select></div>`}
       ${num(k + '.dx', 'ずらす 横（＋で先端へ）')}${num(k + '.dy', 'ずらす 高さ')}`}
-      ${p.memo ? `<p class="note">※ ${esc(p.memo)}</p>` : ''}</div>`; }).join('')}
+      ${p.memo ? `<p class="note">${p.memo.includes('【') ? '' : '※ '}${esc(p.memo).replace(/【[^】]*】/, (m) => `<i class="est${m === EST_HEAD.要実測 ? ' need' : ''}">${m.slice(1, -1)}</i> `)}</p>` : ''}</div>`; }).join('')}
     <div class="btns"><button class="primary" data-act="tpl">＋ テンプレートから</button><button class="primary" data-act="from3d">＋ 3D のモデルから</button><button data-act="tabs">＋ 2D の図面から</button><button data-act="dxf">＋ DXF</button></div>
   </section>
   <section><h3>取付の確認</h3>
@@ -652,11 +652,11 @@ function tplDialog(old) {
   const cyl = !!old?.cyl, face = old && old.face !== 'free' ? old.face : 'out', all = old ? TPL.filter((t) => !!t.cyl === cyl && (!cyl || t.cyl.side === old.cyl.side)) : TPL, fit = cyl ? [] : fitTpls(face), fid = new Set(fit.map((t) => t.id));
   const mate = old && !cyl && old.face !== 'free' && st.plates.find((p) => p !== old && p.on && !p.cyl && p.face === (old.face === 'out' ? 'in' : 'out')), box = (c, t, on) => `<label class="opt"><input type="checkbox" class="${c}" ${on ? 'checked' : ''}> ${t}</label>`;
   dlg.innerHTML = `<h3>${old ? `「${esc(old.name)}」を別の品に替える` : 'テンプレートから板を追加'}</h3>${tplMakerSelect(all)}<input type="text" placeholder="絞り込み（例: AU、LA、90×250、φ38）" aria-label="絞り込み">
-    ${cyl ? '' : box('only', `${esc(caseOf().name)} の穴の位置に合うエスカッションだけ（${fit.length} 点）`, old && old.face !== 'free' && fit.length)}${mate ? box('both', `${old.face === 'out' ? '内側' : '外側'}の「${esc(mate.name)}」も同じ品に替える`, srcOf(mate) === srcOf(old)) : ''}<div class="grid"></div><button class="cancel">閉じる</button>`;
+    ${cyl ? '' : box('only', `${esc(caseOf().name)} の穴の位置に合うエスカッションだけ（${fit.length} 点）`, old && old.face !== 'free' && fit.length)}${mate ? box('both', `${old.face === 'out' ? '内側' : '外側'}の「${esc(mate.name)}」も同じ品に替える`, srcOf(mate) === srcOf(old)) : ''}<div class="grid"></div><p class="note">テンプレートは参考です。加工の前に、実際の図面や実物と照らし合わせてください。</p><button class="cancel">閉じる</button>`;
   const g = dlg.querySelector('.grid'), only = dlg.querySelector('.only'), text = dlg.querySelector('input[type=text]'), size = (o) => (o.type === 'circle' ? `φ${o.D}` : `${o.W}×${o.H}`);
   const hay = (t) => `${t.kind} ${t.name} ${t.code || ''} ${size(t.outline)} ${(t.features || []).map((f) => (f.d ? 'φ' + f.d : '')).join(' ')}`.toLowerCase();
   const relabel = tplFoldInit(g, dlg.querySelector('.tpl-fold'), () => !!text.value.trim() || !!only?.checked);
-  const list = () => { const w = text.value.toLowerCase().replace(/[x*]/g, '×').split(/\s+/).filter(Boolean), src = only?.checked && !tplEdit ? fit : all; g.innerHTML = tplGroups(src.filter((t) => tplMakerHit(t) && w.every((x) => hay(t).replace(/x/g, '×').includes(x))), (t) => `<button data-t="${t.id}" ${(old && srcOf(old)) === t.id ? 'class="now"' : ''}>${t.cyl ? cylSvg(t.cyl, 'width="120" height="120" ') : P.profileSVG(P.templateProfile(t))}<span>${esc(t.name)}<br>${size(t.outline)}${(old && srcOf(old)) === t.id ? '<br>（今の品）' : ''}</span></button>`, w.length > 0 || src === fit, 'display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;padding:8px 0') || `<p class="note">見つかりません${only?.checked ? '。「合うエスカッションだけ」のチェックを外すと、ほかの品も出ます' : ''}</p>`; relabel(); };
+  const list = () => { const w = text.value.toLowerCase().replace(/[x*]/g, '×').split(/\s+/).filter(Boolean), src = only?.checked && !tplEdit ? fit : all; g.innerHTML = tplGroups(src.filter((t) => tplMakerHit(t) && w.every((x) => hay(t).replace(/x/g, '×').includes(x))), (t) => `<button data-t="${t.id}" ${(old && srcOf(old)) === t.id ? 'class="now"' : ''}>${t.cyl ? cylSvg(t.cyl, 'width="120" height="120" ') : P.profileSVG(P.templateProfile(t))}<span>${esc(t.name)}<br>${size(t.outline)}${(old && srcOf(old)) === t.id ? '<br>（今の品）' : ''}</span>${tplBadge(t)}</button>`, w.length > 0 || src === fit, 'display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;padding:8px 0') || `<p class="note">見つかりません${only?.checked ? '。「合うエスカッションだけ」のチェックを外すと、ほかの品も出ます' : ''}</p>`; relabel(); };
   text.addEventListener('input', list); only?.addEventListener('change', list); list();
   dlg.querySelector('.tpl-maker').addEventListener('change', (e) => { tplMaker = e.target.value; list(); });
   g.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; const id = b.dataset.t, t = TPL.find((x) => x.id === id), strike = !t.cyl && t.kind !== 'エスカッション';

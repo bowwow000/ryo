@@ -555,8 +555,9 @@ function templateNote(t) {
     const corner = t.cornerRs ? '角 ' + [...new Set(t.cornerRs)].filter((x) => x > 0).map((x) => 'R' + x).join('・') : t.corners && t.corners.length < 4 ? `角 R${r}（${t.corners.length} か所）` : `角 R${r}`;
     if (t.screws !== false || corner !== '角 R0') lines.push(corner + (t.screws === false ? '' : t.screwPos ? `・${t.screwNote || ESC_RULE.screwNote} ${t.screwPos.length} か所` : `・四隅 ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）`));
   }
+  if (t.est) lines.splice(1, 0, ...tplEstText(t).split('、').map((s, i, a) => (i < a.length - 1 ? s + '、' : s)), tplEstAsk(t));   // 名前のすぐ下（画面ではだいだい色。紙と DXF にはふつうの色で出る）
   if (t.notes) lines.push(...t.notes);
-  if (t.memo) lines.push(...('※' + t.memo).split('。').filter(Boolean));
+  if (t.memo) lines.push(...t.memo.split('。').filter(Boolean));
   return lines.join('\n');
 }
 
@@ -617,8 +618,9 @@ function templateDialog() {
     <h3>テンプレート</h3>
     ${tplTabsHtml()}${tplMakerSelect(all)}${myBarHtml()}
     <input name="q" placeholder="絞り込み（例: AU、LA、BS38、90×250、φ55）" autocomplete="off">
-    <div class="tpl-body"><div class="tpl-list"></div><div class="tpl-prev"><canvas></canvas><p class="tpl-prev-name">カーソルを乗せると形を表示</p><label class="tpl-bs" hidden>バックセット <select name="bs"></select></label><label class="tpl-bs tpl-trim" hidden>外装 <select name="trim"></select></label></div></div>
+    <div class="tpl-body"><div class="tpl-list"></div><div class="tpl-prev"><canvas></canvas><p class="tpl-prev-name">カーソルを乗せると形を表示</p><p class="tpl-est" hidden></p><label class="tpl-bs" hidden>バックセット <select name="bs"></select></label><label class="tpl-bs tpl-trim" hidden>外装 <select name="trim"></select></label></div></div>
     <p class="note tpl-rule">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL の品・錠ケース・ART の機器は図面どおり）。寸法はあとから変えられます。</p>
+    <p class="note tpl-care">テンプレートは参考です。加工の前に、実際の図面や実物と照らし合わせてください。<i class="est">目安あり</i>は一部の寸法がはっきりしない品、<i class="est need">要実測</i>は穴の位置や外形まで推定の品です。</p>
     <div class="btns"><button type="button" class="cancel">閉じる</button><button type="button" class="new">新しい図面で開く</button><button type="submit" class="ok">今の図面に追加</button></div>
   </form>`;
   document.body.appendChild(dlg);
@@ -629,7 +631,7 @@ function templateDialog() {
   // 絞り込みの言葉。「38」「BS38」「LA 38」の数字は、錠ケースではバックセットとして探す（bs = その値）
   const words = () => form.q.value.trim().toLowerCase().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[xｘ]/g, '×').replace(/(^|\s)(?:bs|バックセット)\s*(?=\d)/g, '$1bs').split(/\s+/).filter(Boolean);
   const wantBs = (t) => { const w = words().map((x) => /^(?:bs)?(\d+)$/.exec(x)).find(Boolean); return w && t.lock && t.lock.sets && t.lock.sets.some((v) => v[0] === +w[1]) ? +w[1] : null; };
-  const hay = (t) => (t.kind + ' ' + (t.lock ? t.lock.name + ' ' + (t.lock.sets || [[t.lock.bs]]).map((v) => 'bs' + v[0]).join(' ') : t.name + ' ' + size(t)) + ' ' + (t.code || '') + ' ' + (t.memo || '')).toLowerCase();
+  const hay = (t) => (t.kind + ' ' + (t.lock ? t.lock.name + ' ' + (t.lock.sets || [[t.lock.bs]]).map((v) => 'bs' + v[0]).join(' ') : t.name + ' ' + size(t)) + ' ' + (t.code || '') + ' ' + tplMark(t) + ' ' + (t.est || '') + ' ' + (t.memo || '')).toLowerCase();
   // 錠ケースの名前: 代表の値だけ書くと「それしかない」と読めるので、選べるバックセットを全部並べる
   const rowName = (t) => (!t.lock ? escHtml(t.name) : `${escHtml(t.lock.name)} <em>BS ${t.lock.sets ? t.lock.sets.map((v) => `<button type="button" data-bs="${v[0]}" class="${t.id === cur && tplPick(t).lock.bs === v[0] ? 'on' : ''}" title="バックセット ${v[0]} を選ぶ">${v[0]}</button>`).join('') : `${t.lock.bs} のみ`}</em>`);
   const show = (id) => {
@@ -637,7 +639,8 @@ function templateDialog() {
     bsBox.hidden = !sets; if (sets) form.bs.innerHTML = sets.map((v) => `<option value="${v[0]}" ${v[0] === t.lock.bs ? 'selected' : ''}>${v[0]} mm</option>`).join('');
     const trims = t && t.lock ? caseTrims(t.lock) : [], tr = trims.length ? trimOf(t.lock) : null, key = t && t.id + '/' + (tr ? tr.key : '');
     trimBox.hidden = !(trims.length && id === cur); if (!trimBox.hidden) form.trim.innerHTML = `<option value="">描かない</option>${trims.map((o) => `<option value="${o.key}" ${tr === o || (tr && tr.key === o.key) ? 'selected' : ''}>${escHtml(o.label)}</option>`).join('')}`;
-    pname.textContent = t ? t.name + (t.memo ? '（※推定あり）' : '') : 'カーソルを乗せると形を表示';   // 名前の行数や欄の有無で見本の高さが変わるので、描く前に
+    const el = dlg.querySelector('.tpl-est'); el.hidden = !(t && t.est); el.className = 'tpl-est' + (t && t.need ? ' need' : ''); el.textContent = t && t.est ? `${tplEstText(t)}。${tplEstAsk(t)}` : '';
+    pname.textContent = t ? t.name : 'カーソルを乗せると形を表示';   // 名前の行数や欄の有無で見本の高さが変わるので、描く前に
     const now = key + '/' + pcv.clientHeight; if (now === shown) return; shown = now;
     drawTemplatePreview(pcv, t, tr ? tr.parts.map((p) => ({ sh: templateShapes(trimTemplate(t.lock, p)), dash: p.dash })) : []);
   };
@@ -649,7 +652,7 @@ function templateDialog() {
     const hit = base().filter((t) => tplMakerHit(t) && w.every((x) => hay(t).includes(x)));
     for (const b of dlg.querySelectorAll('.new, .ok')) b.disabled = tplEdit;
     if (cur && (tplEdit || !hit.some((t) => t.id === cur && tplShown(t)))) { cur = null; show(null); }   // 見えていないものを入れないように
-    list.innerHTML = tplGroups(hit, (t) => `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${rowName(t)}</span>${t.lock ? '' : `<b>${size(t)}</b>`}${t.memo ? `<i title="${escHtml(t.memo)}">※</i>` : ''}${t.my && tplCls === 'my' ? myRowHtml(t, hit.indexOf(t), hit.length, !q) : ''}</label>`, !!q) || `<p class="note">${tplCls === 'my' && !q ? 'まだありません。図面で図形を選んでから、上の「選んだ図形を登録」か、右クリックの「テンプレートに登録…」を押してください。' : '見つかりません'}</p>`;
+    list.innerHTML = tplGroups(hit, (t) => `<label class="${t.id === cur ? 'on' : ''}"><input type="radio" name="t" value="${t.id}" ${t.id === cur ? 'checked' : ''}><span>${rowName(t)}</span>${t.lock ? '' : `<b>${size(t)}</b>`}${tplBadge(t)}${t.my && tplCls === 'my' ? myRowHtml(t, hit.indexOf(t), hit.length, !q) : ''}</label>`, !!q) || `<p class="note">${tplCls === 'my' && !q ? 'まだありません。図面で図形を選んでから、上の「選んだ図形を登録」か、右クリックの「テンプレートに登録…」を押してください。' : '見つかりません'}</p>`;
     relabel();
     list.querySelectorAll('input[name=t]').forEach((r) => r.addEventListener('change', () => { cur = r.value; useBs(); render(); show(cur); }));
     list.querySelectorAll('button[data-bs]').forEach((b) => b.addEventListener('click', (ev) => { ev.preventDefault(); cur = b.closest('label').querySelector('input').value; if (b.classList.contains('on')) return; tplBs.set(cur, +b.dataset.bs); render(); show(cur); }));   // 選んだ値をもう一度押したときは描き直さない（描き直すと dblclick が届かない）
@@ -660,7 +663,7 @@ function templateDialog() {
   const setCls = (v) => {
     tplCls = v; tplAll = base(); tplEdit = false; if (tplMaker && !tplAll.some((t) => tplMakerOf(t) === tplMaker)) tplMaker = form.maker.value = '';
     for (const b of tabs.children) b.setAttribute('aria-pressed', b.dataset.cls === v); for (const o of form.maker.options) o.hidden = !!o.value && !tplAll.some((t) => tplMakerOf(t) === o.value);
-    form.maker.parentElement.style.display = v === 'my' ? 'none' : 'flex'; bar.hidden = v !== 'my'; dlg.querySelector('.tpl-rule').hidden = v === 'my'; bar.querySelector('.my-add').disabled = !nSel; bar.querySelector('.my-exp').disabled = !myLoad().length; bar.querySelector('span').textContent = nSel ? `${nSel} 個の図形を選んでいます` : '先に、図面で図形を選んでください';
+    form.maker.parentElement.style.display = v === 'my' ? 'none' : 'flex'; bar.hidden = v !== 'my'; dlg.querySelector('.tpl-rule').hidden = dlg.querySelector('.tpl-care').hidden = v === 'my'; bar.querySelector('.my-add').disabled = !nSel; bar.querySelector('.my-exp').disabled = !myLoad().length; bar.querySelector('span').textContent = nSel ? `${nSel} 個の図形を選んでいます` : '先に、図面で図形を選んでください';
     list.scrollTop = 0; render();
   };
   tabs.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) setCls(b.dataset.cls); });
@@ -701,6 +704,8 @@ function templateSpot(t) {
   const x = isFinite(x1) ? Math.ceil((x1 + 50) / 10) * 10 : 50, L = doc.sheet?.size && sheetLayout(doc.sheet.size), mid = L ? (L.th + L.H) / 2 * (doc.sheet.scale || 1) - (top - b) / 2 : 0, y = isFinite(y0) ? Math.floor(y0 / 10) * 10 : Math.max(50, Math.round(mid / 10) * 10);   // 図枠があれば、表題欄の上のまん中
   return { x: Math.round((x - l) * 100) / 100, y: Math.round((y - b) * 100) / 100 };
 }
+// 置いたあとの知らせに足す注記
+const estTail = (t) => (t.est ? `。${tplEstText(t)}。${tplEstAsk(t)}` : '');
 // newTab: true = 新しいタブ / false = 今の図面の空いている所に、別レイヤーで
 function insertTemplate(id, newTab) {
   const t = templateById(id); if (!t) return;
@@ -718,7 +723,7 @@ function insertTemplate(id, newTab) {
     if (!ok) { restore(before); reanalyze(); redraw(); return; }
     sel.clear(); if (fresh) autosave(); else pushUndo(before);
     reanalyze(); renderLayers(); setTool('select'); fitView();
-    toast(`${t.name} を新しい図面で開きました`);
+    toast(`${t.name} を新しい図面で開きました${estTail(t)}`);
     return;
   }
   const at = templateSpot(t);
@@ -734,5 +739,5 @@ function insertTemplate(id, newTab) {
   if (!ok) return;
   sel = new Set(made.filter((m) => doc.ents[m]).map((m) => 'e:' + m));
   renderLayers(); setTool('select'); fitView();
-  toast(`${t.name} をレイヤー「${name}」に追加しました（選択中。「移動」で位置を合わせられます）`);
+  toast(`${t.name} をレイヤー「${name}」に追加しました（選択中。「移動」で位置を合わせられます）${estTail(t)}`);
 }

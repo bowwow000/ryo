@@ -3,7 +3,7 @@
 // 2D ベクトル・幾何ユーティリティ
 // ============================================================
 // アプリのバージョン（2D・3D の画面で共通に使う）。左 = 使い方が大きく変わる・前のファイルが開けない / 中 = 機能やテンプレートが増えた / 右 = 直しだけ
-const APP_VER = { cad: '0.62.0', cad3d: '0.37.0' };
+const APP_VER = { cad: '0.63.0', cad3d: '0.37.0' };
 // 2D 版から 3D 版へ図形を渡す置き場（同じ窓の間だけ残る）と、2D 版のタブの一覧
 const TO3D_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.to3d' : 'sketchcad.to3d', TABS2D_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.tabs' : 'sketchcad.tabs';
 // 画面に出す形: Ver. 0.9.0（12/23 9:00）。stamp = 公開した日時 [年, 月, 日, 時, 分]（UTC）
@@ -206,6 +206,12 @@ function cylSvg(c, size = '') {
   const L = c.lug, k = c.knob, x0 = Math.min(g * h.bot, g * end) - 3, w = end - h.bot + 6, d = [both(h.core), ...[1, -1].map((s) => P([[s * c.body / 2, h.bot], [s * L.D / 2, h.bot], [s * L.D / 2, h.bot + L.h], [s * c.body / 2, h.bot + L.h]])), both(h.ring), k && both([[k.d0 / 2, h.top], [k.d1 / 2, end]])].filter(Boolean).map((q) => `<path d="${q}"/>`).join('');
   return `<svg ${size}viewBox="${x0} -24 ${w} 48" stroke="#1d4f91" stroke-width="0.6" fill="#dfe6ee">${d}</svg>`;
 }
+// テンプレートの寸法の確かさ（2D・3D・取付確認で共通）。est = はっきりしない寸法とその理由、need = 穴の位置や外形まで推定なので、測ってから使う品。どちらもなければ注記は出さない
+const tplMark = (t) => (t.est ? (t.need ? '要実測' : '目安あり') : ''), tplBadge = (t) => (t.est ? `<i class="est${t.need ? ' need' : ''}" title="${t.est}">${tplMark(t)}</i>` : '');
+const EST_HEAD = { 要実測: '【要実測】', 目安あり: '【目安の寸法あり】' }, isEstLine = (s) => Object.values(EST_HEAD).some((h) => s.startsWith(h));
+const tplEstText = (t) => (t.est ? `${EST_HEAD[tplMark(t)]}${t.est}` : ''), tplEstAsk = (t) => (t.need ? '加工の前に、必ず実物を測ってください' : '加工の前に、図面か実物と照らし合わせてください');
+// 3D・取付確認の説明（注記 → ほかの説明）
+const tplMemo = (t) => [t.est && `${tplEstText(t)}。${tplEstAsk(t)}`, t.memo].filter(Boolean).join('。');
 // テンプレートのメーカー = 名前の頭（NLS・JL・MIWA）。一覧の上のドロップダウンで絞り込む（選んだものは画面を開いている間おぼえる）
 const TPL_MAKERS = [['NLS', 'NLS（日本ロックサービス）'], ['JL', 'JL（日本ロックセキュリティ）'], ['MIWA', 'MIWA（美和ロック）'], ['GOAL', 'GOAL（ゴール）'], ['ART', 'ART（アート）']];
 let tplMaker = '';
