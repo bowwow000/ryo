@@ -433,4 +433,5 @@ body.nolog #bar { padding-bottom: 30px; }
 .pv-row button.on { background: var(--accent); }
 .pv-row2 { justify-content: space-between; }
 .pv-note { color: #999; font-size: 12px; }
-.ph .bd-tag { position: absolute; top: 4px; left: 4px; background: #1e5a45; color: #fff; font-style: normal; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; border: 1px solid #8a6a3d; }
+.ph .bd-tag { position: absolute; top: 4px; left: 4px; background: #fff; color: #111; border-color: #9aa0a6 !important; font-style: normal; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; border: 1px solid #8a6a3d; }
+.ph .bd-tag.g { background: #1e5a45; color: #fff; border-color: #8a6a3d !important; }

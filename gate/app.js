@@ -1318,7 +1318,7 @@ function itemPane(it, host, opt) {
       const l = memo ? photos : photos.filter((ph) => phStage(ph) === g.v), box = q(`[data-ph="${g.v}"]`);
       q(`[data-cnt="${g.v}"]`).textContent = l.length || '';
       box.innerHTML = l.length
-        ? l.map((ph) => `<button class="ph" data-id="${ph.id}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${boardOn(ph) ? '<i class="bd-tag">黒板</i>' : ''}${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
+        ? l.map((ph) => `<button class="ph" data-id="${ph.id}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${boardOn(ph) ? `<i class="bd-tag ${ph.board.style === 'green' ? 'g' : ''}">黒板</i>` : ''}${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
         : `<div class="ph-empty">まだありません</div>`;
       box.querySelectorAll('.ph').forEach((b) => {
         b.onclick = () => openPhoto(photos.find((p) => p.id === b.dataset.id), () => { renderPhotos(); opt.onPhotos?.(); });
@@ -1424,11 +1424,12 @@ async function itemMenu(it) {
 
 // ============================================================
 // 黒板（写真に重ねて表示するだけ。元の写真はそのまま）
-// ph.board = { on: 1, pos: 'bl'|'br'|'tl'|'tr', size: 's'|'m'|'l' }
+// ph.board = { on: 1, pos: 'bl'|'br'|'tl'|'tr', size: 's'|'m'|'l', style: 'white'(既定)|'green' }
 // 中身は扉・現場の情報からその時に作るので、あとで符号や室名を直しても黒板も変わる
 // ============================================================
 const BOARD_POS = [['tl', '↖ 左上'], ['tr', '↗ 右上'], ['bl', '↙ 左下'], ['br', '↘ 右下']];
 const BOARD_SIZE = [['s', '小'], ['m', '中'], ['l', '大']];
+const BOARD_STYLE = [['white', '白'], ['green', '黒板（緑）']];
 const boardOn = (ph) => !!ph.board?.on;
 async function boardInfo(ph) {
   const [it, p] = await Promise.all([db.get('items', ph.itemId), db.get('projects', ph.projectId)]);
@@ -1450,14 +1451,15 @@ function drawBoard(ctx, W, H, ph, rows) {
   const x = (b.pos || 'bl')[1] === 'r' ? W - bw - m : m;
   const y = (b.pos || 'bl')[0] === 't' ? m : H - bh - m;
   ctx.save();
-  ctx.fillStyle = '#8a6a3d'; ctx.fillRect(x - bw * 0.018, y - bw * 0.018, bw + bw * 0.036, bh + bw * 0.036);  // 木の枠
-  ctx.fillStyle = '#1e5a45'; ctx.fillRect(x, y, bw, bh);
-  ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = Math.max(1, bw * 0.004);
+  const green = b.style === 'green';
+  ctx.fillStyle = green ? '#8a6a3d' : '#9aa0a6'; ctx.fillRect(x - bw * 0.018, y - bw * 0.018, bw + bw * 0.036, bh + bw * 0.036);  // 枠（黒板は木・白はアルミ）
+  ctx.fillStyle = green ? '#1e5a45' : '#fff'; ctx.fillRect(x, y, bw, bh);
+  ctx.strokeStyle = green ? 'rgba(255,255,255,.85)' : '#222'; ctx.lineWidth = Math.max(1, bw * 0.004);
   const ix = x + pad, iw = bw - pad * 2, iy = y + pad;
   ctx.strokeRect(ix, iy, iw, rh * rows.length);
   for (let k = 1; k < rows.length; k++) { ctx.beginPath(); ctx.moveTo(ix, iy + rh * k); ctx.lineTo(ix + iw, iy + rh * k); ctx.stroke(); }
   ctx.beginPath(); ctx.moveTo(ix + lw, iy); ctx.lineTo(ix + lw, iy + rh * rows.length); ctx.stroke();
-  ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = green ? '#fff' : '#111'; ctx.textBaseline = 'middle';
   const fs = rh * 0.52;
   rows.forEach(([label, v], k) => {
     const cy = iy + rh * k + rh / 2;
@@ -1501,6 +1503,7 @@ function openPhoto(ph, onChange) {
     <div class="pv-bd" hidden>
       <label class="pv-sw"><input type="checkbox" data-b="on" ${boardOn(ph) ? 'checked' : ''}><span>黒板を入れる（写真そのものは変わりません）</span></label>
       <div class="pv-row"><span>位置</span>${BOARD_POS.map(([v, l]) => `<button data-pos="${v}">${l}</button>`).join('')}</div>
+      <div class="pv-row"><span>色</span>${BOARD_STYLE.map(([v, l]) => `<button data-style="${v}">${l}</button>`).join('')}</div>
       <div class="pv-row"><span>大きさ</span>${BOARD_SIZE.map(([v, l]) => `<button data-size="${v}">${l}</button>`).join('')}</div>
       <div class="pv-row pv-row2"><button data-b="all">この扉の写真すべてを同じにする</button>
         <label class="pv-sw sm"><input type="checkbox" data-b="auto" ${boardAuto() ? 'checked' : ''}><span>これから撮る写真にも入れる</span></label></div>
@@ -1526,12 +1529,13 @@ function openPhoto(ph, onChange) {
     const ctx = bcv.getContext('2d');
     ctx.clearRect(0, 0, bcv.width, bcv.height);
     wrap.querySelectorAll('[data-pos]').forEach((b) => b.classList.toggle('on', (ph.board?.pos || 'bl') === b.dataset.pos));
+    wrap.querySelectorAll('[data-style]').forEach((b) => b.classList.toggle('on', (ph.board?.style || 'white') === b.dataset.style));
     wrap.querySelectorAll('[data-size]').forEach((b) => b.classList.toggle('on', (ph.board?.size || 'm') === b.dataset.size));
     if (!boardOn(ph)) return;
     const rows = await boardInfo({ ...ph, caption: $('.pv-cap input:not([type=radio])', wrap).value.trim(), stage: $('[name=pvst]:checked', wrap)?.value || ph.stage });
     drawBoard(ctx, bcv.width, bcv.height, ph, rows);
   };
-  const setBoard = (o) => { ph.board = { pos: 'bl', size: 'm', ...(ph.board || {}), ...o }; boardDirty.v = true; drawB(); };
+  const setBoard = (o) => { ph.board = { pos: 'bl', size: 'm', style: 'white', ...(ph.board || {}), ...o }; boardDirty.v = true; drawB(); };
   drawB();
   $('.pv-cap', wrap).addEventListener('input', () => boardOn(ph) && drawB());
   $('.pv-cap', wrap).addEventListener('change', () => boardOn(ph) && drawB());
@@ -1539,6 +1543,7 @@ function openPhoto(ph, onChange) {
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.pos) setBoard({ pos: t.dataset.pos, on: 1 });
     if (t.dataset.size) setBoard({ size: t.dataset.size, on: 1 });
+    if (t.dataset.style) setBoard({ style: t.dataset.style, on: 1 });
     if (t.dataset.b === 'all') {
       const l = await db.by('photos', 'itemId', ph.itemId);
       for (const x of l) if (x.id !== ph.id) { x.board = { ...(ph.board || {}), on: boardOn(ph) ? 1 : 0 }; x.updatedAt = Date.now(); await db.put('photos', x); }
@@ -1549,7 +1554,7 @@ function openPhoto(ph, onChange) {
   });
   $('[data-b=on]', wrap).addEventListener('change', (e) => setBoard({ on: e.target.checked ? 1 : 0 }));
   $('[data-b=auto]', wrap).addEventListener('change', (e) => {
-    if (e.target.checked) localStorage.setItem('genba.board.auto', JSON.stringify({ pos: ph.board?.pos || 'bl', size: ph.board?.size || 'm' }));
+    if (e.target.checked) localStorage.setItem('genba.board.auto', JSON.stringify({ pos: ph.board?.pos || 'bl', size: ph.board?.size || 'm', style: ph.board?.style || 'white' }));
     else localStorage.removeItem('genba.board.auto');
   });
   const close = async () => {
