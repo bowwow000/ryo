@@ -40,7 +40,7 @@ function kjNow() {
   if (kj.i !== 1) return kjPair(); const old = kjLock(kj.old, kj.obs), neu = kjLock(kj.neu, kj.nbs); neu.y = kj.y ?? kjLevel(old, neu); return { old, neu, D: kokanData(old, neu) };
 }
 function kjOwn() {   // 自作の板 { v, t, at, res }
-  const c = kjPair(); if (!kj.own) kj.own = { key: c.key, v: ownAuto(c.old, c.neu) };
+  const c = kjPair(); if (!kj.own) kj.own = { key: c.key, v: ownAuto(c.old, c.neu, { ord: { ...ownOrd(), site: kj.site } }) };   // 現場名は、この画面で入れたもの（開いている図面の題は使わない）
   const v = kj.own.v; if (!c.st || c.st.v !== v) { const t = ownTemplate(v, c.old, c.neu), at = { x: c.neu.x - v.ax, y: ownLow(c.neu) - v.ay }; c.st = { v, t, at, res: ownCheck(v, t, at, c.old, c.neu) }; }
   return c.st;
 }
