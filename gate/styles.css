@@ -492,3 +492,4 @@ body.nolog #bar { padding-bottom: 30px; }
 .day-e small { color: var(--sub); font-size: 13px; }
 .day-e > input { width: 100%; margin: 0 0 6px; background: var(--card); }
 .day-none { padding: 12px 0; color: var(--sub); font-size: 14px; }
+.day-hint { color: var(--sub); font-size: 12px; }

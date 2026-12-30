@@ -65,7 +65,7 @@ export async function dayReportDialog(p, x) {
       <label class="fld"><span>終わった時間</span><input type="time" name="to"></label></div>
     <label class="fld full"><span>会社名</span><input name="org" value="${esc(who.org || '')}" autocomplete="off"></label>
     <label class="fld full"><span>作業した人</span><input name="who" value="${esc(who.who || '')}" autocomplete="off"></label>
-    <div class="fld full"><span>この日に記録した扉・機器</span><div class="day-list" data-list></div></div>
+    <div class="fld full"><span>この日に記録した扉・機器</span><div class="day-list" data-list></div><small class="day-hint">履歴は「日付」の欄の日、写真は GATE に入れた日（撮った日ではありません）で選んでいます</small></div>
     <label class="fld full"><span>そのほかの報告</span><textarea name="other" rows="3" placeholder="例: 次回、2F の調査をします"></textarea></label>
     <div class="row"><button type="button" class="btn" data-cancel>キャンセル</button><button class="btn primary">PDFを作成</button></div></form>`);
   const form = s.el.querySelector('form'), box = form.querySelector('[data-list]');
