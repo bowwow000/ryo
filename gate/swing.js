@@ -53,6 +53,9 @@ export const SWINGS = {
 export const swingList = (it) => (Object.hasOwn(SWINGS, it.openType) ? SWINGS[it.openType] : []);
 export const swingOf = (it) => swingList(it).find((x) => x.v === it.swing);
 export const swingText = (it) => swingOf(it)?.text || '';
+// 変更後（施工後）の向き。newSwing に同じ印で持ち、空は「変更なし」。今の向きと同じ、または今の開き方にない印も「変更なし」とみなす。
+// 返すのは { openType, swing } か null。返ったものは、そのまま swingOf・swingText・miwaName・miwaNote に渡せる
+export const swingAfter = (it) => (it.newSwing && it.newSwing !== it.swing && swingList(it).some((x) => x.v === it.newSwing) ? { openType: it.openType, swing: it.newSwing } : null);
 
 // 美和ロックの呼び方。公式の「当社の錠前の左右勝手の見方について」（www.miwa-lock.co.jp/info/pdf/info_LR.pdf、2026/12/30 確認）のとおり。
 // そこに書いてある片開きと引違いだけ。ほかのメーカーは公式の資料で確かめられていないので、足さない
