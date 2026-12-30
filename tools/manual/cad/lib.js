@@ -2,7 +2,8 @@
 const REPO=process.env.LSC_REPO||require('path').resolve(__dirname,'../../..');
 const {chromium}=require('playwright'),fs=require('fs'),http=require('http'),path=require('path');
 const mt={js:'text/javascript',wasm:'application/wasm',html:'text/html',css:'text/css',svg:'image/svg+xml'};
-const start=exports.start=async(opt={})=>{const srv=http.createServer((q,r)=>{const f=path.join(REPO,decodeURIComponent(q.url.split('?')[0]).replace(/\/$/,'/index.html'));if(!fs.existsSync(f)){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':mt[f.split('.').pop()]||'application/octet-stream'});r.end(fs.readFileSync(f))}).listen(0);
+const serve=exports.serve=()=>http.createServer((q,r)=>{const f=path.join(REPO,decodeURIComponent(q.url.split('?')[0]).replace(/\/$/,'/index.html'));if(!fs.existsSync(f)){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':mt[f.split('.').pop()]||'application/octet-stream'});r.end(fs.readFileSync(f))}).listen(0);
+const start=exports.start=async(opt={})=>{const srv=serve();
 const port=srv.address().port,b=await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader']});const cx=await b.newContext({viewport:{width:1280,height:800},...opt});const p=await cx.newPage();
 p.on('console',m=>{if(m.type()=='error'||(m.type()=='warning'&&!/GL Driver|GPU stall/.test(m.text())))console.log(m.type(),m.text().slice(0,400))});p.on('pageerror',e=>console.log('PE',e.message,(e.stack||'').split('\n')[1]));p.on('response',r=>{if(r.status()>=400)console.log(r.status(),r.url())});
 const t=Date.now();await p.goto(`http://localhost:${port}/cad3d/`);await p.waitForFunction(()=>window.cad3d?.SK,null,{timeout:40000}).catch(()=>console.log('no start'));console.log('起動',Date.now()-t,'ms');
