@@ -47,6 +47,8 @@ async function mockGraph(ctx) {
       let x = bx.x + bx.width / 2, y = bx.y + bx.height / 2;
       if (how === 'l') x = bx.x - 16; if (how === 'r') x = bx.x + bx.width + 16; if (how === 'in') x = bx.x + 18; if (how === 't') { x = bx.x + 6; y = bx.y + 6; }
       if (how === 'b') { y = bx.y + bx.height + 14; }
+      if (how === 'bb') { y = bx.y + bx.height + 26; }
+      if (how === 'ir') { x = bx.x + bx.width - 18; }
       if (how === 'a') { y = bx.y - 13; }
       if (how === 'tr') { x = bx.x + bx.width - 14; y = bx.y - 11; }
       x = Math.min(W - 14, Math.max(14, x)); y = Math.min(H - 14, Math.max(14, y));
@@ -139,23 +141,31 @@ async function mockGraph(ctx) {
   await pg.click('.pin.t-text'); await shot('06b_textmenu', [['.sheet-btn:has-text("文字を直す")', 1, 'in'], ['.sheet-btn:has-text("矢印をやめる")', 2, 'in'], ['.sheet-btn.danger', 3, 'in']]);
   await pg.click('.sheet-btn.cancel'); await pg.waitForTimeout(300);
   await pg.click('.pin[data-id="i_1F-1"] span'); await pg.waitForSelector('#dpanel .form');
-  await shot('05c_panel', [['.pin.sel span', 1, 'l'], ['#dpanel [data-a=full]', 2, 'b'], ['#dpanel [data-a=menu]', 3, 'b'], ['#dpanel [data-a=close]', 4, 'b'], ['#dpanel [name=code]', 5, 'l']], 700);
+  // 枠の中を、見せたい所が上に来るように送る（枠の見出しは上に残る）
+  const panelTo = (sel) => pg.evaluate((q) => {
+    const p = document.querySelector('#dpanel'), e = p.querySelector(q), l = e.closest('label') || e;
+    p.scrollTop += l.getBoundingClientRect().top - p.getBoundingClientRect().top - 72;
+  }, sel);
+  await shot('05c_panel', [['.pin.sel span', 1, 'l'], ['#dpanel [data-a=full]', 2, 'b'], ['#dpanel [data-a=menu]', 3, 'b'], ['#dpanel [data-a=close]', 4, 'b'], ['#dpanel [name=room]', 5, 'l']], 700);
+  await shot('07_pinfo', [['#dpanel [name=code]', 1, 'l'], ['#dpanel [name=room]', 2, 'l'], ['#dpanel [name=w]', 3, 'l'], ['#dpanel [name=maker]', 4, 'l'], ['#dpanel [name=model]', 5, 'ir'], ['#dpanel [name=bs]', 6, 'ir'], ['#dpanel [name=newLock]', 7, 'l'], ['#dpanel [name=newBs]', 8, 'r'], ['#dpanel [name=newNote]', 9, 'l']]);
+  // メモを図面にも出したところ（撮ったら元に戻す）
+  await pg.locator('#dpanel [name=showNote]').click(); await panelTo('[name=otherHw]');
+  await shot('08_pstatus', [['#dpanel [name=otherHw]', 1, 'l'], ['#dpanel .seg', 2, 'l'], ['#dpanel [name=note]', 3, 'l'], ['#dpanel [name=showNote]', 4, 'l'], ['.pin[data-id="i_1F-1"] .cmt', 5, 'bb']], 900);
+  await pg.locator('#dpanel [name=showNote]').click(); await pg.waitForTimeout(700);
+  await panelTo('.ph-group');
+  await shot('09_pphoto', [['#dpanel .ph-group >> nth=0', 1, 'l'], ['#dpanel [data-cam=survey]', 2, 'bb'], ['#dpanel [data-lib=survey]', 3, 'bb'], ['#dpanel .photos .ph >> nth=0', 4, 'r']]);
   await pg.evaluate(() => { const p = document.querySelector('#dpanel'); p.scrollTop = p.scrollHeight; });
-  await shot('05d_panel_bottom', [['#dpanel .ph-group >> nth=1', 1, 'l'], ['#dpanel [data-a=move]', 2, 'l'], ['#dpanel [data-a=del]', 3, 'l']], 500);
+  await shot('05d_panel_bottom', [['#dpanel [data-a=move]', 5, 'l'], ['#dpanel [data-a=del]', 6, 'l']], 500);
+  await pg.click('#dpanel [data-a=menu]'); await shot('09_itemmenu', [['.sheet-btn:has-text("複製")', 1, 'in']]);
+  await pg.click('.sheet-btn.cancel'); await pg.waitForTimeout(300);
   await pg.click('#dpanel [data-a=close]');
 
-  // 扉の画面
+  // 扉の画面（「⤢」で大きく開いたところ）
   await pg.goto(BASE + '#/i/i_1F-1'); await pg.waitForSelector('.item-page .form');
-  await shot('07_item', [['[data-loc]', 1, 't'], ['.ph-group >> nth=0', 2, 't'], ['[data-cam=survey]', 3, 'b'], ['[data-lib=survey]', 4, 'b'], ['.ph-group >> nth=1', 5, 't'], ['.ph-group >> nth=2', 6, 't'], ['.ph-group >> nth=3', 7, 't']], 900);
-  await pg.evaluate(() => document.querySelector('[name=code]').scrollIntoView({ block: 'start' })); await pg.evaluate(() => window.scrollBy(0, -80));
-  await shot('07b_form', [['[name=code]', 1, 'l'], ['[name=room]', 2, 'l'], ['[name=t]', 3, 'r'], ['[name=maker]', 4, 'l'], ['[name=model]', 5, 'tr'], ['[name=bs]', 6, 'r'], ['[name=newLock]', 7, 'l'], ['[name=newBs]', 8, 'r'], ['[name=newNote]', 9, 'l']]);
-  await pg.evaluate(() => window.scrollTo(0, 99999));
-  await shot('08_item_bottom', [['[name=otherHw]', 1, 'l'], ['.seg', 2, 'l'], ['[name=note]', 3, 'l'], ['[name=showNote]', 4, 'l'], ['[data-a=back]', 5, 'l'], ['[data-a=move]', 6, 'l'], ['[data-a=del]', 7, 'l']]);
-  await pg.evaluate(() => window.scrollTo(0, 0));
-  await pg.click('#actions button:last-child'); await shot('09_itemmenu', [['.sheet-btn:has-text("複製")', 1, 'in']]);
+  await shot('07_item', [], 900);
   await pg.goto(BASE + '#/i/i_1F-1'); await pg.reload(); await pg.waitForSelector('.photos .ph');
   await pg.click('.photos .ph >> nth=0');
-  await shot('10_photo', [['[data-a=close]', 1, 'b'], ['[data-a=board]', 2, 'b'], ['[data-a=share]', 3, 'b'], ['[data-a=del]', 4, 'b'], ['.pv-stage-seg', 5, 'l'], ['.pv-cap input:not([type=radio])', 6, 'r']], 700);
+  await shot('10_photo', [['[data-a=close]', 1, 'b'], ['[data-a=board]', 2, 'b'], ['[data-a=share]', 3, 'b'], ['[data-a=share] ~ [data-a=del]', 4, 'b'], ['.pv-stage-seg', 5, 'l'], ['.pv-cap input:not([type=radio])', 6, 'r']], 700);
   // 写真に黒板を入れる
   await pg.click('[data-a=board]');
   await shot('10b_board', [['[data-a=board]', 1, 'b'], ['[data-b=on]', 2, 'l'], ['[data-pos=br]', 3, 'r'], ['[data-style=green]', 4, 'r'], ['[data-size=l]', 5, 'r'], ['[data-b=all]', 6, 'a'], ['.pv-sw.sm', 7, 'l']], 700);
@@ -193,9 +203,10 @@ async function mockGraph(ctx) {
 
   // OneDrive につないだ現場で扉を消すときの案内
   await pg.evaluate(async (pid) => { const db = await import('./db.js'); const o = await db.get('projects', pid); o.cloud = { provider: 'onedrive', driveId: 'x', folderId: 'fp', sub: {}, webUrl: '' }; await db.putRaw('projects', o); }, pid);
-  await pg.goto(BASE + '#/i/i_1F-4'); await pg.waitForSelector('.item-page .form');
-  await pg.evaluate(() => window.scrollTo(0, 99999));
-  await pg.click('[data-a=del]');
+  await pg.goto(`${BASE}#/p/${pid}/drawings`); await pg.reload(); await pg.waitForSelector('.dcard');
+  await pg.click('.dcard >> nth=0'); await pg.waitForSelector('.pin');
+  await pg.click('.pin[data-id="i_1F-1"] span'); await pg.waitForSelector('#dpanel .form');
+  await pg.click('#dpanel [data-a=del]');
   await shot('23_delshared', [['.sheet .btn.danger, .sheet-btn.danger', 1, 'in']], 500);
 
   // ログインしていないとき（別の入れ物で）
