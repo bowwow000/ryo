@@ -1,7 +1,7 @@
 const {chromium}=require('playwright');const A=require('assert');const D=((process.env.LSC_WORK||'/tmp/lsc-test')+'/shots/');(async()=>{const b=await chromium.launch();const c=await b.newContext({viewport:{width:2100,height:800}}),p=await c.newPage();p.setDefaultTimeout(5000);p.on('pageerror',e=>{console.log('E',e.message);process.exitCode=1});await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(400);
 const n=()=>p.evaluate(()=>({over:document.querySelector('#ribbon').scrollWidth-document.querySelector('#ribbon').clientWidth,g:Object.fromEntries([...document.querySelectorAll('.rgroup')].map(g=>[g.dataset.group,[...g.querySelectorAll('.rbtn:not(.off)')].map(b=>b.dataset.id)]))}));
 const len=s=>Object.entries(s.g).map(([k,v])=>k+v.length).join(' '),size=async(w,h=800)=>{await p.setViewportSize({width:w,height:h});await p.waitForTimeout(120);const s=await n();console.log(w,s.over,len(s));return s};
-let s=await size(2450);A(s.over<=0&&s.g['作成'].length===8&&s.g['重ね合わせ'].length===6&&!await p.$('.rgroup.more'));
+let s=await size(2450);A(s.over<=0&&s.g['作成'].length===8&&s.g['重ね合わせ'].length===7&&!await p.$('.rgroup.more'));
 for(const w of [1500,1366,1200,1000,900]){s=await size(w);A(s.over<=0,'はみ出し '+w);A(await p.$('.rgroup.more'));A(['ファイル','作成','修正','重ね合わせ'].every(k=>s.g[k].length>=(w<=1000&&k==='重ね合わせ'?2:3)||w<1000));if([1366,1000].includes(w))await p.screenshot({path:D+'rb'+w+'.png',clip:{x:0,y:0,width:w,height:140}})}
 s=await size(1000);const lab=t=>`.rgroup[data-group="${t}"] .rlabel`;
 A(!s.g['作成'].includes('hatch'));await p.click(lab('作成'));A.equal(await p.$$eval('#rib-menu .rm-item',l=>l.length),8);await p.screenshot({path:D+'rb-menu.png',clip:{x:0,y:0,width:1000,height:480}});
