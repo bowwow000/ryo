@@ -10,8 +10,8 @@ const r=await p.evaluate(()=>{closeNewDialog();
   const inch=importDXF(dxf(1,['0','LINE','8','0','10','0','20','0','11','1','21','0']));
   const deg=(a)=>Math.round(G.wrap2pi(a)*180/Math.PI);
   settings.scale=1;delete settings.scaleOwn;doc=newDoc();reanalyze();const s0=settings.scale;doc.sheet={size:'A3',scale:5};reanalyze();const s1=settings.scale;delete doc.sheet;reanalyze();
-  return{cx:m[0].c.x,ax:m[1].c.x,a:[deg(m[1].a0),deg(m[1].a1)],lw:lw.map(s=>s.type),sq:sq.length,inch:skippedNote(inch),mm:skippedNote(m),sc:[s0,s1,settings.scale]};});
-A.equal(r.cx,30);A.equal(r.ax,30);A.deepEqual(r.a,[90,180]);A.deepEqual(r.lw,['arc','arc']);A.equal(r.sq,1);A(/インチ/.test(r.inch));A.equal(r.mm,'');A.deepEqual(r.sc,[1,5,1]);
+  return{cx:m[0].c.x,ax:m[1].c.x,a:[deg(m[1].a0),deg(m[1].a1)],lw:lw.map(s=>s.type),sq:sq.length,inch:skippedNote(inch),inchLen:inch[0].b.x,mm:skippedNote(m),sc:[s0,s1,settings.scale]};});
+A.equal(r.cx,30);A.equal(r.ax,30);A.deepEqual(r.a,[90,180]);A.deepEqual(r.lw,['arc','arc']);A.equal(r.sq,1);A(/インチ/.test(r.inch)&&/25\.4 倍/.test(r.inch));A.equal(r.inchLen,25.4);A.equal(r.mm,'');A.deepEqual(r.sc,[1,5,1]);
 // 文字を打ちかけてタブを替える → 元のタブに入る
 await p.evaluate(()=>{doc=newDoc();reanalyze();newTab('二枚目');textDraft={pos:{x:0,y:0},str:'うちかけ',h:3,ang:0};switchTab(0);});
 const t=await p.evaluate(()=>tabs.map((x,i)=>Object.values(i===tabIdx?doc.ents:x.doc.ents).filter(e=>e.type==='text').map(e=>e.str)));

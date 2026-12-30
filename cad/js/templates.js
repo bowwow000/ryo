@@ -610,11 +610,13 @@ function templateDialog() {
   const setCls = (v) => {
     tplCls = v; tplAll = base(); tplEdit = false; if (tplMaker && !tplAll.some((t) => tplMakerOf(t) === tplMaker)) tplMaker = form.maker.value = '';
     for (const b of tabs.children) b.setAttribute('aria-pressed', b.dataset.cls === v); for (const o of form.maker.options) o.hidden = !!o.value && !tplAll.some((t) => tplMakerOf(t) === o.value);
-    form.maker.parentElement.style.display = v === 'my' ? 'none' : 'flex'; bar.hidden = v !== 'my'; dlg.querySelector('.tpl-rule').hidden = v === 'my'; bar.querySelector('.my-add').disabled = !nSel; bar.querySelector('span').textContent = nSel ? `${nSel} 個の図形を選んでいます` : '先に、図面で図形を選んでください';
+    form.maker.parentElement.style.display = v === 'my' ? 'none' : 'flex'; bar.hidden = v !== 'my'; dlg.querySelector('.tpl-rule').hidden = v === 'my'; bar.querySelector('.my-add').disabled = !nSel; bar.querySelector('.my-exp').disabled = !myLoad().length; bar.querySelector('span').textContent = nSel ? `${nSel} 個の図形を選んでいます` : '先に、図面で図形を選んでください';
     list.scrollTop = 0; render();
   };
   tabs.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) setCls(b.dataset.cls); });
   bar.querySelector('.my-add').addEventListener('click', myAddDialog);
+  bar.querySelector('.my-exp').addEventListener('click', myExport);
+  bar.querySelector('.my-imp').addEventListener('click', () => myImportPick(() => { if (!dlg.isConnected) return; all = allTpls(); setCls('my'); }));
   list.addEventListener('click', (ev) => {
     const b = ev.target.closest('.my-b button'); if (!b) return; ev.preventDefault(); const id = b.closest('label').querySelector('input').value, mv = b.dataset.mv;
     if (!myRowAct(id, mv)) return; const top = list.scrollTop; all = allTpls(); setCls('my'); list.scrollTop = top;

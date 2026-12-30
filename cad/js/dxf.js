@@ -310,16 +310,22 @@ function importDXF(text) {
     }
     for (let q = n0; q < shapes.length; q++) shapes[q].layer = lay;
   }
+  // 単位が mm でない図面（インチ・フィート・cm・m）は、mm に直す。単位が書かれていない図面と mm の図面は、数字のまま
+  const k = DXF_UNITS[raw.units]?.[1];
+  if (k) {
+    const sp = (q) => { q.x *= k; q.y *= k; };
+    for (const sh of shapes) { for (const key of ['a', 'b', 'c', 'p']) if (sh[key]) sp(sh[key]); if (sh.r !== undefined) sh.r *= k; if (sh.h !== undefined) sh.h *= k; }
+  }
   shapes.layers = raw.layers; shapes.skipped = skipped; shapes.units = raw.units;
   return shapes;
 }
 // 読み込めなかった種類の知らせ（なければ空）。抜けたまま気づかないのを防ぐ
 const DXF_NAMES = { INSERT: 'ブロック', ELLIPSE: '楕円', DIMENSION: '寸法', HATCH: 'ハッチング', LEADER: '引出線', '3DFACE': '面' };
-const DXF_UNITS = { 1: 'インチ', 2: 'フィート', 5: 'cm', 6: 'm' };
+const DXF_UNITS = { 1: ['インチ', 25.4], 2: ['フィート', 304.8], 5: ['cm', 10], 6: ['m', 1000] };
 function skippedNote(shapes) {
   const l = Object.entries(shapes.skipped || {}), u = DXF_UNITS[shapes.units];
   return (l.length ? `※ 読み込めない図形があります: ${l.map(([k, n]) => `${DXF_NAMES[k] || k} ${n} 個`).join('・')}。元の図面と見比べてください` : '')
-    + (u ? `※ この DXF の単位は${u}です。数字はそのまま mm として読み込んだので、大きさを確かめてください` : '');
+    + (u ? `※ この DXF は単位が${u[0]}だったので、${u[1]} 倍して mm に直しました（1 ${u[0]} = ${u[1]} mm）。大きさを確かめてください` : '');
 }
 
 // 読み込んだ図形をスケッチに追加（同じ位置の端点は共有）

@@ -2763,6 +2763,7 @@ async function onFileChosen(file, h) {
   } else {
     const d = safeJSON(new TextDecoder().decode(buf));
     if (d && Array.isArray(d.feats)) { toast('これは 3D 版のファイル（.lsc3）です。LOCKSMITHCAD 3D で開いてください'); return; }
+    if (d && d.kind === 'mytpl') { myImportData(d); return; }   // カスタムテンプレートを書き出したファイル
     if (!d || !d.pts || !d.ents || !d.cons) { toast('LOCKSMITHCAD のファイルではありません'); return; }
     await imgTake(d);
     const fresh = useTabFor(name);

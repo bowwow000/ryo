@@ -50,7 +50,7 @@ function myAddDialog() {
   const caseHtml = guess.length ? `<div class="grid"><label>錠ケース</label><select name="c">${guess.slice(0, 8).map((h, i) => `<option value="${i}">${escHtml(h.t.lock.name)}（${h.best.fit >= 5 ? '外形と' : ''}穴 ${h.best.n}/${h.of} が合う）</option>`).join('')}<option value="" ${sure ? '' : 'selected'}>錠ケースにしない</option></select></div>
     <p class="note">穴の大きさと位置から、錠ケースの種類を当てました。錠ケースとして登録すると、図面に入れたあと「おすすめ配置」「おすすめエスカ」で、ほかの錠ケースと同じように使えます（図形は 1 つのレイヤーにまとめます）。${guess.filter((h) => h.best.n === h.of && h.best.n === guess[0].best.n && h.best.fit === guess[0].best.fit).length > 1 ? '穴の並びが同じ錠ケースが複数あるので、品番を見て選んでください。' : ''}</p>` : '';
   ktForm(`<h3>テンプレートに登録</h3><div class="grid"><label>名前</label><input name="n" value="${escHtml(sure ? guess[0].t.layer : one)}" maxlength="60" placeholder="例: 〇〇ビル用エスカ"></div>${caseHtml}
-    <p class="note">選んだ ${q.n} 個の図形（${fmtNum(q.W)}×${fmtNum(q.H)} mm）を、寸法・拘束・レイヤーごと登録します。「テンプレ」の「カスタム」から、何度でも使えます。<br>このブラウザに保存します（ほかのパソコンやスマホには出ません）。</p>`, (f) => {
+    <p class="note">選んだ ${q.n} 個の図形（${fmtNum(q.W)}×${fmtNum(q.H)} mm）を、寸法・拘束・レイヤーごと登録します。「テンプレ」の「カスタム」から、何度でも使えます。<br>このブラウザに保存します。ほかのパソコンで使うときや、控えを取るときは、「テンプレ」の「カスタム」の「ファイルに書き出す」を使います。</p>`, (f) => {
     const name = f.n.value.trim(), old = myLoad().find((x) => x.name === name); if (!name) { toast('名前を入れてください'); f.n.focus(); return false; }
     if (old && !confirm(`「${name}」はもうあります。今選んだ図形に置き換えますか？`)) return false;
     const g = guess.length && f.c.value !== '' ? guess[+f.c.value] : null;
@@ -63,7 +63,52 @@ function myAddDialog() {
 
 // ---------- 選ぶ画面に付けるもの ----------
 const tplTabsHtml = () => `<div class="tpl-tabs" role="group" aria-label="種類">${TPL_CLS.map(([v, l]) => `<button type="button" data-cls="${v}">${l}</button>`).join('')}</div>`;
-const myBarHtml = () => '<div class="my-bar"><button type="button" class="my-add">＋ 選んだ図形を登録…</button><span></span></div>';
+const myBarHtml = () => '<div class="my-bar"><button type="button" class="my-add">＋ 選んだ図形を登録…</button><span></span><i class="my-io"><button type="button" class="my-exp" title="カスタムテンプレートを全部、1 つのファイルにまとめて保存します（控え・別のパソコンへの持ち運びに）">ファイルに書き出す</button><button type="button" class="my-imp" title="書き出したファイルから、カスタムテンプレートを読み込みます">ファイルから読み込む…</button></i></div>';
+// ---------- 書き出し・読み込み（控えと、別のパソコンへの持ち運び）----------
+//   ファイルの中身: { app: 'LOCKSMITHCAD 2D', kind: 'mytpl', ver: 1, items: [{ id, name, W, H, clip, lockOf? }] }
+const MY_EXT = '.lsct';
+function myExport() {
+  const l = myLoad(); if (!l.length) { toast('書き出すカスタムテンプレートが、まだありません'); return false; }
+  const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  download(`カスタムテンプレート_${ymd}${MY_EXT}`, JSON.stringify({ app: 'LOCKSMITHCAD 2D', kind: 'mytpl', ver: 1, items: l }), 'application/json');
+  toast(`カスタムテンプレート ${l.length} 個を、ファイルに書き出しました。別のパソコンでは「テンプレ」の「カスタム」の「ファイルから読み込む」で入ります`, 6000);
+  return true;
+}
+const myFileItems = (d) => (d && d.kind === 'mytpl' && Array.isArray(d.items) ? d.items.filter((x) => x && typeof x.name === 'string' && x.name.trim() && x.clip && x.clip.ents && x.clip.pts && Array.isArray(x.clip.layers) && isFinite(x.W) && isFinite(x.H)) : null);
+// 読み込む。同じ名前のものがあれば、置き換えるかを聞く（置き換えないときは、今あるものを残す）。入った数を返す（やめたら -1）
+function myImportData(d) {
+  const items = myFileItems(d);
+  if (!items) { toast('カスタムテンプレートのファイルではありません（「ファイルに書き出す」で作ったファイルを選んでください）', 6000); return -1; }
+  if (!items.length) { toast('このファイルには、読み込めるカスタムテンプレートがありません'); return -1; }
+  const names = new Set(myLoad().map((x) => x.name)), dup = items.filter((x) => names.has(x.name.trim()));
+  const rep = dup.length ? confirm(`同じ名前のカスタムテンプレートが ${dup.length} 個あります（${dup.slice(0, 5).map((x) => '「' + x.name.trim() + '」').join('')}${dup.length > 5 ? ' ほか' : ''}）。\nファイルの方に置き換えますか？\n\nOK = 置き換える\nキャンセル = 今あるものを残す（名前が違うものだけ読み込む）`) : false;
+  let n = 0;
+  const ok = mySave((l) => {
+    n = 0;
+    for (const x of items) {
+      const name = x.name.trim().slice(0, 60), i = l.findIndex((y) => y.name === name);
+      if (i >= 0 && !rep) continue;
+      const it = { id: 'my:' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36) + n, name, W: +x.W, H: +x.H, clip: x.clip, ...(typeof x.lockOf === 'string' ? { lockOf: x.lockOf } : {}) };
+      if (i >= 0) { it.id = l[i].id; l[i] = it; } else l.push(it);
+      n++;
+    }
+    return l;
+  });
+  if (!ok) return -1;
+  tplCls = 'my';
+  toast(n ? `カスタムテンプレートを ${n} 個読み込みました${items.length - n ? `（同じ名前の ${items.length - n} 個は、今あるものを残しました）` : ''}。「テンプレ」の「カスタム」にあります` : '同じ名前のものばかりだったので、何も変えていません', 5000);
+  return n;
+}
+// ファイルを選んで読み込む。done: 入ったあとに呼ぶ
+function myImportPick(done) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = MY_EXT + ',.json,application/json';
+  inp.addEventListener('change', async () => {
+    const f = inp.files[0]; if (!f) return;
+    let d = null; try { d = safeJSON(await f.text()); } catch { /* 読めない */ }
+    if (myImportData(d) > 0 && done) done();
+  });
+  inp.click();
+}
 const myRowHtml = (t, i, n, sort) => `<span class="my-b">${sort ? `<button type="button" data-mv="-1" aria-label="${escHtml(t.name)}を上へ" ${i ? '' : 'disabled'}>▲</button><button type="button" data-mv="1" aria-label="${escHtml(t.name)}を下へ" ${i < n - 1 ? '' : 'disabled'}>▼</button>` : ''}<button type="button" data-mv="name">名前</button><button type="button" data-mv="del" aria-label="${escHtml(t.name)}を削除" title="削除">×</button></span>`;
 // 行のボタン。一覧が変わったら true
 function myRowAct(id, mv) {

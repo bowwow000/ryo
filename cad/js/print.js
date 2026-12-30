@@ -135,10 +135,17 @@ function buildPrintSVG(L, color = {}) {
     const deg = -dg.textAng * 180 / Math.PI;
     out.push(`<text x="${X(tp)}" y="${Y(tp)}" font-size="${settings.textH}" fill="${ink}" text-anchor="middle" transform="rotate(${+deg.toFixed(3)} ${X(tp)} ${Y(tp)})">${esc(dg.str)}</text>`);
   }
+  // 縮尺を確かめる目盛り: 紙の上でちょうど 50 mm の線（左下のすみ）。定規を当てて 50 mm なら、図面は縮尺どおりに出ている
+  if (color.ruler) {
+    const x0 = 12, y = L.h - (L.frame ? 6 : 11), len = 50, k = '#000';   // 図枠があるときは枠の外（下の余白）、ないときは紙の端から 11 mm（図形は 15 mm より内側にある）
+    out.push(`<g class="ruler"><line x1="${x0}" y1="${y}" x2="${x0 + len}" y2="${y}" stroke="${k}" stroke-width="0.18"/>`);
+    for (let i = 0; i <= len; i += 5) out.push(`<line x1="${x0 + i}" y1="${y}" x2="${x0 + i}" y2="${y - (i % 50 === 0 ? 2 : i % 10 === 0 ? 1.4 : 0.8)}" stroke="${k}" stroke-width="0.18"/>`);
+    out.push(`<text x="${x0 + len + 2}" y="${y}" font-size="2" fill="${k}">この線が 50 mm なら縮尺どおり（${scaleLabel(N)}${N !== 1 ? `・図面では ${len * N} mm` : ''}）</text></g>`);
+  }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${L.w}mm" height="${L.h}mm" viewBox="0 0 ${L.w} ${L.h}" font-family='${TEXT_FONT}' stroke-linecap="round" stroke-linejoin="round">${out.join('')}</svg>`;
 }
 
-const printColor = () => ({ on: ktHasKb() ? settings.printKb !== false : settings.printColor === true, dims: settings.printDims ?? settings.dimLayer === true });
+const printColor = () => ({ on: ktHasKb() ? settings.printKb !== false : settings.printColor === true, dims: settings.printDims ?? settings.dimLayer === true, ruler: settings.printRuler !== false });
 // 印刷の前に、何を・何色で出すかを選ぶ画面（出来上がりの見本つき）。色と図枠の選び方は次も同じ。only = 「選択中の図形だけ」を選んで開く
 function printDialog(only = false) {
   closeNewDialog();
@@ -149,18 +156,19 @@ function printDialog(only = false) {
     <div class="pv"></div>
     <div class="what"><label><input type="radio" name="what" value="" ${only ? '' : 'checked'}> 全部</label><label class="${pick ? '' : 'off'}"><input type="radio" name="what" value="1" ${only ? 'checked' : ''} ${pick ? '' : 'disabled'}> 選択中の図形だけ${pick ? '' : '（先に図形を選ぶ）'}</label>${hasFrame ? `<label class="frame"><input type="checkbox" name="frame" ${settings.printFrame === false ? '' : 'checked'}> 図枠も入れる</label>` : ''}</div>
     <div class="ink"><label><input type="radio" name="ink" value="" ${now.on ? '' : 'checked'}> 黒</label><label><input type="radio" name="ink" value="1" ${now.on ? 'checked' : ''}> ${ktHasKb() ? '施工区分・レイヤーの色' : 'レイヤーの色のまま'}</label><label class="dims"><input type="checkbox" name="dims" ${now.dims ? 'checked' : ''}> 寸法線も</label></div>
+    <div class="rul"><label title="紙の左下に、ちょうど 50 mm の線を出します。印刷したあと定規を当てて 50 mm なら、縮尺どおりです（プリンターが「用紙に合わせる」で縮めていないかが分かります）"><input type="checkbox" name="ruler" ${now.ruler ? 'checked' : ''}> 縮尺を確かめる目盛り（左下に 50 mm の線）</label></div>
     <p class="note">次の画面で「倍率: 100%」「余白: なし」にします。PDF にするときは、送り先を「PDF に保存」にします。<span class="col">色で出すには、プリンターの設定もカラーにします。</span></p>
     <div class="btns"><button type="button" class="cancel">キャンセル</button><button type="submit" class="ok">印刷・PDF</button></div>
   </form>`;
   document.body.appendChild(dlg);
-  const form = dlg.querySelector('form'), read = () => ({ on: form.ink.value === '1', dims: form.dims.checked });
+  const form = dlg.querySelector('form'), read = () => ({ on: form.ink.value === '1', dims: form.dims.checked, ruler: form.ruler.checked });
   const layout = () => (form.what.value ? printLayout(pick, !form.frame || form.frame.checked) : printLayout());
   const sync = () => { const c = read(), L = layout(); form.querySelector('.scope').textContent = L.label; if (form.frame) form.querySelector('.frame').hidden = !form.what.value; form.dims.disabled = !c.on; form.querySelector('.dims').classList.toggle('off', !c.on); form.querySelector('.col').hidden = !c.on; form.querySelector('.pv').innerHTML = buildPrintSVG(L, c); };
   form.addEventListener('change', sync); sync();
   dlg.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') closeNewDialog(); else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'p') { ev.preventDefault(); form.requestSubmit(); } });
   dlg.querySelector('.cancel').addEventListener('click', closeNewDialog);
   dlg.addEventListener('pointerdown', (ev) => { if (ev.target === dlg) closeNewDialog(); });
-  form.addEventListener('submit', (ev) => { ev.preventDefault(); const c = read(); settings[ktHasKb() ? 'printKb' : 'printColor'] = c.on; settings.printDims = c.dims; if (form.frame && form.what.value) settings.printFrame = form.frame.checked; const L = layout(); saveSettings(); closeNewDialog(); printDrawing(L); });
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); const c = read(); settings[ktHasKb() ? 'printKb' : 'printColor'] = c.on; settings.printDims = c.dims; settings.printRuler = c.ruler; if (form.frame && form.what.value) settings.printFrame = form.frame.checked; const L = layout(); saveSettings(); closeNewDialog(); printDrawing(L); });
   form.querySelector('.ok').focus();
 }
 
