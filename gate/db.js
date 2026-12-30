@@ -1,6 +1,6 @@
 // IndexedDB の薄いラッパー（端末内にデータ・写真を保存）
 //
-// put / del … アプリからの変更。OneDrive 同期用に「未送信(_dirty)」の印を付け、
+// put / del … アプリからの変更。クラウドとの同期用に「未送信(_dirty)」の印を付け、
 //             同期済みのデータを消したときは削除予定(tombstones)を記録する。
 // putRaw / delRaw … 同期処理からの書き込み（印を付けない）。
 // 同期の控え（_etag・_base・_blobDone、現場の cloud）は同期処理だけが書く。
@@ -103,7 +103,7 @@ export async function del(name, id) {
   const names = rec?._etag ? [name, 'tombstones'] : [name];
   await write(names, (t) => {
     t.objectStore(name).delete(id);
-    if (rec?._etag) t.objectStore('tombstones').put({ id, store: name, projectId: rec.projectId ?? rec.id, at: Date.now() });
+    if (rec?._etag) t.objectStore('tombstones').put({ id, store: name, projectId: rec.projectId ?? rec.id, etag: rec._etag, at: Date.now() });
   });
   emit(name);
 }

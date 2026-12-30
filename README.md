@@ -55,10 +55,28 @@ App Store や Mac は不要で、Safari で開いて「ホーム画面に追加�
 1. Microsoft Entra 管理センターで「アプリの登録」→ 新規登録
    - アカウントの種類: マルチテナント + 個人用 Microsoft アカウント
    - リダイレクト URI: シングルページ アプリケーション (SPA) / `https://bowwow000.github.io/ryo/`（ログイン後はアプリ一覧のページが gate/ へ渡す）
-2. 「アプリケーション (クライアント) ID」を `cloud.js` の `CLIENT_ID` に設定
+2. 「アプリケーション (クライアント) ID」を `cloud-onedrive.js` の `CLIENT_ID` に設定
 3. 権限（Files.ReadWrite.All, User.Read, offline_access）はログイン時に利用者の同意を求めます
 
 `CLIENT_ID` が空だと、OneDrive 関連のボタンは表示されません（今は設定済みで、表示されます）。
+
+## Google ドライブ・Dropbox に保存
+
+OneDrive と同じ形・同じ合わせ方で、現場ごとに保存先を 1 つ選べます。番号（下の `CLIENT_ID`・`APP_KEY`）が空の間は、画面に出ません。
+
+| | OneDrive | Google ドライブ | Dropbox |
+|---|---|---|---|
+| ほかの人との共有 | できる | できない（同じアカウントの端末どうし） | できない（同じアカウントの端末どうし） |
+| アプリが見られる範囲 | ファイル全体 | このアプリが作ったファイルだけ（`drive.file`） | アプリのフォルダだけ（App folder） |
+| ログイン | 切れにくい | 約 1 時間で切れる（帯を押すとつなぎ直す） | 切れにくい |
+
+- 現場のフォルダが見えないとき（消した・別のアカウントでログインした）は同期を止め、端末のデータは消しません
+- Box は、つなぐのに秘密の鍵（Client Secret）が必ず要り、サーバーのないこのアプリでは使えません
+
+### 設定（管理者が最初に1回）
+- Google: Google Cloud で Drive API を有効にし、OAuth クライアント（ウェブ アプリケーション）を作る。リダイレクト URI は `https://bowwow000.github.io/ryo/gate/`。クライアント ID を `gate/cloud-google.js` の `CLIENT_ID` に入れる
+- Dropbox: App Console で Scoped access・App folder のアプリを作る。Redirect URI は同じ。権限は `account_info.read`・`files.metadata.read`・`files.content.read`・`files.content.write`。App key を `gate/cloud-dropbox.js` の `APP_KEY` に入れる
+- どちらも、秘密の鍵（クライアント シークレット・App secret）は使いません。リポジトリに入れないでください
 
 ## 公開方法（GitHub Pages）
 
@@ -86,7 +104,8 @@ sw.js                      旧版の後始末（直下で動いていた古い�
 gate/index.html            画面の土台
 gate/app.js                画面・機能（ルーティング、図面ビューア、入力、出力）
 gate/db.js                 端末内データベース（IndexedDB）
-gate/cloud.js              OneDrive 連携（サインイン・同期）
+gate/cloud.js              クラウドとの同期（どの保存先でも同じ）
+gate/cloud-onedrive.js     OneDrive との通信（cloud-google.js・cloud-dropbox.js も同じ役目。共通の部品は cloud-common.js）
 gate/report-pdf.js         報告書PDFの作成
 gate/manual.pdf            図解の説明書（現場一覧の「説明書」で開く）
 gate/logo.png              ロゴ（扉・南京錠・鍵・寸法線のマーク）
@@ -105,7 +124,6 @@ gate/vendor/pdfjs/         PDF 読み込み（pdf.js 3.11.174, Apache-2.0）
 
 ## 今後の拡張候補
 
-- Google ドライブ連携（OneDrive と同じ仕組みで追加予定）
 - 写真への手書き・矢印の書き込み
 - 図面上へのメモ・寸法の書き込み
 - 是正指示の担当者・期限管理
