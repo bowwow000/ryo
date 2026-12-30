@@ -69,8 +69,11 @@ const MEMO_COLOR = '#d6336c', TEXT_COLOR = '#e03131', PC_COLOR = '#1c7ed6';
 const isDoor = (i) => !i.type;
 // 機器（制御盤・リーダーなど）。type は 'memo' のまま、dev: 1 の印で見分ける。
 // 前の版のアプリは知らない type を消して扉にしてしまうので、type は増やさない（前の版では「メモ」として見え、中身は消えない）
-const isDev = (i) => i.type === 'memo' && !!i.dev;
-const isMemo = (i) => i.type === 'memo' && !i.dev;
+const isDev = (i) => i.type === 'memo' && !!i.dev && !i.log;
+// 不具合対応・交換の履歴の 1 件。これも type は 'memo' のまま log: 1 の印。どの扉・機器のものかは of。
+// drawingId は 'log'（実際にはない図面）なので、前の版のアプリでは画面に出ず、同期とバックアップだけがそのまま通る
+const isLog = (i) => i.type === 'memo' && !!i.log;
+const isMemo = (i) => i.type === 'memo' && !i.dev && !i.log;
 const isWork = (i) => isDoor(i) || isDev(i);   // 状態を持つもの（扉と機器）
 const tcls = (i) => (isDev(i) ? 't-dev' : i.type === 'memo' || i.type === 'text' ? 't-' + i.type : '');   // 決まった種類だけを画面の部品の名前に使う
 const n01 = (v) => (Number.isFinite(+v) ? +v : 0.5);                                   // 図面上の位置（数字でなければ真ん中）
@@ -141,6 +144,40 @@ const MEMO_FIELDS = [
   { k: 'note', label: 'コメント（図面に出ます）', textarea: true, rows: 6, ph: '例: 搬入は裏口から' },
 ];
 const MEMO_STAGES = [{ v: 'other', label: '写真' }];
+// ---- 不具合対応・交換の履歴 ----
+const LOG_STAGES = [{ v: 'before', label: '対応前' }, { v: 'after', label: '対応後' }];
+const LOG_RES = [{ v: 'open', label: '対応中', color: '#e5242b' }, { v: 'watch', label: '様子見', color: '#c77700' }, { v: 'done', label: '対応済み', color: '#28a745' }];
+const LOG_ACTS = ['調整', '修理', '交換', '清掃・注油', '設定変更', '点検のみ'];
+const LOG_TROUBLES = {
+  door: ['鍵が回りにくい', '鍵が抜けない', '施錠できない', '解錠できない', '扉が閉まりきらない', '扉がこすれる', 'ラッチが引っかかる', '電気錠が動かない', 'ガタつき', '異音'],
+  dev: ['反応しない', 'カードを読まない', '番号が押せない', '画面が出ない', 'ときどき動かない', '通信エラー', '警報・ブザーが止まらない', '電源が入らない'],
+};
+// 交換した所。main は、扉・機器の「メーカー・品番」に書いてある品そのもの
+const LOG_PARTS = {
+  door: ['錠ケース', '電気錠', 'シリンダー', 'ハンドル・レバー', 'サムターン', 'ドアクローザー', '丁番', 'ストライク・受け', '通電金具', 'その他'],
+  dev: ['本体', '電源', '電池', '配線', 'カード・鍵', 'その他'],
+};
+const LOG_MAIN = ['錠ケース', '電気錠', '本体'];
+const logRes = (l) => LOG_RES.find((x) => x.v === l.res) || LOG_RES[0];
+const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const logDay = (l) => l.at || ymd(l.createdAt || 0);
+const logDate = (l) => logDay(l).split('-').map(Number).join('/');
+const logNew = (a, b) => logDay(b).localeCompare(logDay(a)) || (b.createdAt || 0) - (a.createdAt || 0);   // 新しい順
+const logsOf = (id, items) => items.filter((x) => isLog(x) && x.of === id).sort(logNew);
+const logTo = (l) => [l.toMaker, l.toModel].filter(Boolean).join(' ');
+// したこと（交換なら、どこを 何から何に）
+const logAct = (l) => {
+  if (l.act !== '交換') return l.act || '';
+  const to = logTo(l), what = l.from && to ? `${l.from} → ${to}` : to ? `新 ${to}` : l.from ? `旧 ${l.from}` : '';
+  return [`${l.part ? l.part + 'を' : ''}交換`, what].filter(Boolean).join('：');
+};
+const logWords = (l) => String(l.trouble || '').split(/[、\n]/).map((x) => x.trim()).filter(Boolean);
+// 同じ扉・機器で、同じ不具合が何回目か（1 回目は 0）
+function logTimes(l, logs) {
+  const old = logs.filter((x) => x.id !== l.id && logNew(l, x) < 0);
+  const n = Math.max(0, ...logWords(l).map((w) => old.filter((x) => logWords(x).includes(w)).length));
+  return n ? n + 1 : 0;
+}
 // 図面に出すコメント（メモの印はいつも、扉は「図面にも出す」にしたとき）
 const cmtOf = (i) => (isMemo(i) || (isWork(i) && i.showNote) ? String(i.note || '').trim() : '');
 const markColor = (i) => (isMemo(i) ? MEMO_COLOR : i.type === 'text' ? TEXT_COLOR : statusOf(i.status).color);
@@ -627,7 +664,7 @@ async function viewProject(id, tab, stale) {
   const [drawings, allItems, photos] = await Promise.all([
     db.by('drawings', 'projectId', id), db.by('items', 'projectId', id), db.by('photos', 'projectId', id),
   ]);
-  const items = worksOf(allItems), devN = devsOf(allItems).length;
+  const items = worksOf(allItems), devN = devsOf(allItems).length, logs = allItems.filter(isLog).sort(logNew);
   if (stale()) return;
   setBar({ title: p.name, back: '#/', actions: [{ label: '⋯', onClick: () => projectMenu(p) }] });
   sortDrawings(drawings);
@@ -642,6 +679,7 @@ async function viewProject(id, tab, stale) {
     <div class="tabs">
       <button data-tab="drawings" class="${tab === 'drawings' ? 'active' : ''}">図面 <small>${drawings.length}</small></button>
       <button data-tab="list" class="${tab === 'list' ? 'active' : ''}">一覧 <small>${items.length}</small></button>
+      <button data-tab="log" class="${tab === 'log' ? 'active' : ''}">履歴 <small>${logs.length}</small></button>
     </div>
     <div id="tabBody"></div>`;
   app.querySelectorAll('[data-tab]').forEach((b) => {
@@ -669,6 +707,8 @@ async function viewProject(id, tab, stale) {
         drawingMenu(drawings.find((d) => d.id === b.dataset.id), () => route());
       };
     });
+  } else if (tab === 'log') {
+    logTab(body, p, allItems, logs, photoCount);
   } else {
     body.innerHTML = `
       <div class="filter">
@@ -680,6 +720,8 @@ async function viewProject(id, tab, stale) {
         </div>
       </div>
       <div class="rows" id="rows"></div>`;
+    const logN = {};
+    logs.forEach((l) => { const c = (logN[l.of] ??= { n: 0, open: 0 }); c.n++; if (logRes(l).v === 'open') c.open++; });
     let fs = '', ft = '';
     // 検索の対象: 入力欄の中身と、図面の名前・つながる扉（機器）の符号
     const hay = new Map(items.map((i) => [i.id, [...fieldsOf(i).filter((f) => !f.check && !f.doors).map((f) => (f.status ? statusOf(i.status).label : i[f.k] ?? '')), dName[i.drawingId] || '', linkText(i, allItems)].join('\n').toLowerCase()]));
@@ -696,7 +738,7 @@ async function viewProject(id, tab, stale) {
           <span class="dot ${isDev(i) ? 'dev' : ''}" style="--c:${s.color}"></span>
           <div class="ri-main"><div class="ri-title">${esc(i.code || noCode(i))} <small>${esc((isDev(i) ? [i.kind, [i.maker, i.model].filter(Boolean).join(' ')] : [i.kind, i.openType]).filter(Boolean).join(' / '))}</small></div>
           <div class="ri-sub">${esc([i.room, isDev(i) && linkText(i, allItems) && `扉 ${linkText(i, allItems)}`, dName[i.drawingId]].filter(Boolean).join(' ・ '))}</div></div>
-          <div class="ri-meta"><span class="st" style="--c:${s.color}">${s.label}</span>${photoCount[i.id] ? `<small>📷${photoCount[i.id]}</small>` : ''}</div>
+          <div class="ri-meta"><span class="st" style="--c:${s.color}">${s.label}</span>${photoCount[i.id] ? `<small>📷${photoCount[i.id]}</small>` : ''}${logN[i.id] ? `<small class="${logN[i.id].open ? 'log-open-n' : ''}">履歴${logN[i.id].n}${logN[i.id].open ? ' 対応中' : ''}</small>` : ''}</div>
         </a>`;
       }).join('') : `<div class="empty">該当する項目がありません${items.length ? '' : '。<br>図面を開いて「＋GATE」で追加します。'}</div>`;
     };
@@ -717,6 +759,62 @@ async function viewProject(id, tab, stale) {
     });
     render();
   }
+}
+
+// 現場の「履歴」: 全部の扉・機器の不具合対応と交換。新しい順か、扉ごと（回数の多い順）
+function logTab(body, p, allItems, logs, photoCount) {
+  const by = new Map(worksOf(allItems).map((i) => [i.id, i]));
+  const code = (l) => { const i = by.get(l.of); return i ? i.code || noCode(i) : `${l.ofCode || '(符号なし)'}（消した${l.ofDev ? '機器' : '扉'}）`; };
+  const room = (l) => by.get(l.of)?.room || '';
+  if (!logs.length) {
+    body.innerHTML = '<div class="empty">履歴はまだありません。<br>図面で扉や機器を押し、「不具合・交換の履歴」の「＋ 記録」で残せます。</div>';
+    return;
+  }
+  body.innerHTML = `<div class="filter">
+      <input type="search" id="q" placeholder="符号・室名・不具合・品番で検索">
+      <div class="tabs kinds" id="order"><button data-o="new" class="active">新しい順</button><button data-o="item">扉・機器ごと（多い順）</button></div>
+      <div class="chips" id="chips"><button class="chip on" data-s="">すべて</button>
+        ${LOG_RES.map((x) => `<button class="chip" data-s="${x.v}" style="--c:${x.color}">${x.label} ${logs.filter((l) => logRes(l).v === x.v).length}</button>`).join('')}
+        <button class="chip" data-s="ex">交換</button></div>
+    </div>
+    <div id="rows"></div>
+    <div class="bottom-actions"><button class="btn" id="logCsv">履歴を CSV（Excel）で出力</button></div>`;
+  let fs = '', order = 'new';
+  const same = {};
+  logs.forEach((l) => (same[l.of] ??= []).push(l));
+  const card = (l, head) => logCard(l, same[l.of], photoCount[l.id], head ? [code(l), room(l)].filter(Boolean).join(' ') : '');
+  const render = () => {
+    const q = $('#q').value.trim().toLowerCase();
+    const list = logs.filter((l) => (!fs || (fs === 'ex' ? l.act === '交換' : logRes(l).v === fs))
+      && (!q || [code(l), room(l), l.trouble, logAct(l), l.note, l.by].join('\n').toLowerCase().includes(q)));
+    const groups = {};
+    list.forEach((l) => (groups[l.of] ??= []).push(l));
+    $('#rows').innerHTML = !list.length ? '<div class="empty">該当する履歴がありません</div>'
+      : order === 'new' ? `<div class="log-list">${list.map((l) => card(l, true)).join('')}</div>`
+        : Object.values(groups).sort((a, b) => b.length - a.length || natural(code(a[0]), code(b[0])))
+          .map((g) => `<h3 class="log-group">${esc([code(g[0]), room(g[0])].filter(Boolean).join(' '))} <small>${g.length} 回</small></h3><div class="log-list">${g.map((l) => card(l)).join('')}</div>`).join('');
+  };
+  $('#q').addEventListener('input', render);
+  $('#order').addEventListener('click', (e) => { const b = e.target.closest('[data-o]'); if (!b) return; order = b.dataset.o; $('#order').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b)); render(); });
+  $('#chips').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; fs = b.dataset.s; $('#chips').querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === b)); render(); });
+  $('#rows').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-log]'); if (!b) return;
+    const l = logs.find((x) => x.id === b.dataset.log);
+    if (by.has(l.of)) return go(`#/i/${l.of}?log=${l.id}`);
+    // 前の版のアプリなどで扉だけが消されたもの。記録は残しておき、いらなければここで消せる
+    if (await confirmSheet(`${code(l)} の履歴です。扉・機器がもうないので、開けません。この履歴を削除しますか？`, '履歴を削除')) { await deleteItem(l.id); route(); }
+  });
+  $('#logCsv').onclick = () => exportLogCsv(p, logs, code, room);
+  render();
+}
+// 履歴の 1 件（押すと開く）
+function logCard(l, logs, photos, head) {
+  const x = logRes(l), n = logTimes(l, logs), act = logAct(l);
+  return `<button type="button" class="log" data-log="${esc(l.id)}" style="--c:${x.color}">
+    <span class="log-top"><b>${esc(logDate(l))}</b>${head ? `<span class="log-head">${esc(head)}</span>` : ''}<span class="st">${x.label}</span>${n ? `<span class="log-n">同じ不具合 ${n}回目</span>` : ''}${photos ? `<small>📷${photos}</small>` : ''}</span>
+    ${l.trouble ? `<span class="log-t">${esc(l.trouble)}</span>` : ''}
+    ${act || l.note ? `<span class="log-a">${act ? `<b>${esc(act)}</b>` : ''}${act && l.note ? '　' : ''}${esc(l.note)}</span>` : ''}
+  </button>`;
 }
 
 async function projectMenu(p) {
@@ -800,7 +898,7 @@ async function drawingMenu(d, after) {
   }
   if (a === 'delete') {
     const n = (await db.by('items', 'drawingId', d.id)).length;
-    if (!(await confirmSheet(`「${d.name}」${n ? `と配置済みの ${n} 件（写真含む）` : ''}を削除します。${await sharedNote(d.projectId)}`))) return;
+    if (!(await confirmSheet(`「${d.name}」${n ? `と配置済みの ${n} 件（写真・履歴を含む）` : ''}を削除します。${await sharedNote(d.projectId)}`))) return;
     await deleteDrawing(d.id);
     toast('削除しました');
     if (location.hash.startsWith('#/d/')) location.replace(`#/p/${d.projectId}`);
@@ -1014,10 +1112,12 @@ async function viewDrawing(id, q, stale) {
   let hideDev = false;
   const hidden = new Set();
   let pc = {};                      // 写真の枚数
+  let bad = new Set();              // 履歴に「対応中」がある扉・機器
   let pane = null, paneId = null;
   const countPhotos = async () => {
     pc = {};
     (await db.by('photos', 'projectId', d.projectId)).forEach((ph) => { pc[ph.itemId] = (pc[ph.itemId] || 0) + 1; });
+    bad = new Set((await db.by('items', 'projectId', d.projectId)).filter((x) => isLog(x) && logRes(x).v === 'open').map((x) => x.of));
   };
   await countPhotos();
   if (stale()) return;
@@ -1082,7 +1182,7 @@ async function viewDrawing(id, q, stale) {
         const style = `left:${n01(L ? i.lx : i.x) * 100}%;top:${n01(L ? i.ly : i.y) * 100}%;--c:${markColor(i)}`;
         if (i.type === 'text') return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.note || '（文字）')}</span></div>`;
         const c = cmtOf(i), n = pc[i.id];
-        return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.code || '●')}</span>${n ? `<i class="pc">${n}</i>` : ''}${c ? `<div class="cmt">${esc(c)}</div>` : ''}</div>`;
+        return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.code || '●')}</span>${n ? `<i class="pc">${n}</i>` : ''}${bad.has(i.id) ? '<i class="bad" title="対応中の不具合があります">!</i>' : ''}${c ? `<div class="cmt">${esc(c)}</div>` : ''}</div>`;
       }).join('');
     $('#chips').innerHTML = STATUSES.map((s) => {
       const n = items.filter((i) => isWork(i) && (i.status || 'todo') === s.v).length;
@@ -1137,7 +1237,7 @@ async function viewDrawing(id, q, stale) {
         if (a === 'full') { pane.flush(); go(`#/i/${cur.id}`); }
         if (a === 'move') startMove(cur.id);
         if (a === 'del') {
-          if (!(await confirmSheet(`「${cur.code || '(番号なし)'}」と写真を削除します。${await sharedNote(cur.projectId)}`))) return;
+          if (!(await confirmSheet(`「${cur.code || '(番号なし)'}」と写真${await logNote(cur)}を削除します。${await sharedNote(cur.projectId)}`))) return;
           await deleteItem(cur.id);
           items = items.filter((i) => i.id !== cur.id);
           closePane();
@@ -1352,7 +1452,8 @@ async function viewItem(id, stale) {
   if (it.type === 'text') return location.replace(`#/d/${it.drawingId}?focus=${it.id}`);
   const [d, siblings] = await Promise.all([db.get('drawings', it.drawingId), db.by('items', 'drawingId', it.drawingId)]);
   if (stale()) return;
-  const isNew = new URLSearchParams(location.hash.split('?')[1] || '').has('new');
+  const hq = new URLSearchParams(location.hash.split('?')[1] || ''), isNew = hq.has('new'), logId = hq.get('log');
+  if (isLog(it)) return location.replace(`#/i/${it.of}?log=${it.id}`);
   const titleOf = () => it.code || noCode(it);
   setBar({
     title: titleOf(),
@@ -1375,11 +1476,232 @@ async function viewItem(id, stale) {
   });
   viewRefresh = pane.refresh;
   onCleanup(pane.flush);
-  if (isNew) {
+  if (logId) pane.openLog(logId);
+  if (isNew || logId) {
     const clean = `#/i/${it.id}`;
     history.replaceState(null, '', clean);
     navStack[navStack.length - 1] = clean;
   }
+}
+
+// ---------- 写真の欄（扉・メモ・履歴で共用） ----------
+function photoGroups(stages) {
+  return stages.map((g) => `<div class="ph-group">
+      <div class="sec-head"><h3>${g.label} <small data-cnt="${g.v}"></small></h3>
+        <div class="sec-actions"><button type="button" class="btn sm" data-cam="${g.v}">📷 撮影</button><button type="button" class="btn sm" data-lib="${g.v}">🖼 選択</button></div>
+      </div>
+      <div class="photos" data-ph="${g.v}"></div>
+    </div>`).join('');
+}
+// o = { stageOf(写真), what, stale, onChange, before（入れる前にすること）, onAdd（入れたあとにすること）, viewStages }。描き直す関数を返す
+function photoArea(root, itemId, projectId, stages, o) {
+  const q = (s) => root.querySelector(s);
+  const render = async () => {
+    const photos = sortPhotos(await db.by('photos', 'itemId', itemId));
+    if (o.stale?.() || !root.isConnected) return;
+    q('[data-phcount]').textContent = photos.length || '';
+    for (const g of stages) {
+      const l = photos.filter((ph) => o.stageOf(ph) === g.v), box = q(`[data-ph="${g.v}"]`);
+      q(`[data-cnt="${g.v}"]`).textContent = l.length || '';
+      box.innerHTML = l.length
+        ? l.map((ph) => `<button type="button" class="ph" data-id="${esc(ph.id)}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${boardOn(ph) ? `<i class="bd-tag ${ph.board.style === 'green' ? 'g' : ''}">黒板</i>` : ''}${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
+        : `<div class="ph-empty">まだありません</div>`;
+      box.querySelectorAll('.ph').forEach((b) => {
+        b.onclick = () => openPhoto(photos.find((p) => p.id === b.dataset.id), () => { render(); o.onChange?.(); }, o.what, o.viewStages);
+      });
+    }
+  };
+  const add = async (files, stage) => {
+    if (!files.length) return;
+    try {
+      await o.before?.();
+      for (let n = 0; n < files.length; n++) {
+        toast(`写真を保存中… ${n + 1}/${files.length}`, 0);
+        const img = await loadImageFromBlob(files[n]);
+        const full = await resizeToBlob(img, MAX_PHOTO, 'image/jpeg', 0.85);
+        const th = await resizeToBlob(img, 360, 'image/jpeg', 0.75);
+        await db.put('photos', {
+          id: uid(), itemId, projectId, blob: full.blob, thumb: th.blob,
+          width: full.width, height: full.height, caption: '', stage, createdAt: Date.now(),
+          ...(boardAuto() ? { board: { ...boardAuto(), on: 1 } } : {}),
+        });
+      }
+      await o.onAdd?.();
+      toast(`${files.length} 枚保存しました`);
+    } catch (e) {
+      toast(`保存に失敗しました: ${e.message}`, 5000);
+    }
+    render();
+    o.onChange?.();
+  };
+  root.querySelectorAll('[data-cam]').forEach((b) => { b.onclick = async () => add(await pickFiles({ accept: 'image/*', capture: 'environment' }), b.dataset.cam); });
+  root.querySelectorAll('[data-lib]').forEach((b) => { b.onclick = async () => add(await pickFiles({ accept: 'image/*', multiple: true }), b.dataset.lib); });
+  render();
+  return render;
+}
+// 選ぶ欄に、その値がなければ足してから選ぶ
+function setSelect(sel, v) {
+  if (sel.tagName === 'SELECT' && ![...sel.options].some((x) => x.value === v)) sel.insertBefore(new Option(v, v), sel.querySelector('option[value="__other"]'));
+  sel.value = v;
+}
+// 「一覧にない（入力する）」を選んだら、文字を入れてもらって、その値を選んだことにする。cur(名前) = 今の値、done = 決まったあと
+function bindOther(form, fields, cur, done) {
+  form.addEventListener('change', async (e) => {
+    const sel = e.target;
+    if (sel.tagName !== 'SELECT' || sel.value !== '__other') return;
+    e.stopImmediatePropagation();
+    const f = fields.find((x) => x.k === sel.name);
+    sel.value = cur(sel.name) || '';
+    const r = await formSheet(f.label, [{ k: 'v', label: '一覧にないときは、ここに入れてください', ph: f.ph2 || (f.k === 'newBs' ? '例: 89' : '例: SHOWA 663 / 美和 U9 ケースごと交換') }], '決定');
+    const v = r?.v?.trim(); if (!v) return;
+    setSelect(sel, v); done(sel.name);
+  }, true);
+}
+
+// ---------- 履歴の 1 件を書く欄 ----------
+// 扉の枠（host）の中身と入れ替わりに出す。押すだけで済むように、不具合と対応は選ぶボタンが中心。入力は自動保存。
+// o = { onClose, onSaved, setItem(メーカー, 品番) }
+async function logEditor(host, it, logId, o) {
+  const items = await db.by('items', 'projectId', it.projectId);
+  const old = logId ? items.find((x) => x.id === logId && isLog(x)) : null;
+  if (logId && !old) { toast('この履歴は削除されています'); return null; }
+  if (!host.isConnected) return null;
+  const dev = isDev(it), K = dev ? 'dev' : 'door', id = old?.id || uid(), others = logsOf(it.id, items).filter((x) => x.id !== id);
+  let exists = !!old, resTouched = !!old, closed = false;
+  const rec = old || { at: ymd(Date.now()), res: 'open', by: (() => { try { return localStorage.getItem('genba.log.by') || ''; } catch { return ''; } })() };
+  const fields = [
+    { k: 'part', label: '交換した所', options: LOG_PARTS[K], other: true, wide: true, ph2: '例: フロアヒンジ' },
+    { k: 'toMaker', label: '新しい品のメーカー', options: dev ? DEV_MAKERS : LOCK_MAKERS, other: true, ph2: '例: メーカー名' },
+    dev ? { k: 'toModel', label: '新しい型番', models: true, ph2: '例: 本体の銘板に書いてある型番' } : { k: 'toModel', label: '新しい品番', ph: '例: U9LA-1' },
+  ];
+  const [fPart, fMaker, fModel] = fields;
+  const el = document.createElement('div');
+  el.className = 'log-edit';
+  el.innerHTML = `
+    <div class="pane-head"><button type="button" class="btn sm" data-l="back">‹ 戻る</button><b class="pane-title">${esc(it.code || noCode(it))} の履歴</b><button type="button" class="btn sm danger" data-l="del">削除</button></div>
+    <section><form class="form" autocomplete="off">
+      <div class="fld full"><span>不具合の内容（押して選ぶ。いくつでも）</span><div class="doorpick" data-words>${LOG_TROUBLES[K].map((w) => `<button type="button" class="chip" data-w="${w}">${w}</button>`).join('')}</div>
+        <textarea name="trouble" rows="2" placeholder="ほかの内容は、ここに書く">${esc(rec.trouble)}</textarea></div>
+      <div class="fld full"><span>したこと</span><div class="doorpick" data-acts>${LOG_ACTS.map((w) => `<button type="button" class="chip" data-act="${w}">${w}</button>`).join('')}</div><input type="hidden" name="act" value="${esc(rec.act)}"></div>
+      <div class="log-ex" data-ex hidden>
+        ${fieldHtml(fPart, rec)}
+        <label class="fld full"><span>前の品</span><input name="from" value="${esc(rec.from)}" placeholder="例: MIWA LA" autocomplete="off"></label>
+        ${fieldHtml(fMaker, rec)}${dev ? fieldHtml(fModel, { kind: it.kind, maker: rec.toMaker, model: rec.toModel, toModel: rec.toModel }) : fieldHtml(fModel, rec)}
+        <button type="button" class="btn sm fld full" data-l="apply" hidden></button>
+      </div>
+      <div class="fld full"><span>今の様子</span><div class="seg seg-3">${LOG_RES.map((x) => `<label style="--c:${x.color}"><input type="radio" name="res" value="${x.v}" ${logRes(rec).v === x.v ? 'checked' : ''}><span>${x.label}</span></label>`).join('')}</div></div>
+      <label class="fld full"><span>メモ</span><textarea name="note" rows="2" placeholder="例: ストライクを 2mm 調整。次に出たらケース交換">${esc(rec.note)}</textarea></label>
+      <label class="fld"><span>日付</span><input type="date" name="at" value="${esc(rec.at)}"></label>
+      <label class="fld"><span>対応した人</span><input name="by" value="${esc(rec.by)}" autocomplete="off"></label>
+    </form></section>
+    <section><h2>写真 <small data-phcount></small></h2>${photoGroups(LOG_STAGES)}</section>
+    <div class="bottom-actions"><button type="button" class="btn primary" data-l="back">完了</button></div>`;
+  host.querySelector('.log-edit')?.remove();
+  host.appendChild(el);
+  host.classList.add('log-open');
+  if (host.classList.contains('dpanel')) host.scrollTop = 0; else window.scrollTo(0, 0);
+  const form = $('form', el);
+  const read = () => { const fd = new FormData(form); return Object.fromEntries(['at', 'trouble', 'act', 'res', 'part', 'from', 'toMaker', 'toModel', 'note', 'by'].map((k) => [k, String(fd.get(k) ?? '').trim()])); };
+  let last = read(), timer = null, chain = Promise.resolve();
+  // 欄の中身は呼ばれたその時に読む（画面が消えるときにも間に合うように）。書くのは順番に 1 つずつ
+  const save = (force) => {
+    clearTimeout(timer); timer = null;
+    const v = read(), was = last;
+    if (v.toModel === '__other') v.toModel = was.toModel;
+    for (const k of ['part', 'toMaker']) if (v[k] === '__other') v[k] = was[k];
+    const keys = Object.keys(v).filter((k) => v[k] !== was[k]);
+    if (!exists && !force && !(v.trouble || v.act || v.note)) return chain;   // まだ何も書いていない → 残さない
+    if (exists && !keys.length) return chain;
+    last = v;
+    const first = !exists; exists = true;
+    if (v.by) try { localStorage.setItem('genba.log.by', v.by); } catch { /* noop */ }
+    chain = chain.then(async () => {
+      const now = Date.now();
+      if (first) {
+        await db.put('items', { id, projectId: it.projectId, drawingId: 'log', type: 'memo', log: 1, _hw2: 1, of: it.id, ofCode: it.code || '', ...(dev ? { ofDev: 1 } : {}), x: 0.5, y: 0.5, ...v, createdAt: now, updatedAt: now });
+        await touchProject(it.projectId);
+      } else {
+        const cur = await db.get('items', id);   // 直した欄だけを書く（その間に届いたほかの人の直しを消さない）
+        if (!cur) { toast('この履歴は、ほかの人に削除されました', 4000); return; }
+        for (const k of keys) cur[k] = v[k];
+        cur.updatedAt = now;
+        await db.put('items', cur);
+      }
+      o.onSaved?.();
+    }).catch((e) => toast(`保存に失敗しました: ${e.message}`, 5000));
+    return chain;
+  };
+  const sync = () => {
+    const words = logWords({ trouble: form.trouble.value }), act = form.act.value;
+    el.querySelectorAll('[data-w]').forEach((b) => b.classList.toggle('on', words.includes(b.dataset.w)));
+    el.querySelectorAll('[data-act]').forEach((b) => b.classList.toggle('on', act === b.dataset.act));
+    $('[data-ex]', el).hidden = act !== '交換';
+    const v = read(), b = $('[data-l=apply]', el), same = v.toModel === (it.model || '') && (!v.toMaker || v.toMaker === (it.maker || ''));
+    b.hidden = !(LOG_MAIN.includes(v.part) && v.toModel && v.toModel !== '__other');
+    b.disabled = same;
+    b.textContent = same ? `✓ ${dev ? '機器' : '扉'}の情報も、この品になっています` : `${dev ? '機器の情報の型番' : '扉の情報の品番'}も、新しい品に変える`;
+  };
+  // 前の品: 同じ所の前の交換で入れた品。なければ、扉・機器の情報の品番
+  const fillFrom = () => {
+    const part = form.part.value;
+    if (form.from.value && form.from.value !== autoFrom) return;
+    const prev = others.find((x) => x.act === '交換' && x.part === part && logTo(x));
+    autoFrom = prev ? logTo(prev) : LOG_MAIN.includes(part) ? [it.maker, it.model].filter(Boolean).join(' ') : '';
+    form.from.value = autoFrom;
+  };
+  let autoFrom = null;
+  const models = () => { if (dev) form.toModel.innerHTML = modelOptions({ kind: it.kind, maker: form.toMaker.value, model: form.toModel.value }); };
+  const changed = (name) => {
+    if (name === 'res') resTouched = true;
+    if (name === 'part') fillFrom();
+    if (name === 'toModel' && dev && !form.toMaker.value && makerOfModel(form.toModel.value)) { setSelect(form.toMaker, makerOfModel(form.toModel.value)); models(); }
+    if (name === 'toMaker') models();
+    sync(); save();
+  };
+  bindOther(form, fields, (k) => last[k], changed);
+  form.addEventListener('submit', (e) => e.preventDefault());
+  form.addEventListener('input', (e) => { if (e.target.value === '__other') return; sync(); clearTimeout(timer); timer = setTimeout(save, 500); });
+  form.addEventListener('change', (e) => changed(e.target.name));
+  const renderPh = photoArea(el, id, it.projectId, LOG_STAGES, { stageOf: (ph) => (ph.stage === 'after' ? 'after' : 'before'), what: '履歴', viewStages: LOG_STAGES, stale: () => closed, before: () => save(true), onChange: () => o.onSaved?.() });
+  const close = async () => {
+    if (closed) return;
+    const w = save(); closed = true;
+    await w;
+    el.remove(); host.classList.remove('log-open');
+    o.onClose?.();
+  };
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.w) {
+      const w = logWords({ trouble: form.trouble.value }), k = w.indexOf(b.dataset.w);
+      if (k >= 0) w.splice(k, 1); else w.push(b.dataset.w);
+      form.trouble.value = w.join('、');
+      changed('trouble');
+    } else if (b.dataset.act) {
+      form.act.value = form.act.value === b.dataset.act ? '' : b.dataset.act;
+      // 対応を選んだら「対応済み」にしておく（自分で様子を選んだあとは変えない）
+      if (!resTouched) form.res.value = form.act.value && form.act.value !== '点検のみ' ? 'done' : 'open';
+      if (form.act.value === '交換' && !form.part.value) { form.part.value = dev ? '本体' : ''; if (dev) fillFrom(); }
+      changed('act');
+    } else if (b.dataset.l === 'back') close();
+    else if (b.dataset.l === 'apply') {
+      const v = read();
+      await o.setItem(v.toMaker || makerOfModel(v.toModel) || it.maker || '', v.toModel);
+      sync(); toast(`${dev ? '機器' : '扉'}の情報を ${logTo(v)} に変えました`);
+    } else if (b.dataset.l === 'del') {
+      if (exists) {
+        if (!(await confirmSheet(`この履歴と写真を削除します。${await sharedNote(it.projectId)}`))) return;
+        clearTimeout(timer); timer = null; last = read(); closed = true;
+        await chain; await deleteItem(id);
+        toast('削除しました');
+      }
+      closed = true; clearTimeout(timer); timer = null;
+      el.remove(); host.classList.remove('log-open');
+      o.onSaved?.(); o.onClose?.();
+    }
+  });
+  sync();
+  return { flush: () => { if (!closed && timer) save(); }, refresh: renderPh, isOpen: () => !closed };
 }
 
 // 扉・メモの情報と写真。扉の画面（全体）と、図面の横の枠（panel）の両方で使う
@@ -1390,28 +1712,22 @@ function itemPane(it, host, opt) {
   const q = (s) => host.querySelector(s);
   const qa = (s) => host.querySelectorAll(s);
   const name = () => it.code || noCode(it);
+  host.classList.remove('log-open');
   host.innerHTML = `
     ${opt.panel ? `<div class="pane-head"><b class="pane-title">${memo ? '<i class="memo-tag">メモ</i>' : dev ? '<i class="memo-tag dev">機器</i>' : ''}<span data-title>${esc(name())}</span></b>
       <button class="btn sm" data-a="full" title="全体の画面で開く">⤢</button><button class="btn sm" data-a="menu" aria-label="メニュー">⋯</button><button class="btn sm" data-a="close" aria-label="閉じる">✕</button></div>` : ''}
     ${!opt.panel && opt.d !== undefined ? `<button class="loc" data-loc ${opt.d ? '' : 'disabled'}>
       <canvas></canvas><div class="loc-label">${esc(opt.d?.name || '図面なし')} ・ タップで図面を開く</div></button>` : ''}
-    ${opt.panel ? '' : `<section><h2>写真 <small data-phcount></small></h2>${photoGroups()}</section>`}
+    ${memo ? '' : `<section data-logs><div class="sec-head"><h2>不具合・交換の履歴 <small></small></h2><button type="button" class="btn sm" data-addlog>＋ 記録</button></div><div class="log-list"></div></section>`}
+    ${opt.panel ? '' : `<section><h2>写真 <small data-phcount></small></h2>${photoGroups(stages)}</section>`}
     <section>
       <h2>${memo ? 'メモ' : '情報'}</h2>
       <form class="form" autocomplete="off">${fields.map((f) => fieldHtml(f, it)).join('')}</form>
       <div class="meta">登録 ${fmtDate(it.createdAt)} ・ 更新 <span data-upd>${fmtDate(it.updatedAt)}</span></div>
     </section>
     ${isDoor(it) ? '<section data-devs hidden><h2>この扉の機器</h2><div class="doorpick"></div></section>' : ''}
-    ${opt.panel ? `<section><h2>写真 <small data-phcount></small></h2>${photoGroups()}</section>` : ''}
+    ${opt.panel ? `<section><h2>写真 <small data-phcount></small></h2>${photoGroups(stages)}</section>` : ''}
     <div class="bottom-actions">${opt.actions || ''}</div>`;
-  function photoGroups() {
-    return stages.map((g) => `<div class="ph-group">
-      <div class="sec-head"><h3>${g.label} <small data-cnt="${g.v}"></small></h3>
-        <div class="sec-actions"><button class="btn sm" data-cam="${g.v}">📷 撮影</button><button class="btn sm" data-lib="${g.v}">🖼 選択</button></div>
-      </div>
-      <div class="photos" data-ph="${g.v}"></div>
-    </div>`).join('');
-  }
   qa('[data-a]').forEach((b) => { b.onclick = () => opt.onAction?.(b.dataset.a); });
 
   if (opt.d && q('[data-loc]')) {
@@ -1420,48 +1736,10 @@ function itemPane(it, host, opt) {
     q('[data-loc]').onclick = () => go(`#/d/${opt.d.id}?focus=${it.id}`);
   }
 
-  // ---- 写真 ----
-  const renderPhotos = async () => {
-    const photos = sortPhotos(await db.by('photos', 'itemId', it.id));
-    if (opt.stale?.() || !host.isConnected) return;
-    q('[data-phcount]').textContent = photos.length || '';
-    for (const g of stages) {
-      const l = memo ? photos : photos.filter((ph) => phStage(ph) === g.v), box = q(`[data-ph="${g.v}"]`);
-      q(`[data-cnt="${g.v}"]`).textContent = l.length || '';
-      box.innerHTML = l.length
-        ? l.map((ph) => `<button class="ph" data-id="${esc(ph.id)}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${boardOn(ph) ? `<i class="bd-tag ${ph.board.style === 'green' ? 'g' : ''}">黒板</i>` : ''}${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
-        : `<div class="ph-empty">まだありません</div>`;
-      box.querySelectorAll('.ph').forEach((b) => {
-        b.onclick = () => openPhoto(photos.find((p) => p.id === b.dataset.id), () => { renderPhotos(); opt.onPhotos?.(); }, dev ? '機器' : memo ? 'メモ' : '扉');
-      });
-    }
-  };
-  const addPhotos = async (files, stage) => {
-    if (!files.length) return;
-    try {
-      for (let n = 0; n < files.length; n++) {
-        toast(`写真を保存中… ${n + 1}/${files.length}`, 0);
-        const img = await loadImageFromBlob(files[n]);
-        const full = await resizeToBlob(img, MAX_PHOTO, 'image/jpeg', 0.85);
-        const th = await resizeToBlob(img, 360, 'image/jpeg', 0.75);
-        await db.put('photos', {
-          id: uid(), itemId: it.id, projectId: it.projectId, blob: full.blob, thumb: th.blob,
-          width: full.width, height: full.height, caption: '', stage, createdAt: Date.now(),
-          ...(boardAuto() ? { board: { ...boardAuto(), on: 1 } } : {}),
-        });
-      }
-      it.updatedAt = Date.now();
-      await db.put('items', it);
-      toast(`${files.length} 枚保存しました`);
-    } catch (e) {
-      toast(`保存に失敗しました: ${e.message}`, 5000);
-    }
-    renderPhotos();
-    opt.onPhotos?.();
-  };
-  qa('[data-cam]').forEach((b) => { b.onclick = async () => addPhotos(await pickFiles({ accept: 'image/*', capture: 'environment' }), b.dataset.cam); });
-  qa('[data-lib]').forEach((b) => { b.onclick = async () => addPhotos(await pickFiles({ accept: 'image/*', multiple: true }), b.dataset.lib); });
-  renderPhotos();
+  const renderPhotos = photoArea(host, it.id, it.projectId, stages, {
+    stageOf: memo ? () => 'other' : phStage, what: dev ? '機器' : memo ? 'メモ' : '扉', stale: opt.stale, onChange: opt.onPhotos,
+    onAdd: async () => { it.updatedAt = Date.now(); await db.put('items', it); },
+  });
 
   // ---- 入力（自動保存） ----
   const form = q('form');
@@ -1481,19 +1759,7 @@ function itemPane(it, host, opt) {
     }
     opt.onSaved?.(it);
   };
-  // 「一覧にない（入力する）」を選んだら、文字を入れてもらって、その値を選んだことにする
-  form.addEventListener('change', async (e) => {
-    const sel = e.target;
-    if (sel.tagName !== 'SELECT' || sel.value !== '__other') return;
-    e.stopImmediatePropagation();
-    const f = fields.find((x) => x.k === sel.name);
-    sel.value = it[sel.name] || '';
-    const r = await formSheet(f.label, [{ k: 'v', label: '一覧にないときは、ここに入れてください', ph: f.ph2 || (f.k === 'newBs' ? '例: 89' : '例: SHOWA 663 / 美和 U9 ケースごと交換') }], '決定');
-    const v = r?.v?.trim(); if (!v) return;
-    let o = [...sel.options].find((x) => x.value === v);
-    if (!o) { o = new Option(v, v); sel.insertBefore(o, sel.querySelector('option[value="__other"]')); }
-    sel.value = v; clearTimeout(timer); save();
-  }, true);
+  bindOther(form, fields, (k) => it[k], () => { clearTimeout(timer); save(); });
   form.addEventListener('input', (e) => { if (e.target.value === '__other') return; clearTimeout(timer); timer = setTimeout(save, 500); });
   form.addEventListener('change', () => { clearTimeout(timer); save(); });
   // ---- つながり（機器 → 扉を選ぶ / 扉 → その扉の機器を見る） ----
@@ -1531,24 +1797,55 @@ function itemPane(it, host, opt) {
     };
   };
   renderLinks();
+  // ---- 不具合・交換の履歴 ----
+  let log = null, allLogs = false;
+  const renderLogs = async () => {
+    if (memo) return;
+    const [all, photos] = await Promise.all([db.by('items', 'projectId', it.projectId), db.by('photos', 'projectId', it.projectId)]);
+    if (opt.stale?.() || !host.isConnected) return;
+    const l = logsOf(it.id, all), sec = q('[data-logs]'), box = sec?.querySelector('.log-list');
+    if (!box) return;
+    sec.querySelector('h2 small').textContent = l.length || '';
+    const show = allLogs ? l : l.slice(0, 3);
+    box.innerHTML = show.map((x) => logCard(x, l, photos.filter((ph) => ph.itemId === x.id).length)).join('') + (l.length > show.length ? `<button type="button" class="btn sm" data-morelog>ほか ${l.length - show.length} 件を見る</button>` : '');
+  };
+  const openLog = async (id) => {
+    if (timer) { clearTimeout(timer); await save(); }
+    log = await logEditor(host, it, id, {
+      onSaved: () => { renderLogs(); opt.onPhotos?.(); },
+      onClose: () => { log = null; renderLogs(); if (opt.panel) host.scrollTop = 0; },
+      setItem: async (maker, model) => { setSelect(form.maker, maker); setSelect(form.model, model); clearTimeout(timer); await save(); },
+    });
+  };
+  if (!memo) {
+    q('[data-addlog]').onclick = () => openLog(null);
+    q('[data-logs]').addEventListener('click', (e) => {
+      if (e.target.closest('[data-morelog]')) { allLogs = true; renderLogs(); }
+      const b = e.target.closest('[data-log]'); if (b) openLog(b.dataset.log);
+    });
+    renderLogs();
+  }
   // 機器は番号が自動で入るので、入力欄は選ばない（キーボードを出さず、すぐ写真も撮れるように）
   if (opt.isNew && !dev) setTimeout(() => (memo ? form.querySelector('[name=note]') : form.querySelector('[name=code]'))?.[memo ? 'focus' : 'select'](), 300);
 
   return {
     it,
-    flush: () => { if (timer) { clearTimeout(timer); save(); } },
+    openLog,
+    flush: () => { log?.flush(); if (timer) { clearTimeout(timer); save(); } },
     refresh: async () => {
       const cur = await db.get('items', it.id);
       if (!cur) { toast('この項目は他の人に削除されました', 4000); return opt.onGone ? opt.onGone() : goBack(`#/d/${it.drawingId}`); }
       renderPhotos();
       renderLinks();
+      renderLogs();
+      log?.refresh();
       if (cur._mtime !== it._mtime && !cur._dirty) toast('他の人がこの項目を更新しました。開き直すと反映されます', 4000);
     },
   };
 }
 
 async function removeItem(it) {
-  if (!(await confirmSheet(`「${it.code || noCode(it)}」と写真を削除します。${await sharedNote(it.projectId)}`))) return;
+  if (!(await confirmSheet(`「${it.code || noCode(it)}」と写真${await logNote(it)}を削除します。${await sharedNote(it.projectId)}`))) return;
   await deleteItem(it.id);
   toast('削除しました');
   goBack(`#/d/${it.drawingId}`);
@@ -1584,13 +1881,14 @@ const BOARD_SIZE = [['s', '小'], ['m', '中'], ['l', '大']];
 const BOARD_STYLE = [['white', '白'], ['green', '黒板（緑）']];
 const boardOn = (ph) => !!ph.board?.on;
 async function boardInfo(ph) {
-  const [it, p] = await Promise.all([db.get('items', ph.itemId), db.get('projects', ph.projectId)]);
+  const [own, p] = await Promise.all([db.get('items', ph.itemId), db.get('projects', ph.projectId)]);
+  const log = own && isLog(own), it = log ? (await db.get('items', own.of)) || { code: own.ofCode } : own;   // 履歴の写真は、その扉・機器の符号と場所
   const d0 = new Date(ph.createdAt || Date.now());
   return [
     ['工事名', p?.name || ''],
     ['場所', it?.room || ''],
     ['符号', it?.code || ''],
-    ['区分', it && isMemo(it) ? 'メモ' : phStageLabel(ph)],
+    ['区分', log ? (ph.stage === 'after' ? '対応後' : '対応前') : it && isMemo(it) ? 'メモ' : phStageLabel(ph)],
     ['日付', `${d0.getFullYear()}年${d0.getMonth() + 1}月${d0.getDate()}日`],
     ['備考', ph.caption || ''],
   ];
@@ -1640,7 +1938,7 @@ async function boardedBlob(ph, blob) {
 const boardAuto = () => { try { return JSON.parse(localStorage.getItem('genba.board.auto') || 'null'); } catch { return null; } };
 
 // ---------- 写真の拡大表示 ----------
-function openPhoto(ph, onChange, what = '扉') {
+function openPhoto(ph, onChange, what = '扉', stages = PH_STAGES) {
   const wrap = document.createElement('div');
   wrap.className = 'photo-view';
   wrap.innerHTML = `
@@ -1661,7 +1959,7 @@ function openPhoto(ph, onChange, what = '扉') {
         <label class="pv-sw sm"><input type="checkbox" data-b="auto" ${boardAuto() ? 'checked' : ''}><span>これから撮る写真にも入れる</span></label></div>
       <div class="pv-note">中身は 工事名・場所（室名）・符号・区分・日付・備考（下のキャプション）。${what}の情報を直すと黒板も変わります。</div>
     </div>
-    <div class="pv-cap"><div class="pv-stage-seg">${PH_STAGES.map((g) => `<label><input type="radio" name="pvst" value="${g.v}" ${phStage(ph) === g.v ? 'checked' : ''}><span>${g.label}</span></label>`).join('')}</div>
+    <div class="pv-cap"><div class="pv-stage-seg">${stages.map((g) => `<label><input type="radio" name="pvst" value="${g.v}" ${phStage(ph) === g.v ? 'checked' : ''}><span>${g.label}</span></label>`).join('')}</div>
       <input placeholder="キャプション（例: 丁番取付状況）" value="${esc(ph.caption || '')}"></div>`;
   document.body.appendChild(wrap);
   let url = URL.createObjectURL(ph.blob || ph.thumb);
@@ -1781,6 +2079,7 @@ async function viewReport(pid, stale) {
               ${linkText(i, allItems) ? `<tr><th>${isDev(i) ? 'つながる扉' : 'この扉の機器'}</th><td>${esc(linkText(i, allItems))}</td></tr>` : ''}
               <tr><th>更新</th><td>${fmtDate(i.updatedAt)}</td></tr></table>
           </div>
+          ${logsOf(i.id, allItems).length ? `<div class="r-logs"><b>不具合・交換の履歴</b>${logsOf(i.id, allItems).map((l) => `<div>${esc([logDate(l), logRes(l).label, l.trouble, logAct(l), l.note].filter(Boolean).join('　'))}</div>`).join('')}</div>` : ''}
           ${(phBy[i.id] || []).length ? `<div class="r-photos">${sortPhotos(phBy[i.id]).map((ph) => `<figure><img src="${objUrl(ph.blob || ph.thumb)}" alt=""><figcaption>${esc([phStageLabel(ph), ph.caption].filter(Boolean).join('｜'))}</figcaption></figure>`).join('')}</div>` : ''}
         </article>`).join('')}
       </section>`;
@@ -1810,12 +2109,12 @@ const REPORT_FILTERS = [
 async function reportPdfDialog(p) {
   const drawings = sortDrawings(await db.by('drawings', 'projectId', p.id));
   if (!drawings.length) return toast('図面がありません');
-  const hasDev = (await db.by('items', 'projectId', p.id)).some(isDev);
+  const allItems = await db.by('items', 'projectId', p.id), hasDev = allItems.some(isDev), hasLog = allItems.some(isLog);
   const key = 'genba.report.' + p.id;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* noop */ }
   const o = {
-    title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true, dev: true,
+    title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true, dev: true, log: true,
     perPage: 2, filter: 'all', drawings: drawings.map((d) => d.id), ...saved,
   };
   const chk = (k, label) => `<label class="check"><input type="checkbox" name="${k}" ${o[k] ? 'checked' : ''}><span>${label}</span></label>`;
@@ -1824,7 +2123,7 @@ async function reportPdfDialog(p) {
     <label class="fld full"><span>タイトル</span><input name="title" value="${esc(o.title)}"></label>
     <label class="fld full"><span>作成者（会社名・氏名）</span><input name="author" value="${esc(o.author)}" placeholder="例: 高見興業株式会社"></label>
     <div class="fld full"><span>入れる内容</span><div class="checks">
-      ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（GATE の位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', hasDev ? '扉・機器ごとの詳細' : '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}${hasDev ? chk('dev', '機器（制御盤・リーダーなど）も入れる') : ''}
+      ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（GATE の位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', hasDev ? '扉・機器ごとの詳細' : '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}${hasDev ? chk('dev', '機器（制御盤・リーダーなど）も入れる') : ''}${hasLog ? chk('log', '不具合・交換の履歴') : ''}
     </div></div>
     <div class="row2">
       <label class="fld"><span>詳細の配置</span><select name="perPage">
@@ -1846,7 +2145,7 @@ async function reportPdfDialog(p) {
     const opts = {
       title: String(fd.get('title') || '').trim() || '建具調査報告書',
       author: String(fd.get('author') || '').trim(),
-      cover: fd.has('cover'), plan: fd.has('plan'), list: fd.has('list'), detail: fd.has('detail'), photos: fd.has('photos'), dev: hasDev ? fd.has('dev') : o.dev,
+      cover: fd.has('cover'), plan: fd.has('plan'), list: fd.has('list'), detail: fd.has('detail'), photos: fd.has('photos'), dev: hasDev ? fd.has('dev') : o.dev, log: hasLog ? fd.has('log') : o.log,
       perPage: +fd.get('perPage') || 2, filter: String(fd.get('filter') || 'all'), drawings: fd.getAll('d').map(String),
     };
     if (!opts.drawings.length) return toast('図面を1つ以上選んでください');
@@ -1869,13 +2168,18 @@ async function buildReportPdf(p, drawings, opts) {
       const pick = (l) => l.filter(filter.fn).sort((a, b) => (a.code ? 0 : 1) - (b.code ? 0 : 1) || natural(a.code, b.code));
       return { d, its: pick(doorsOf(siblings)), devs: pick(devsOf(siblings)), siblings, extra: siblings.filter((i) => !isWork(i)) };
     });
+  // 履歴: 選んだ図面・対象の扉と機器のものを、符号の順・古い順に
+  const logs = opts.log === false ? [] : sections.flatMap((x) => [...x.its, ...x.devs]).flatMap((i) => logsOf(i.id, allItems).reverse().map((l) => ({
+    date: logDate(l), code: i.code || noCode(i), room: i.room || '', trouble: l.trouble || '',
+    act: [logAct(l), l.note, l.by && `（${l.by}）`].filter(Boolean).join('\n'), res: logRes(l),
+  })));
   const d0 = new Date();
   const date = `${d0.getFullYear()}年${d0.getMonth() + 1}月${d0.getDate()}日`;
   let small = 0;   // 元の写真を取ってこられず、小さい見本で入れた枚数
   try {
     toast('PDFを作成中…', 0);
     const { blob, pageCount } = await makeReportPdf({
-      ...opts, project: p, sections, date,
+      ...opts, project: p, sections, logs, date,
       footer: `${p.name}　${opts.title}　${date}${opts.author ? '　' + opts.author : ''}`,
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
@@ -1920,6 +2224,14 @@ async function exportCsv(p) {
     .map((i) => [dn[i.drawingId], ...FIELDS.map((f) => (f.status ? statusOf(i.status).label : f.check ? (i[f.k] ? '○' : '') : i[f.k])), pc[i.id] || 0, fmtDate(i.createdAt), fmtDate(i.updatedAt), isDev(i) ? '機器' : '扉', linkText(i, allItems)]);
   const csv = '﻿' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
   await shareOrDownload(new Blob([csv], { type: 'text/csv' }), `${p.name}_一覧_${dateStamp()}.csv`);
+}
+
+async function exportLogCsv(p, logs, code, room) {
+  const cell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const ex = (l, v) => (l.act === '交換' ? v : '');
+  const rows = logs.map((l) => [logDate(l), code(l), room(l), l.trouble, l.act, ex(l, l.part), ex(l, l.from), ex(l, logTo(l)), logRes(l).label, l.note, l.by]);
+  const csv = '\ufeff' + [['日付', '符号', '室名・場所', '不具合の内容', 'したこと', '交換した所', '前の品', '新しい品', '今の様子', 'メモ', '対応した人'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+  await shareOrDownload(new Blob([csv], { type: 'text/csv' }), `${p.name}_履歴_${dateStamp()}.csv`);
 }
 
 const dateStamp = () => { const d = new Date(); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`; };
@@ -1994,7 +2306,13 @@ async function importBackup() {
 async function sharedNote(projectId) {
   return (await db.get('projects', projectId))?.cloud ? ' OneDrive につないだ現場なので、ほかの端末・ほかの人の画面からも消えます。' : '';
 }
+async function logNote(it) {
+  const n = logsOf(it.id, await db.by('items', 'projectId', it.projectId)).length;
+  return n ? `・履歴 ${n} 件` : '';
+}
 async function deleteItem(id) {
+  const it = await db.get('items', id);
+  if (it && isWork(it)) for (const l of logsOf(id, await db.by('items', 'projectId', it.projectId))) await deleteItem(l.id);
   for (const ph of await db.by('photos', 'itemId', id)) await db.del('photos', ph.id);
   await db.del('items', id);
 }

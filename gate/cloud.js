@@ -251,6 +251,13 @@ export function clean(store, raw, id, pid) {
     if (typeof r.drawingId !== 'string' || !ID_OK.test(r.drawingId)) return null;
     if (r.type !== 'memo' && r.type !== 'text') delete r.type;
     // 機器（制御盤・リーダーなど）は type: 'memo' に dev: 1 を付けたもの。doors はつながる扉の id
+    // 履歴（不具合対応・交換）は type: 'memo' に log: 1。of はどの扉・機器のものか。図面には置かない（drawingId は 'log'）
+    if (r.type === 'memo' && r.log) {
+      if (typeof r.of !== 'string' || !ID_OK.test(r.of)) return null;
+      r.log = 1; r.drawingId = 'log'; delete r.dev;
+      for (const k of ['ofCode', 'at', 'trouble', 'act', 'res', 'part', 'from', 'toMaker', 'toModel', 'note', 'by']) r[k] = String(r[k] ?? '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(r.at)) r.at = '';
+    } else delete r.log;
     if (r.type === 'memo' && r.dev) r.dev = 1; else delete r.dev;
     if (Array.isArray(r.doors)) r.doors = r.doors.filter((x) => typeof x === 'string' && ID_OK.test(x)).slice(0, 500); else delete r.doors;
     for (const k of ['x', 'y']) r[k] = num(r[k]) ? Math.min(1, Math.max(0, r[k])) : 0.5;
