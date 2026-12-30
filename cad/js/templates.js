@@ -9,7 +9,7 @@ const ESC_RULE = { cornerR: 5, screwEdge: 10, screwD: 4, screwCsk: 6, screwNote:
 //   ほかに curved・stadium・oval・disc（geom.js）。rim: { w, h } = 縁の幅と高さ（circle・curved）
 // features: cross・diamond・quad・pair・lever（geom.js）/ { type: 'circle', d, x, y } / { type: 'rect', w, h, x, y, r }（x,y は中心）/ { type: 'slot', w, h, x, y }
 // screws: false で四隅のビス穴なし
-const TEMPLATES = [...(typeof ESC_DATA !== 'undefined' ? ESC_DATA : []), ...(typeof STRIKE_DATA !== 'undefined' ? STRIKE_DATA : []), ...(typeof CASE_TPL !== 'undefined' ? CASE_TPL : []), ...(typeof TSUDEN_DATA !== 'undefined' ? TSUDEN_DATA : []), ...(typeof DEVICE_DATA !== 'undefined' ? DEVICE_DATA : [])];
+const TEMPLATES = [...(typeof ESC_DATA !== 'undefined' ? ESC_DATA : []), ...(typeof STRIKE_DATA !== 'undefined' ? STRIKE_DATA : []), ...(typeof CASE_TPL !== 'undefined' ? CASE_TPL : []), ...(typeof GOALKIT_DATA !== 'undefined' ? GOALKIT_DATA : []), ...(typeof TSUDEN_DATA !== 'undefined' ? TSUDEN_DATA : []), ...(typeof DEVICE_DATA !== 'undefined' ? DEVICE_DATA : [])];
 
 // 「caseLA@38」= LA のバックセット 38
 function templateById(id) { const [k, bs] = String(id).split('@'), t = allTpls().find((x) => x.id === k); return bs ? caseVariant(t, bs) : t; }
@@ -184,9 +184,9 @@ function buildDevice(t, K) {
   const hd = (p, a, y, est, ref) => soft(dim({ type: 'hdist', p, q: a }, { x: (PT(p).x + PT(a).x) / 2 - o.x, y }, ref), est), vd = (p, a, x, est, ref) => soft(dim({ type: 'vdist', p, q: a }, { x, y: (PT(p).y + PT(a).y) / 2 - o.y }, ref), est);
   // 1 つの図。w 幅、items 並べるもの、r 角。2 つ目からは高さを正面図の角にそろえる
   let first = null;
-  const view = (x0, w, items, r, title, wEst) => {
+  const view = (x0, w, items, r, title, wEst, H = q.H) => {
     const b = box(x0, 0, x0 + w, H, first ? null : O), [p0, p1, , p3] = b.pts, xs = new Map([[0, [p0]]]), ys = new Map([[0, [p0]]]), dia = new Map(), pill = {};
-    if (first) { con('hor', { p: first.pts[1], q: p0 }); con('hor', { p: first.pts[2], q: p3 }); } else vd(p0, p3, -S * 2);
+    if (first) { con('hor', { p: first.pts[1], q: p0 }); if (H === q.H) con('hor', { p: first.pts[2], q: p3 }); else vd(p0, p3, x0 - S * 2.8); } else vd(p0, p3, -S * 2);
     hd(p0, p1, H + S * 1.4, wEst);
     // 位置: 同じ x・y の点はそろえ、違うものは端から順の寸法でつなぐ（最後に）
     const put = (m, v, p, est, type) => { const k = [...m.keys()].find((u) => Math.abs(u - v) < 0.005); if (k === undefined) m.set(v, [p, est]); else { con(type, { p: m.get(k)[0], q: p }); if (!est) m.get(k)[1] = false; } };
@@ -207,7 +207,7 @@ function buildDevice(t, K) {
       } else if (k === 'h') { const u = P(x0, a), v = P(x0 + w, a); con('hor', { e: L(u, v) }); con('on', { p: u, e: b.lines[3] }); con('on', { p: v, e: b.lines[1] }); put(ys, a, u, est, 'hor'); }
       else if (k === 'v') { const u = P(x0 + a, 0), v = P(x0 + a, H); con('ver', { e: L(u, v) }); con('on', { p: u, e: b.lines[0] }); con('on', { p: v, e: b.lines[2] }); put(xs, a, u, est, 'ver'); }
     }
-    const chain = (m, end, last, fn, pos) => { const l = [...m].sort((a, c) => a[0] - c[0]); for (let i = 1; i < l.length; i++) fn(l[i - 1][1][0], l[i][1][0], pos, l[i - 1][1][1] || l[i][1][1]); if (l.length > 1) fn(l[l.length - 1][1][0], last, pos, l[l.length - 1][1][1], true); };
+    const chain = (m, end, last, fn, pos) => { const l = [...m].sort((a, c) => a[0] - c[0]); for (let i = 1; i < l.length; i++) fn(l[i - 1][1][0], l[i][1][0], pos, l[i - 1][1][1] || l[i][1][1]); if (l.length > 1 && end - l[l.length - 1][0] > 0.005) fn(l[l.length - 1][1][0], last, pos, l[l.length - 1][1][1], true); };
     chain(xs, w, p1, hd, -S); chain(ys, H, p3, vd, x0 - S);
     const rs = Array.isArray(r) ? r : [r, r, r, r], n = new Set(Object.keys(doc.cons));
     for (const v of new Set(rs)) if (v > 0) roundBox(b, v, (arc) => { const c = PT(ENT(arc).c); return { x: c.x - o.x + (c.x - o.x < x0 + w / 2 ? -1 : 1) * (v + S), y: c.y - o.y + (c.y - o.y < H / 2 ? -1 : 1) * (v + S * 0.6) }; }, [0, 1, 2, 3].filter((i) => rs[i] === v));
@@ -221,10 +221,10 @@ function buildDevice(t, K) {
     hd(u.tot ? side.pts[0] : a, b, -S); vd(b, c, x1 + S, u.hEst); vd(side.pts[1], a, x0 + u.t + S * 0.8, true);
   };
   let f;
-  if (q.views) {   // 図の並びを自分で決める品（通電金具）: w 図の幅、items、r、title、sub 奥の箱（tot なら全体の奥行の寸法を出す。tEst・hEst は測った値）と D 全体の奥行、frame なら外枠は作図線
+  if (q.views) {   // 図の並びを自分で決める品（通電金具・ガラス戸錠など）: w 図の幅、h 図の高さ（なければ 1 つ目と同じ）、items、r、title、sub 奥の箱（tot なら全体の奥行の寸法を出す。tEst・hEst は測った値）と D 全体の奥行、frame なら外枠は作図線
     let x = 0, prev;
     for (const v of q.views) {
-      const b = view(x, v.sub ? v.sub.t : v.w, v.items || [], v.r || 0, v.title, v.sub && v.sub.tEst); if (v.frame) for (const l of b.lines) ENT(l).cons = true;
+      const b = view(x, v.sub ? v.sub.t : v.w, v.items || [], v.r || 0, v.title, v.sub && v.sub.tEst, v.h); if (v.frame) for (const l of b.lines) ENT(l).cons = true;
       if (v.sub) bury(b, x, v.sub, v.D);
       if (prev) hd(prev.pts[1], b.pts[0], -S * 3, true);
       f = f || b; prev = b; x += (v.sub ? v.D : v.w) + gap;
