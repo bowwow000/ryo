@@ -132,7 +132,10 @@ function table(ctx, x, y, cols, rows, { rowH = 18, headH = 19, size = 8.5 } = {}
   return cy;
 }
 
-function frame(pg, { title, right, footer, pageNo, total }) {
+// 寸法・品番が出る所に添える断り書き（画面と PDF で同じ文。2026/12/30 利用者の希望）
+export const NOTICE = '寸法は目安です。加工や発注の前に、現物またはメーカーの最新のカタログ・図面で確認してください。';
+
+function frame(pg, { title, right, footer, pageNo, total, notice }) {
   const { ctx, w, h } = pg;
   ctx.fillStyle = '#111';
   ctx.font = font(13, true);
@@ -145,11 +148,13 @@ function frame(pg, { title, right, footer, pageNo, total }) {
     ctx.textAlign = 'left';
   }
   line(ctx, M, M + 20, w - M, M + 20, '#111', 1.2);
+  const fy = h - M + (notice ? 2 : 9);   // 断り書きは、家庭用のプリンターでも切れない高さまで上げる
   ctx.font = font(7.5);
   ctx.fillStyle = '#777';
-  ctx.fillText(fitText(ctx, footer, w - 2 * M - 60), M, h - M + 9);
+  ctx.fillText(fitText(ctx, footer, w - 2 * M - 60), M, fy);
+  if (notice) ctx.fillText(NOTICE, M, fy + 8.5);
   ctx.textAlign = 'right';
-  ctx.fillText(`${pageNo} / ${total}`, w - M, h - M + 9);
+  ctx.fillText(`${pageNo} / ${total}`, w - M, fy);
   ctx.textAlign = 'left';
 }
 
@@ -520,7 +525,7 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
     const p = plan[i];
     const landscape = p.type === 'plan' && p.sec.d.width > p.sec.d.height;
     const pg = newPage(landscape);
-    const meta = { footer: o.footer, pageNo: i + 1, total: plan.length };
+    const meta = { footer: o.footer, pageNo: i + 1, total: plan.length, notice: ['list', 'devlist', 'detail'].includes(p.type) };
     if (p.type === 'cover') {
       drawCover(pg, o, deps);
       pg.ctx.font = font(7.5);
