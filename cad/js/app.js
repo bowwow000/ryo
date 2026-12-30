@@ -631,7 +631,8 @@ function drawText(e, color, box, pos) {
     ctx.fillStyle = color; ctx.globalAlpha = 0.35; ctx.fillRect(0, -fs, Math.max(w, 1), Math.max(fs, 1)); ctx.globalAlpha = 1;
   } else {
     ctx.font = `${fs}px ${TEXT_FONT}`; ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    textLines(e).forEach((line, i) => ctx.fillText(line, 0, i * TEXT_LINE * fs));
+    const ink = ctx.fillStyle; let est = false;   // テンプレートの注記（【要実測】…加工の前に…）は、画面ではだいだい色
+    textLines(e).forEach((line, i) => { est = est || isEstLine(line); ctx.fillStyle = est ? '#d9480f' : ink; ctx.fillText(line, 0, i * TEXT_LINE * fs); if (line.startsWith('加工の前に')) est = false; });
   }
   if (box) {
     const b = textLocalBox(e);
@@ -3619,7 +3620,7 @@ function aboutDialog() {
     <h4>データの扱い</h4>
     <p>描いた図面は、お使いのブラウザの中だけに保存されます。作成者やほかの場所には送られません。ブラウザのデータを消すと図面も消えるので、残したいものは「保存」（.lsc2）や「DXF」でファイルにしてください。</p>
     <h4>ご注意</h4>
-    <p>テンプレートの寸法には、図面から読み取った値や推定の値（一覧で ※ 印）が含まれます。加工の前に、必ず実物・メーカーの資料で確かめてください。このアプリや、作った図面を使ったことによる損害について、作成者は責任を負いません。</p>
+    <p>テンプレートは参考です。図面から読み取った値や推定の値（「目安あり」「要実測」の印）も含まれます。加工の前に、必ず実際の図面・実物と照らし合わせてください。このアプリや、作った図面を使ったことによる損害について、作成者は責任を負いません。</p>
     <p class="note">MIWA・NLS・JL などの名前は、各社の商品名・商標です。このアプリは各社の公式のものではありません。</p>
     <p class="copy">© ${new Date().getFullYear()} ${APP_OWNER}</p>
     <div class="btns"><button type="submit" class="ok">閉じる</button></div>

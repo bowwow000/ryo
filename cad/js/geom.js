@@ -206,6 +206,12 @@ function cylSvg(c, size = '') {
   const L = c.lug, k = c.knob, x0 = Math.min(g * h.bot, g * end) - 3, w = end - h.bot + 6, d = [both(h.core), ...[1, -1].map((s) => P([[s * c.body / 2, h.bot], [s * L.D / 2, h.bot], [s * L.D / 2, h.bot + L.h], [s * c.body / 2, h.bot + L.h]])), both(h.ring), k && both([[k.d0 / 2, h.top], [k.d1 / 2, end]])].filter(Boolean).map((q) => `<path d="${q}"/>`).join('');
   return `<svg ${size}viewBox="${x0} -24 ${w} 48" stroke="#1d4f91" stroke-width="0.6" fill="#dfe6ee">${d}</svg>`;
 }
+// テンプレートの寸法の確かさ（2D・3D・取付確認で共通）。est = はっきりしない寸法とその理由、need = 穴の位置や外形まで推定なので、測ってから使う品。どちらもなければ注記は出さない
+const tplMark = (t) => (t.est ? (t.need ? '要実測' : '目安あり') : ''), tplBadge = (t) => (t.est ? `<i class="est${t.need ? ' need' : ''}" title="${t.est}">${tplMark(t)}</i>` : '');
+const EST_HEAD = { 要実測: '【要実測】', 目安あり: '【目安の寸法あり】' }, isEstLine = (s) => Object.values(EST_HEAD).some((h) => s.startsWith(h));
+const tplEstText = (t) => (t.est ? `${EST_HEAD[tplMark(t)]}${t.est}` : ''), tplEstAsk = (t) => (t.need ? '加工の前に、必ず実物を測ってください' : '加工の前に、図面か実物と照らし合わせてください');
+// 3D・取付確認の説明（注記 → ほかの説明）
+const tplMemo = (t) => [t.est && `${tplEstText(t)}。${tplEstAsk(t)}`, t.memo].filter(Boolean).join('。');
 // テンプレートのメーカー = 名前の頭（NLS・JL・MIWA）。一覧の上のドロップダウンで絞り込む（選んだものは画面を開いている間おぼえる）
 const TPL_MAKERS = [['NLS', 'NLS（日本ロックサービス）'], ['JL', 'JL（日本ロックセキュリティ）'], ['MIWA', 'MIWA（美和ロック）'], ['GOAL', 'GOAL（ゴール）'], ['ART', 'ART（アート）']];
 let tplMaker = '';
