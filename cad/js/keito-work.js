@@ -81,18 +81,22 @@ function ktKindDialog() {
 const KT_JOBS = ['扉・付属金物・錠前　手配・取付・調整', '電気錠・通電金具　手配・取付・扉内結線・調整', '通電金具　枠側結線', '電源（AC100V）及びコンセント　手配・設置', '各種配管・配線工事', 'スイッチボックス　手配・開口・設置', '火災報知器　手配・取付・結線・調整', '試運転・調整'];
 function ktWorkDialog(id) {
   const e = ENT(id), kinds = ktKinds();
-  const row = (r) => `<div class="kt-c kw${r.off ? ' off' : ''}"${r.auto ? ` data-src="${escHtml(r.src)}" data-def="${escHtml(r.def)}"` : ''}><input data-f="s" value="${escHtml(r.s)}" list="kt-jobs" placeholder="施工内容" aria-label="施工内容">${kinds.map((k) => `<label${r.auto ? ' title="図の色分けで決まります"' : ''}><input type="checkbox" value="${escHtml(k.id)}"${r.k.has(k.id) ? ' checked' : ''}${r.auto ? ' disabled' : ''} aria-label="${escHtml(k.n)}"></label>`).join('')}<button type="button" class="up" title="上へ">↑</button><button type="button" class="x" title="${r.auto ? '表に出す・出さない' : 'この行を消す'}">${r.auto && r.off ? '戻す' : '×'}</button></div>`;
+  const row = (r) => `<div class="kt-c kw${r.off ? ' off' : ''}"${r.auto ? ` data-src="${escHtml(r.src)}" data-def="${escHtml(r.def)}"` : ''}><input data-f="s" value="${escHtml(r.s)}" list="kt-jobs" placeholder="施工内容" aria-label="施工内容">${kinds.map((k) => `<label${r.auto ? ` title="押すと、図の同じ物もまとめて「${escHtml(k.n)}」になります"` : ''}><input type="checkbox" value="${escHtml(k.id)}"${r.k.has(k.id) ? ' checked' : ''} aria-label="${escHtml(k.n)}"></label>`).join('')}<button type="button" class="up" title="上へ">↑</button><button type="button" class="x" title="${r.auto ? '表に出す・出さない' : 'この行を消す'}">${r.auto && r.off ? '戻す' : '×'}</button></div>`;
   ktForm(`<h3>施工区分の表</h3><datalist id="kt-jobs">${KT_JOBS.map((s) => `<option value="${escHtml(s)}">`).join('')}</datalist><div class="kt-c kw hd"><b>施工内容</b>${kinds.map((k) => `<b style="color:${aciHex(k.aci)}">${escHtml(k.n)}</b>`).join('')}<i></i><i></i></div><div class="kt-cl">${ktWorkRows(e).map(row).join('')}</div><button type="button" class="kt-add">＋ 行を足す</button>
-    <div class="grid kt-wd"><label>幅（紙の mm）</label><input name="wd" inputmode="decimal" value="${fmtNum(e.wd || KT_WORK_W, 1)}"></div><p class="note">印を押せない行は、図の色分けから自動で作った行です。図の色を変えると、印も変わります。</p>`, (f) => {
+    <div class="grid kt-wd"><label>幅（紙の mm）</label><input name="wd" inputmode="decimal" value="${fmtNum(e.wd || KT_WORK_W, 1)}"></div><p class="note">担当を変えるには、印を押します。図から自動で作った行は、図の同じ物の色も一緒に変わります。1 つだけ変えるときは、図の記号を右クリック →「施工区分」。担当の名前や色は、「施工区分」の左の欄の「足す・直す」で変えられます。</p>`, (f) => {
     const wd = evalExpr(f.wd.value); if (!(wd >= 60)) { toast('幅は 60 以上の数字を入れてください'); return false; }
     const rows = [...f.querySelectorAll('.kt-cl .kt-c')].map((d) => {
       const s = d.querySelector('[data-f=s]').value.trim(), src = d.dataset.src; if (src === undefined) return s ? { s, k: [...d.querySelectorAll('[type=checkbox]:checked')].map((x) => x.value) } : null;
       return { src, ...(s && s !== d.dataset.def ? { s } : {}), ...(d.classList.contains('off') ? { off: true } : {}) };
     }).filter(Boolean);
+    const paint = [...f.querySelectorAll('.kt-cl .kt-c[data-kb]')].map((d) => [ktWorkAuto().get(d.dataset.src), d.dataset.kb]).filter(([a, kb]) => a && !(a.k.size === 1 && a.k.has(kb)));
     const live = new Set(rows.map((r) => r.src).filter((x) => x !== undefined)), rest = (e.rows || []).filter((r) => r.src !== undefined && !live.has(r.src));   // 今は図にない行の直しも、おぼえておく
-    return commit(() => { Object.assign(ENT(id), { wd, rows: [...rows, ...rest] }); });
+    return commit(() => { Object.assign(ENT(id), { wd, rows: [...rows, ...rest] }); for (const [a, kb] of paint) { ktSetKb(a.ids, kb); ktInPaint(a.qs, kb); } });
   }, (f) => {
     f.style.setProperty('--kn', kinds.length);
+    f.addEventListener('change', (ev) => {   // 図から作った行の担当は 1 つ
+      const d = ev.target.type === 'checkbox' && ev.target.closest('.kt-c[data-src]'); if (!d) return; for (const x of d.querySelectorAll('[type=checkbox]')) x.checked = x === ev.target; d.dataset.kb = ev.target.value;
+    });
     f.addEventListener('click', (ev) => {
       const d = ev.target.closest('.kt-cl .kt-c');
       if (ev.target.closest('.x')) { if (d.dataset.src === undefined) d.remove(); else ev.target.textContent = d.classList.toggle('off') ? '戻す' : '×'; } else if (ev.target.closest('.up')) { if (d.previousElementSibling) d.previousElementSibling.before(d); }
