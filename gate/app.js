@@ -67,17 +67,83 @@ const FIELDS = [
 // 扉以外の印: メモ（番号つきの四角）と、文字・矢印の書き込み
 const MEMO_COLOR = '#d6336c', TEXT_COLOR = '#e03131', PC_COLOR = '#1c7ed6';
 const isDoor = (i) => !i.type;
-const tcls = (i) => (i.type === 'memo' || i.type === 'text' ? 't-' + i.type : '');   // 決まった種類だけを画面の部品の名前に使う
+// 機器（制御盤・リーダーなど）。type は 'memo' のまま、dev: 1 の印で見分ける。
+// 前の版のアプリは知らない type を消して扉にしてしまうので、type は増やさない（前の版では「メモ」として見え、中身は消えない）
+const isDev = (i) => i.type === 'memo' && !!i.dev;
+const isMemo = (i) => i.type === 'memo' && !i.dev;
+const isWork = (i) => isDoor(i) || isDev(i);   // 状態を持つもの（扉と機器）
+const tcls = (i) => (isDev(i) ? 't-dev' : i.type === 'memo' || i.type === 'text' ? 't-' + i.type : '');   // 決まった種類だけを画面の部品の名前に使う
 const n01 = (v) => (Number.isFinite(+v) ? +v : 0.5);                                   // 図面上の位置（数字でなければ真ん中）
 const doorsOf = (l) => l.filter(isDoor);
+const devsOf = (l) => l.filter(isDev);
+const worksOf = (l) => l.filter(isWork);
+const noCode = (i) => (i.type === 'memo' ? '(番号なし)' : '(符号なし)');
+// 機器の種類と、番号の頭につける文字（2D の系統図の記号に合わせる）
+const DEV_KINDS = [['制御盤', 'CP'], ['カードリーダー', 'CR'], ['テンキー', 'T'], ['テンキーカードリーダー', 'R'], ['指紋・顔認証', 'F'], ['操作表示器', 'S'], ['解錠ボタン', 'PB'], ['センサー', 'PS'], ['インターホン', 'IP'], ['電源装置', 'PW'], ['その他', 'D']];
+// 機器の型番（選ぶ）。[メーカー, 種類, 型番]。各社の公式サイトに載っていたものだけ（2026/12/30 に確認）。
+// ないものは「✎ 一覧にない（入力する）」で入れる。確かめていない型番は足さない
+const DEV_MODELS = [
+  ['ART', '制御盤', 'BAN-Fs01 BAN-F02C BAN-F04C BAN-F06C BAN-F08C BAN-L05NA BAN-L10NA BAN-L15NA BAN-L20NA BAN-L25NA BAN-L30NA BAN-L40NA BAN-L50NA BAN-J02A-M BAN-J02A-ML BAN-J04A-M NW-BAN10A NW-BAN10AE NW-BAN10AP TS-Us601 TS-U501B C-3830SB XA-01 XA-02 XFC-08 XFC-16 XEV-08 XEV-24'],
+  ['ART', 'カードリーダー', 'XR-10W XR-10WT XR-10B XR-10BT XTR-01B XQ-10'],
+  ['ART', 'テンキー', 'T-3830SA T-3312A'],
+  ['ART', 'テンキーカードリーダー', 'R-2810'],
+  ['ART', '指紋・顔認証', 'XFR-01 F-5830'],
+  ['ART', '操作表示器', 'B-9612F B-9615F B-9710F B-9711F B-9711FA B-9711FDP B-9712F B-9712FA'],
+  ['ART', '電源装置', 'PW-24 PW-24-BU'],
+  ['ART', '制御盤', 'BAN-F01B BAN-F02B BAN-F04A BAN-F06A BAN-F08A TS-U501A TS-U501 C-3830 C-3820', '生産終了'],
+  ['ART', 'テンキー', 'T-3830S T-3820', '生産終了'],
+  ['ART', 'カードリーダー', 'AIR-R601A', '生産終了'],
+  ['MIWA', '制御盤', 'BAN-DS1 BAN-DS2 BAN-DS2C BAN-VS4 BAN-VS8 BAN-VS12B BAN-VS16B BAN-VS20B BAN-VS24B BAN-VS28B BAN-VS32B BAN-AS4 BAN-AS8 BAN-AS16 BAN-AS24 BAN-AS32 BAN-ES1 BAN-MS1 MIU-201 MIU-301 TKU-003.C CMCU-801 CMVR-120 CMVR-220 CMVR-221 CMVR-321'],
+  ['MIWA', 'カードリーダー', 'RDNT-S02A RDNT-B03A'],
+  ['MIWA', 'テンキー', 'TKU-003.D TKU-003.DCV'],
+  ['MIWA', 'テンキーカードリーダー', 'RDTK-B01 RDTK-B01CV'],
+  ['GOAL', '制御盤', 'RCB-500シリーズ JRC 2WS-EL100'],
+  ['GOAL', 'カードリーダー', 'KRS-310 KRS-320 CLS-JCLM-301-CR CLS-JCL-102'],
+  ['GOAL', 'テンキー', '2WS-TK100'],
+  ['GOAL', '操作表示器', 'RSPシリーズ'],
+].map(([maker, kind, l, end]) => ({ maker, kind, list: l.split(' '), end }));
+const makerOfModel = (m) => DEV_MODELS.find((g) => g.list.includes(m))?.maker || '';
+// 型番の選択肢: 選んだメーカーのものだけ。今の種類のものを上に出す
+function modelOptions(it) {
+  const v = it.model || '';
+  const gs = DEV_MODELS.filter((g) => !it.maker || g.maker === it.maker);
+  const l = [...gs.filter((g) => g.kind === it.kind), ...gs.filter((g) => g.kind !== it.kind)];
+  return `<option value=""></option>
+    ${v && !l.some((g) => g.list.includes(v)) ? `<option selected>${esc(v)}</option>` : ''}
+    ${l.map((g) => `<optgroup label="${esc([g.maker, g.kind, g.end && `（${g.end}）`].filter(Boolean).join(' '))}">${g.list.map((m) => `<option ${m === v ? 'selected' : ''}>${esc(m)}</option>`).join('')}</optgroup>`).join('')}
+    <option value="__other">✎ 一覧にない（入力する）</option>`;
+}
+const DEV_MAKERS = ['ART', 'MIWA', 'GOAL', 'ALPHA', 'アイホン', 'パナソニック', 'その他'];
+const DEV_FIELDS = [
+  { k: 'kind', label: '種類', options: DEV_KINDS.map((x) => x[0]), wide: true, other: true, ph2: '例: 出入管理装置' },
+  { k: 'code', label: '番号', ph: '例: CR-1', third: true },
+  { k: 'maker', label: 'メーカー', options: DEV_MAKERS, other: true, ph2: '例: メーカー名' },
+  { k: 'model', label: '型番', models: true, ph2: '例: 本体の銘板に書いてある型番' },
+  { k: 'room', label: '場所', ph: '例: 1F 事務室 入口 外側', full: true },
+  { k: 'doors', label: 'どの扉の機器', doors: true },
+  { k: 'status', label: '状態', status: true },
+  { k: 'note', label: 'メモ', textarea: true, ph: '例: 出力1 自動ドア 5秒、製造番号' },
+  { k: 'showNote', label: 'メモを図面にも出す（コメント）', check: true },
+];
+const fieldsOf = (i) => (isDev(i) ? DEV_FIELDS : isDoor(i) ? FIELDS : MEMO_FIELDS);
+// 新しい機器の番号: 同じ種類でいちばん新しいものの次。なければ「CR-1」のように始める
+function devCode(kind, items) {
+  const last = devsOf(items).filter((i) => i.kind === kind && i.code).sort((a, b) => b.createdAt - a.createdAt)[0];
+  return last ? nextCode(last.code) : `${(DEV_KINDS.find((x) => x[0] === kind) || ['', 'D'])[1]}-1`;
+}
+// 機器 → つながる扉、扉 → その扉の機器（items は同じ現場のもの。消された扉は出ない）
+const doorIds = (i) => (Array.isArray(i.doors) ? i.doors : []);
+const byCode = (a, b) => natural(a.code, b.code);
+const linkedOf = (i, items) => (isDev(i) ? items.filter((x) => isDoor(x) && doorIds(i).includes(x.id)) : isDoor(i) ? items.filter((x) => isDev(x) && doorIds(x).includes(i.id)) : []).sort(byCode);
+const linkText = (i, items) => linkedOf(i, items).map((x) => (isDev(x) ? [x.code, x.kind].filter(Boolean).join(' ') || noCode(x) : x.code || noCode(x))).join('、');
 const MEMO_FIELDS = [
   { k: 'code', label: '番号・名前', ph: '例: 1' },
-  { k: 'note', label: 'コメント（図面に出ます）', textarea: true, rows: 6, ph: '例: 制御盤 出力設定\n1 自動ドア リーダー1 5秒' },
+  { k: 'note', label: 'コメント（図面に出ます）', textarea: true, rows: 6, ph: '例: 搬入は裏口から' },
 ];
 const MEMO_STAGES = [{ v: 'other', label: '写真' }];
 // 図面に出すコメント（メモの印はいつも、扉は「図面にも出す」にしたとき）
-const cmtOf = (i) => (i.type === 'memo' || (isDoor(i) && i.showNote) ? String(i.note || '').trim() : '');
-const markColor = (i) => (i.type === 'memo' ? MEMO_COLOR : i.type === 'text' ? TEXT_COLOR : statusOf(i.status).color);
+const cmtOf = (i) => (isMemo(i) || (isWork(i) && i.showNote) ? String(i.note || '').trim() : '');
+const markColor = (i) => (isMemo(i) ? MEMO_COLOR : i.type === 'text' ? TEXT_COLOR : statusOf(i.status).color);
 
 const statusOf = (v) => STATUSES.find((s) => s.v === v) || STATUSES[0];
 
@@ -246,7 +312,7 @@ function drawMark(ctx, it, X, Y, LX, LY, scale, alpha, pc) {
     ctx.restore();
     return;
   }
-  const r = drawPinMarker(ctx, X, Y, it.code, markColor(it), scale, alpha, lead ? LX : undefined, lead ? LY : undefined, it.type === 'memo', pc);
+  const r = drawPinMarker(ctx, X, Y, it.code, markColor(it), scale, alpha, lead ? LX : undefined, lead ? LY : undefined, isDev(it) ? 'dev' : isMemo(it), pc);
   const c = cmtOf(it);
   if (c) { ctx.save(); ctx.globalAlpha = alpha; textBlock(ctx, c, r.cx + r.w / 2 + 5 * scale, r.cy, scale, 'left'); ctx.restore(); }
 }
@@ -268,6 +334,17 @@ function drawPinMarker(ctx, x, y, label, color, scale, alpha, lx, ly, square, pc
   const text = label || '●';
   const w = Math.max(28, ctx.measureText(text).width + 16);
   const h = 22, rr = square ? 3 : 11;
+  // 番号の札。機器は白い四角に状態の色のふち、扉・メモは色で塗る
+  const plate = (cy) => {
+    roundRect(ctx, -w / 2, cy - h / 2, w, h, rr);
+    if (square === 'dev') {
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke();
+    } else { ctx.fill(); ctx.stroke(); }
+    ctx.fillStyle = square === 'dev' ? '#111' : '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, cy + 1);
+  };
   // 写真の枚数（札の右上の青い丸）
   const badge = () => {
     if (!pc) return;
@@ -283,10 +360,7 @@ function drawPinMarker(ctx, x, y, label, color, scale, alpha, lx, ly, square, pc
     ctx.beginPath(); ctx.arc(x, y, 4 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.translate(lx, ly); ctx.scale(scale, scale);
     ctx.lineWidth = 2;
-    roundRect(ctx, -w / 2, -h / 2, w, h, rr);
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(text, 0, 1);
+    plate(0);
     badge();
     ctx.restore();
     return { cx: lx, cy: ly, w: w * scale };
@@ -299,12 +373,7 @@ function drawPinMarker(ctx, x, y, label, color, scale, alpha, lx, ly, square, pc
   ctx.beginPath();
   ctx.moveTo(-6, -9); ctx.lineTo(0, 0); ctx.lineTo(6, -9); ctx.closePath();
   ctx.fill();
-  roundRect(ctx, -w / 2, -9 - h, w, h, rr);
-  ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#fff';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 0, -9 - h / 2 + 1);
+  plate(-9 - h / 2);
   ctx.translate(0, -9 - h / 2); badge();
   ctx.restore();
   return { cx: x, cy: y - (9 + h / 2) * scale, w: w * scale };
@@ -455,7 +524,7 @@ async function touchProject(pid) {
 async function viewHome(stale) {
   const [projects, allItems] = await Promise.all([db.all('projects'), db.all('items')]);
   if (stale()) return;
-  const items = doorsOf(allItems);
+  const items = worksOf(allItems);
   setBar({ title: '現場一覧', actions: [{ label: '説明書', cls: 'pill', onClick: openManual }, ...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
   projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const cnt = {};
@@ -558,13 +627,13 @@ async function viewProject(id, tab, stale) {
   const [drawings, allItems, photos] = await Promise.all([
     db.by('drawings', 'projectId', id), db.by('items', 'projectId', id), db.by('photos', 'projectId', id),
   ]);
-  const items = doorsOf(allItems);
+  const items = worksOf(allItems), devN = devsOf(allItems).length;
   if (stale()) return;
   setBar({ title: p.name, back: '#/', actions: [{ label: '⋯', onClick: () => projectMenu(p) }] });
   sortDrawings(drawings);
   const dName = Object.fromEntries(drawings.map((d) => [d.id, d.name]));
-  const pinCount = {};
-  items.forEach((i) => { pinCount[i.drawingId] = (pinCount[i.drawingId] || 0) + 1; });
+  const pinCount = {}, devCount = {};
+  items.forEach((i) => { const c = isDev(i) ? devCount : pinCount; c[i.drawingId] = (c[i.drawingId] || 0) + 1; });
   const photoCount = {};
   photos.forEach((ph) => { photoCount[ph.itemId] = (photoCount[ph.itemId] || 0) + 1; });
 
@@ -586,7 +655,7 @@ async function viewProject(id, tab, stale) {
         ${drawings.map((d) => `
           <a class="dcard" href="#/d/${esc(d.id)}">
             <div class="dthumb"><img src="${objUrl(d.thumb || d.blob)}" alt="" loading="lazy"></div>
-            <div class="dinfo"><div class="dname">${esc(d.name)}</div><div class="dsub">GATE ${pinCount[d.id] || 0}</div></div>
+            <div class="dinfo"><div class="dname">${esc(d.name)}</div><div class="dsub">GATE ${pinCount[d.id] || 0}${devCount[d.id] ? ` ・ 機器 ${devCount[d.id]}` : ''}</div></div>
             <button class="dmenu" data-id="${esc(d.id)}" aria-label="メニュー">⋯</button>
           </a>`).join('')}
       </div>
@@ -603,26 +672,30 @@ async function viewProject(id, tab, stale) {
   } else {
     body.innerHTML = `
       <div class="filter">
-        <input type="search" id="q" placeholder="符号・室名・メモで検索">
+        <input type="search" id="q" placeholder="符号・室名・型番・メモで検索">
+        ${devN ? `<div class="tabs kinds" id="kinds"><button data-t="" class="active">すべて <small>${items.length}</small></button><button data-t="door">扉 <small>${items.length - devN}</small></button><button data-t="dev">機器 <small>${devN}</small></button></div>` : ''}
         <div class="chips" id="chips">
           <button class="chip on" data-s="">すべて</button>
           ${STATUSES.map((s) => `<button class="chip" data-s="${s.v}" style="--c:${s.color}">${s.label}</button>`).join('')}
         </div>
       </div>
       <div class="rows" id="rows"></div>`;
-    let fs = '';
+    let fs = '', ft = '';
+    // 検索の対象: 入力欄の中身と、図面の名前・つながる扉（機器）の符号
+    const hay = new Map(items.map((i) => [i.id, [...fieldsOf(i).filter((f) => !f.check && !f.doors).map((f) => (f.status ? statusOf(i.status).label : i[f.k] ?? '')), dName[i.drawingId] || '', linkText(i, allItems)].join('\n').toLowerCase()]));
     const render = () => {
       const q = $('#q').value.trim().toLowerCase();
       const list = items
         .filter((i) => !fs || (i.status || 'todo') === fs)
-        .filter((i) => !q || FIELDS.some((f) => !f.check && String(f.status ? statusOf(i.status).label : i[f.k] ?? '').toLowerCase().includes(q)) || (dName[i.drawingId] || '').toLowerCase().includes(q))
-        .sort((a, b) => natural(a.code, b.code));
+        .filter((i) => !ft || isDev(i) === (ft === 'dev'))
+        .filter((i) => !q || hay.get(i.id).includes(q))
+        .sort((a, b) => isDev(a) - isDev(b) || natural(a.code, b.code));
       $('#rows').innerHTML = list.length ? list.map((i) => {
         const s = statusOf(i.status);
         return `<a class="row-item" href="#/i/${esc(i.id)}">
-          <span class="dot" style="--c:${s.color}"></span>
-          <div class="ri-main"><div class="ri-title">${esc(i.code || '(符号なし)')} <small>${esc([i.kind, i.openType].filter(Boolean).join(' / '))}</small></div>
-          <div class="ri-sub">${esc(i.room || '')}${i.room ? ' ・ ' : ''}${esc(dName[i.drawingId] || '')}</div></div>
+          <span class="dot ${isDev(i) ? 'dev' : ''}" style="--c:${s.color}"></span>
+          <div class="ri-main"><div class="ri-title">${esc(i.code || noCode(i))} <small>${esc((isDev(i) ? [i.kind, [i.maker, i.model].filter(Boolean).join(' ')] : [i.kind, i.openType]).filter(Boolean).join(' / '))}</small></div>
+          <div class="ri-sub">${esc([i.room, isDev(i) && linkText(i, allItems) && `扉 ${linkText(i, allItems)}`, dName[i.drawingId]].filter(Boolean).join(' ・ '))}</div></div>
           <div class="ri-meta"><span class="st" style="--c:${s.color}">${s.label}</span>${photoCount[i.id] ? `<small>📷${photoCount[i.id]}</small>` : ''}</div>
         </a>`;
       }).join('') : `<div class="empty">該当する項目がありません${items.length ? '' : '。<br>図面を開いて「＋GATE」で追加します。'}</div>`;
@@ -633,6 +706,13 @@ async function viewProject(id, tab, stale) {
       if (!b) return;
       fs = b.dataset.s;
       $('#chips').querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b));
+      render();
+    });
+    $('#kinds')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-t]');
+      if (!b) return;
+      ft = b.dataset.t;
+      $('#kinds').querySelectorAll('button').forEach((c) => c.classList.toggle('active', c === b));
       render();
     });
     render();
@@ -930,7 +1010,8 @@ async function viewDrawing(id, q, stale) {
   let moveId = q.get('move');
   let moveLocal = false;            // 横の枠から「位置を変更」したとき（終わったら枠に戻る）
   const focusId = q.get('focus');
-  let addMode = false, addKind = 'door';
+  let addMode = false, addKind = 'door', addDev = DEV_KINDS[0][0];
+  let hideDev = false;
   const hidden = new Set();
   let pc = {};                      // 写真の枚数
   let pane = null, paneId = null;
@@ -941,11 +1022,13 @@ async function viewDrawing(id, q, stale) {
   await countPhotos();
   if (stale()) return;
 
-  const ADD_HINT = { door: '扉の位置をタップ', memo: 'メモを置く位置をタップ', text: '矢印の先（指したい所）をタップ' };
+  const ADD_HINT = { door: '扉の位置をタップ', dev: '', memo: 'メモを置く位置をタップ', text: '矢印の先（指したい所）をタップ' };
   const showAddBar = () => {
     $('#addBtn')?.classList.toggle('active', addMode);
     $('#addbar').hidden = !addMode;
-    $('#addhint').textContent = ADD_HINT[addKind];
+    $('#addhint').textContent = addKind === 'dev' ? `${addDev}の位置をタップ` : ADD_HINT[addKind];
+    $('#adddev').hidden = addKind !== 'dev';
+    $('#adddev').querySelectorAll('[data-dk]').forEach((b) => b.classList.toggle('on', b.dataset.dk === addDev));
     $('#addbar').querySelectorAll('[data-k]').forEach((b) => b.classList.toggle('on', b.dataset.k === addKind));
   };
   const toggleAdd = () => { addMode = !addMode; showAddBar(); };
@@ -967,7 +1050,8 @@ async function viewDrawing(id, q, stale) {
         </div></div>
         <div class="hint" id="hint" ${moveId ? '' : 'hidden'}>新しい位置をタップしてください</div>
         <div class="addbar" id="addbar" hidden>
-          <div class="seg2"><button data-k="door">扉（GATE）</button><button data-k="memo">メモ</button><button data-k="text">文字・矢印</button></div>
+          <div class="seg2"><button data-k="door">扉（GATE）</button><button data-k="dev">機器</button><button data-k="memo">メモ</button><button data-k="text">文字・矢印</button></div>
+          <div class="adddev" id="adddev" hidden>${DEV_KINDS.map(([k]) => `<button data-dk="${k}">${k}</button>`).join('')}</div>
           <div class="addhint" id="addhint"></div>
         </div>
         <div class="floating">
@@ -981,12 +1065,12 @@ async function viewDrawing(id, q, stale) {
       </div>
       <aside class="dpanel item-page" id="dpanel" hidden></aside>
     </div>`;
-  $('#addbar').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) { addKind = b.dataset.k; showAddBar(); } });
+  $('#addbar').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) { addKind = b.dataset.k; showAddBar(); } const k = e.target.closest('[data-dk]'); if (k) { addDev = k.dataset.dk; showAddBar(); } });
 
   const renderPins = () => {
     if (stale() || !$('#pins')) return;   // ほかの画面に移ったあとに呼ばれても何もしない
     const W = d.width, H = d.height;
-    const shown = items.filter((i) => !isDoor(i) || !hidden.has(i.status || 'todo')), led = shown.filter(hasLead);
+    const shown = items.filter((i) => !isWork(i) || (!hidden.has(i.status || 'todo') && !(hideDev && isDev(i)))), led = shown.filter(hasLead);
     // 引き出し線（図面の大きさの SVG に描き、線の太さは拡大しても変わらない）と、扉の位置の点（文字は矢印）
     $('#pins').innerHTML = (led.length ? `<svg class="leads" viewBox="0 0 ${+W || 1} ${+H || 1}" preserveAspectRatio="none">${led.map((i) => `<line x1="${n01(i.x) * W}" y1="${n01(i.y) * H}" x2="${n01(i.lx) * W}" y2="${n01(i.ly) * H}" stroke="${markColor(i)}"/>`).join('')}</svg>
       ${led.map((i) => (i.type === 'text'
@@ -1001,9 +1085,9 @@ async function viewDrawing(id, q, stale) {
         return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.code || '●')}</span>${n ? `<i class="pc">${n}</i>` : ''}${c ? `<div class="cmt">${esc(c)}</div>` : ''}</div>`;
       }).join('');
     $('#chips').innerHTML = STATUSES.map((s) => {
-      const n = items.filter((i) => isDoor(i) && (i.status || 'todo') === s.v).length;
+      const n = items.filter((i) => isWork(i) && (i.status || 'todo') === s.v).length;
       return `<button class="chip ${hidden.has(s.v) ? '' : 'on'}" data-s="${s.v}" style="--c:${s.color}">${s.label} <b>${n}</b></button>`;
-    }).join('');
+    }).join('') + (items.some(isDev) ? `<button class="chip dev ${hideDev ? '' : 'on'}" data-dev>機器 <b>${devsOf(items).length}</b></button>` : '');
   };
   renderPins();
   viewRefresh = async () => {
@@ -1016,7 +1100,8 @@ async function viewDrawing(id, q, stale) {
   $('#chips').addEventListener('click', (e) => {
     const b = e.target.closest('.chip');
     if (!b) return;
-    hidden.has(b.dataset.s) ? hidden.delete(b.dataset.s) : hidden.add(b.dataset.s);
+    if ('dev' in b.dataset) hideDev = !hideDev;
+    else hidden.has(b.dataset.s) ? hidden.delete(b.dataset.s) : hidden.add(b.dataset.s);
     renderPins();
   });
 
@@ -1039,12 +1124,13 @@ async function viewDrawing(id, q, stale) {
     $('#dpanel').hidden = false;
     $('#dpanel').scrollTop = 0;
     pane = itemPane(it, $('#dpanel'), {
-      panel: true, stale, isNew,
+      panel: true, stale, isNew, d,
+      onOpen: (x) => { if (x.drawingId === d.id) openPane(x.id); else { pane?.flush(); go(`#/i/${x.id}`); } },
       onSaved: (x) => { putItem(x); renderPins(); },
       onPhotos: async () => { await countPhotos(); renderPins(); },
       onGone: closePane,
       actions: `<button class="btn" data-a="move">図面上の位置を変更</button>
-        <button class="btn danger" data-a="del">${it.type === 'memo' ? 'このメモを削除' : 'この項目を削除'}</button>`,
+        <button class="btn danger" data-a="del">${isMemo(it) ? 'このメモを削除' : isDev(it) ? 'この機器を削除' : 'この項目を削除'}</button>`,
       onAction: async (a) => {
         const cur = pane?.it || it;
         if (a === 'close') closePane();
@@ -1061,18 +1147,28 @@ async function viewDrawing(id, q, stale) {
           const m = await actionSheet(cur.code || '', [
             { label: '同じ内容で複製（位置を指定）', value: 'dup' },
             { label: '全体の画面で開く', value: 'full' },
+            ...(isMemo(cur) ? [{ label: '機器（制御盤・リーダーなど）に変える', value: 'todev' }] : []),
             { label: '削除', value: 'del', danger: true },
           ]);
           if (m === 'dup') {
             pane.flush();
             const now = Date.now();
             const copy = { ...cur, id: uid(), code: nextCode(cur.code), status: 'todo', x: Math.min(1, cur.x + 0.02), createdAt: now, updatedAt: now };
-            delete copy.lx; delete copy.ly;
+            delete copy.lx; delete copy.ly; delete copy.doors;
             await db.put('items', copy);
             putItem(copy);
             await openPane(copy.id);
             startMove(copy.id);
             toast('複製しました。置く位置をタップしてください', 3000);
+          } else if (m === 'todev') {
+            pane.flush();   // メモに書いてあることは、そのまま機器のメモに残る（図面にも出したまま）
+            const x = await db.get('items', cur.id); if (!x) return;
+            Object.assign(x, { note: cur.note, code: cur.code, dev: 1, _hw2: 1, kind: '', status: 'todo', showNote: x.note || cur.note ? '1' : '', updatedAt: Date.now() });
+            await db.put('items', x);
+            pane = null;
+            putItem(x);
+            await openPane(x.id);
+            toast('機器に変えました。種類を選んでください', 3000);
           } else if (m) pane.onAction?.(m);
         }
       },
@@ -1167,8 +1263,14 @@ async function viewDrawing(id, q, stale) {
             putItem(it); renderPins();
             toast('文字をつかむと動かせます。押すと直せます', 3000);
           } else if (kind === 'memo') {
-            const last = projectItems.filter((i) => i.type === 'memo').sort((a, b) => b.createdAt - a.createdAt)[0];
+            const last = projectItems.filter(isMemo).sort((a, b) => b.createdAt - a.createdAt)[0];
             it = { ...base, type: 'memo', code: last ? nextCode(last.code) || '1' : '1', note: '' };
+            await db.put('items', it);
+            putItem(it); renderPins();
+            openPane(it.id, true);
+          } else if (kind === 'dev') {
+            // _hw2 は「もう新しい形」の印。ないと、前の版のアプリがメーカー・型番を並べ替えてしまう
+            it = { ...base, type: 'memo', dev: 1, _hw2: 1, kind: addDev, code: devCode(addDev, projectItems), status: 'todo', note: '' };
             await db.put('items', it);
             putItem(it); renderPins();
             openPane(it.id, true);
@@ -1212,6 +1314,8 @@ function nextCode(code) {
 // ============================================================
 function fieldHtml(f, it) {
   const v = it[f.k] ?? '';
+  if (f.doors) return `<div class="fld full"><span>${f.label}（押して選ぶ。いくつでも）</span><div class="doorpick" data-doors></div></div>`;
+  if (f.models) return `<label class="fld"><span>${f.label}</span><select name="${f.k}">${modelOptions(it)}</select></label>`;
   if (f.check) return `<label class="fld full check-row"><input type="checkbox" name="${f.k}" value="1" ${v ? 'checked' : ''}><span>${f.label}</span></label>`;
   if (f.status) {
     return `<div class="fld full"><span>${f.label}</span><div class="seg">
@@ -1249,7 +1353,7 @@ async function viewItem(id, stale) {
   const [d, siblings] = await Promise.all([db.get('drawings', it.drawingId), db.by('items', 'drawingId', it.drawingId)]);
   if (stale()) return;
   const isNew = new URLSearchParams(location.hash.split('?')[1] || '').has('new');
-  const titleOf = () => it.code || '(符号なし)';
+  const titleOf = () => it.code || noCode(it);
   setBar({
     title: titleOf(),
     back: `#/d/${it.drawingId}`,
@@ -1262,6 +1366,7 @@ async function viewItem(id, stale) {
     actions: `<button class="btn" data-a="back">‹ 図面に戻る</button>
       <button class="btn" data-a="move">図面上の位置を変更</button>
       <button class="btn danger" data-a="del">この項目を削除</button>`,
+    onOpen: (x) => go(`#/i/${x.id}`),
     onAction: (a) => {
       if (a === 'back') goBack(`#/d/${it.drawingId}`);
       if (a === 'move') go(`#/d/${it.drawingId}?move=${it.id}`);
@@ -1279,14 +1384,14 @@ async function viewItem(id, stale) {
 
 // 扉・メモの情報と写真。扉の画面（全体）と、図面の横の枠（panel）の両方で使う
 function itemPane(it, host, opt) {
-  const memo = it.type === 'memo';
-  const fields = memo ? MEMO_FIELDS : FIELDS;
+  const memo = isMemo(it), dev = isDev(it);
+  const fields = fieldsOf(it);
   const stages = memo ? MEMO_STAGES : PH_STAGES;
   const q = (s) => host.querySelector(s);
   const qa = (s) => host.querySelectorAll(s);
-  const name = () => it.code || (memo ? '(番号なし)' : '(符号なし)');
+  const name = () => it.code || noCode(it);
   host.innerHTML = `
-    ${opt.panel ? `<div class="pane-head"><b class="pane-title">${memo ? '<i class="memo-tag">メモ</i>' : ''}<span data-title>${esc(name())}</span></b>
+    ${opt.panel ? `<div class="pane-head"><b class="pane-title">${memo ? '<i class="memo-tag">メモ</i>' : dev ? '<i class="memo-tag dev">機器</i>' : ''}<span data-title>${esc(name())}</span></b>
       <button class="btn sm" data-a="full" title="全体の画面で開く">⤢</button><button class="btn sm" data-a="menu" aria-label="メニュー">⋯</button><button class="btn sm" data-a="close" aria-label="閉じる">✕</button></div>` : ''}
     ${!opt.panel && opt.d !== undefined ? `<button class="loc" data-loc ${opt.d ? '' : 'disabled'}>
       <canvas></canvas><div class="loc-label">${esc(opt.d?.name || '図面なし')} ・ タップで図面を開く</div></button>` : ''}
@@ -1296,6 +1401,7 @@ function itemPane(it, host, opt) {
       <form class="form" autocomplete="off">${fields.map((f) => fieldHtml(f, it)).join('')}</form>
       <div class="meta">登録 ${fmtDate(it.createdAt)} ・ 更新 <span data-upd>${fmtDate(it.updatedAt)}</span></div>
     </section>
+    ${isDoor(it) ? '<section data-devs hidden><h2>この扉の機器</h2><div class="doorpick"></div></section>' : ''}
     ${opt.panel ? `<section><h2>写真 <small data-phcount></small></h2>${photoGroups()}</section>` : ''}
     <div class="bottom-actions">${opt.actions || ''}</div>`;
   function photoGroups() {
@@ -1326,7 +1432,7 @@ function itemPane(it, host, opt) {
         ? l.map((ph) => `<button class="ph" data-id="${esc(ph.id)}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${boardOn(ph) ? `<i class="bd-tag ${ph.board.style === 'green' ? 'g' : ''}">黒板</i>` : ''}${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
         : `<div class="ph-empty">まだありません</div>`;
       box.querySelectorAll('.ph').forEach((b) => {
-        b.onclick = () => openPhoto(photos.find((p) => p.id === b.dataset.id), () => { renderPhotos(); opt.onPhotos?.(); });
+        b.onclick = () => openPhoto(photos.find((p) => p.id === b.dataset.id), () => { renderPhotos(); opt.onPhotos?.(); }, dev ? '機器' : memo ? 'メモ' : '扉');
       });
     }
   };
@@ -1362,8 +1468,11 @@ function itemPane(it, host, opt) {
   let timer = null;
   const save = async () => {
     timer = null;
+    if (dev && form.model.value && form.model.value !== (it.model || '') && !form.maker.value) form.maker.value = makerOfModel(form.model.value);   // 型番からメーカーを入れる
+    const was = `${it.kind}|${it.maker}`;
     const fd = new FormData(form);
-    fields.forEach((f) => { it[f.k] = String(fd.get(f.k) ?? '').trim(); });
+    fields.forEach((f) => { if (!f.doors) it[f.k] = String(fd.get(f.k) ?? '').trim(); });
+    if (dev && was !== `${it.kind}|${it.maker}`) form.model.innerHTML = modelOptions(it);
     it.updatedAt = Date.now();
     await db.put('items', it);
     if (host.isConnected) {
@@ -1379,7 +1488,7 @@ function itemPane(it, host, opt) {
     e.stopImmediatePropagation();
     const f = fields.find((x) => x.k === sel.name);
     sel.value = it[sel.name] || '';
-    const r = await formSheet(f.label, [{ k: 'v', label: '一覧にないときは、ここに入れてください', ph: f.k === 'newBs' ? '例: 89' : '例: SHOWA 663 / 美和 U9 ケースごと交換' }], '決定');
+    const r = await formSheet(f.label, [{ k: 'v', label: '一覧にないときは、ここに入れてください', ph: f.ph2 || (f.k === 'newBs' ? '例: 89' : '例: SHOWA 663 / 美和 U9 ケースごと交換') }], '決定');
     const v = r?.v?.trim(); if (!v) return;
     let o = [...sel.options].find((x) => x.value === v);
     if (!o) { o = new Option(v, v); sel.insertBefore(o, sel.querySelector('option[value="__other"]')); }
@@ -1387,7 +1496,43 @@ function itemPane(it, host, opt) {
   }, true);
   form.addEventListener('input', (e) => { if (e.target.value === '__other') return; clearTimeout(timer); timer = setTimeout(save, 500); });
   form.addEventListener('change', () => { clearTimeout(timer); save(); });
-  if (opt.isNew) setTimeout(() => (memo ? form.querySelector('[name=note]') : form.querySelector('[name=code]'))?.[memo ? 'focus' : 'select'](), 300);
+  // ---- つながり（機器 → 扉を選ぶ / 扉 → その扉の機器を見る） ----
+  const renderLinks = async () => {
+    if (memo) return;
+    const all = await db.by('items', 'projectId', it.projectId);
+    if (opt.stale?.() || !host.isConnected) return;
+    if (!dev) {
+      const l = linkedOf(it, all), sec = q('[data-devs]');
+      sec.hidden = !l.length;
+      sec.querySelector('.doorpick').innerHTML = l.map((x) => `<button type="button" class="chip" data-id="${esc(x.id)}">${esc([x.code, x.kind].filter(Boolean).join(' ') || noCode(x))} ›</button>`).join('');
+      sec.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => opt.onOpen?.(l.find((x) => x.id === b.dataset.id)); });
+      return;
+    }
+    // 選んだ扉と、同じ図面で近い扉 3 つをすぐ押せるように出す。ほかは「ほかの扉」から
+    const R = opt.d ? opt.d.height / opt.d.width : 1;
+    const dist = (x) => (x.drawingId === it.drawingId ? Math.hypot(x.x - it.x, (x.y - it.y) * R) : 9);
+    const doors = doorsOf(all).sort((a, b) => dist(a) - dist(b) || byCode(a, b));
+    const on = (x) => doorIds(it).includes(x.id);
+    const label = (x) => [x.code || noCode(x), x.room].filter(Boolean).join(' ');
+    const set = (ids) => { it.doors = ids; clearTimeout(timer); save(); renderLinks(); };
+    const show = [...doors.filter(on).sort(byCode), ...doors.filter((x) => !on(x) && x.drawingId === it.drawingId).slice(0, 3)];
+    const box = q('[data-doors]');
+    box.innerHTML = doors.length
+      ? show.map((x) => `<button type="button" class="chip ${on(x) ? 'on' : ''}" data-id="${esc(x.id)}">${on(x) ? '✓ ' : ''}${esc(label(x))}</button>`).join('') + (doors.length > show.length ? '<button type="button" class="chip more" data-more>ほかの扉…</button>' : '')
+      : '<small>この現場には、まだ扉がありません</small>';
+    box.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => set(doorIds(it).includes(b.dataset.id) ? doorIds(it).filter((x) => x !== b.dataset.id) : [...doorIds(it), b.dataset.id]); });
+    const more = box.querySelector('[data-more]');
+    if (more) more.onclick = () => {
+      const s = openSheet(`<form class="sheet-form"><div class="sheet-title">どの扉の機器ですか（近い順）</div>
+        <div class="checks">${doors.map((x) => `<label class="check"><input type="checkbox" name="d" value="${esc(x.id)}" ${on(x) ? 'checked' : ''}><span>${esc(label(x))}</span></label>`).join('')}</div>
+        <div class="row"><button type="button" class="btn" data-cancel>キャンセル</button><button class="btn primary">決定</button></div></form>`);
+      s.el.addEventListener('click', (e) => { if (e.target === s.el || e.target.closest('[data-cancel]')) s.close(); });
+      $('form', s.el).addEventListener('submit', (e) => { e.preventDefault(); const ids = new FormData(e.target).getAll('d').map(String); s.close(); set(ids); });
+    };
+  };
+  renderLinks();
+  // 機器は番号が自動で入るので、入力欄は選ばない（キーボードを出さず、すぐ写真も撮れるように）
+  if (opt.isNew && !dev) setTimeout(() => (memo ? form.querySelector('[name=note]') : form.querySelector('[name=code]'))?.[memo ? 'focus' : 'select'](), 300);
 
   return {
     it,
@@ -1396,20 +1541,21 @@ function itemPane(it, host, opt) {
       const cur = await db.get('items', it.id);
       if (!cur) { toast('この項目は他の人に削除されました', 4000); return opt.onGone ? opt.onGone() : goBack(`#/d/${it.drawingId}`); }
       renderPhotos();
+      renderLinks();
       if (cur._mtime !== it._mtime && !cur._dirty) toast('他の人がこの項目を更新しました。開き直すと反映されます', 4000);
     },
   };
 }
 
 async function removeItem(it) {
-  if (!(await confirmSheet(`「${it.code || '(符号なし)'}」と写真を削除します。${await sharedNote(it.projectId)}`))) return;
+  if (!(await confirmSheet(`「${it.code || noCode(it)}」と写真を削除します。${await sharedNote(it.projectId)}`))) return;
   await deleteItem(it.id);
   toast('削除しました');
   goBack(`#/d/${it.drawingId}`);
 }
 
 async function itemMenu(it) {
-  const a = await actionSheet(it.code || '(符号なし)', [
+  const a = await actionSheet(it.code || noCode(it), [
     { label: '図面上で表示', value: 'show' },
     { label: '同じ内容で複製（位置を指定）', value: 'dup' },
     { label: '削除', value: 'delete', danger: true },
@@ -1418,6 +1564,7 @@ async function itemMenu(it) {
   if (a === 'dup') {
     const now = Date.now();
     const copy = { ...it, id: uid(), code: nextCode(it.code), status: 'todo', x: Math.min(1, it.x + 0.02), y: it.y, createdAt: now, updatedAt: now };
+    delete copy.doors;   // つながる扉は、置いた所で選び直す
     await db.put('items', copy);
     toast('複製しました。配置する位置をタップしてください');
     location.replace(`#/i/${copy.id}`);
@@ -1443,7 +1590,7 @@ async function boardInfo(ph) {
     ['工事名', p?.name || ''],
     ['場所', it?.room || ''],
     ['符号', it?.code || ''],
-    ['区分', it?.type === 'memo' ? 'メモ' : phStageLabel(ph)],
+    ['区分', it && isMemo(it) ? 'メモ' : phStageLabel(ph)],
     ['日付', `${d0.getFullYear()}年${d0.getMonth() + 1}月${d0.getDate()}日`],
     ['備考', ph.caption || ''],
   ];
@@ -1493,7 +1640,7 @@ async function boardedBlob(ph, blob) {
 const boardAuto = () => { try { return JSON.parse(localStorage.getItem('genba.board.auto') || 'null'); } catch { return null; } };
 
 // ---------- 写真の拡大表示 ----------
-function openPhoto(ph, onChange) {
+function openPhoto(ph, onChange, what = '扉') {
   const wrap = document.createElement('div');
   wrap.className = 'photo-view';
   wrap.innerHTML = `
@@ -1510,9 +1657,9 @@ function openPhoto(ph, onChange) {
       <div class="pv-row"><span>位置</span>${BOARD_POS.map(([v, l]) => `<button data-pos="${v}">${l}</button>`).join('')}</div>
       <div class="pv-row"><span>色</span>${BOARD_STYLE.map(([v, l]) => `<button data-style="${v}">${l}</button>`).join('')}</div>
       <div class="pv-row"><span>大きさ</span>${BOARD_SIZE.map(([v, l]) => `<button data-size="${v}">${l}</button>`).join('')}</div>
-      <div class="pv-row pv-row2"><button data-b="all">この扉の写真すべてを同じにする</button>
+      <div class="pv-row pv-row2"><button data-b="all">この${what}の写真すべてを同じにする</button>
         <label class="pv-sw sm"><input type="checkbox" data-b="auto" ${boardAuto() ? 'checked' : ''}><span>これから撮る写真にも入れる</span></label></div>
-      <div class="pv-note">中身は 工事名・場所（室名）・符号・区分・日付・備考（下のキャプション）。扉の情報を直すと黒板も変わります。</div>
+      <div class="pv-note">中身は 工事名・場所（室名）・符号・区分・日付・備考（下のキャプション）。${what}の情報を直すと黒板も変わります。</div>
     </div>
     <div class="pv-cap"><div class="pv-stage-seg">${PH_STAGES.map((g) => `<label><input type="radio" name="pvst" value="${g.v}" ${phStage(ph) === g.v ? 'checked' : ''}><span>${g.label}</span></label>`).join('')}</div>
       <input placeholder="キャプション（例: 丁番取付状況）" value="${esc(ph.caption || '')}"></div>`;
@@ -1552,7 +1699,7 @@ function openPhoto(ph, onChange) {
     if (t.dataset.b === 'all') {
       const l = await db.by('photos', 'itemId', ph.itemId);
       for (const x of l) if (x.id !== ph.id) { x.board = { ...(ph.board || {}), on: boardOn(ph) ? 1 : 0 }; x.updatedAt = Date.now(); await db.put('photos', x); }
-      toast(`この扉の写真 ${l.length} 枚を同じにしました`);
+      toast(`この${what}の写真 ${l.length} 枚を同じにしました`);
       onChange?.();
     }
     $('[data-b=on]', wrap).checked = boardOn(ph);
@@ -1606,7 +1753,7 @@ async function viewReport(pid, stale) {
     db.by('drawings', 'projectId', pid), db.by('items', 'projectId', pid), db.by('photos', 'projectId', pid),
   ]);
   if (stale()) return;
-  const items = doorsOf(allItems);
+  const items = worksOf(allItems);
   setBar({ title: 'レポート', back: `#/p/${pid}`, actions: [{ label: '印刷 / PDF', onClick: () => window.print() }] });
   sortDrawings(drawings);
   const phBy = {};
@@ -1619,7 +1766,7 @@ async function viewReport(pid, stale) {
       <div class="r-sum">出力日 ${fmtDate(Date.now())} ・ 全 ${c.total} 件 ・ ${STATUSES.map((s) => `${s.label} ${items.filter((i) => (i.status || 'todo') === s.v).length}`).join(' ・ ')}</div>
     </div>
     ${drawings.map((d) => {
-      const its = items.filter((i) => i.drawingId === d.id).sort((a, b) => natural(a.code, b.code));
+      const its = items.filter((i) => i.drawingId === d.id).sort((a, b) => isDev(a) - isDev(b) || natural(a.code, b.code));
       return `<section class="r-drawing">
         <h2>${esc(d.name)} <small>${its.length} 件</small></h2>
         <div class="r-plan"><img src="${objUrl(d.blob)}" alt="">
@@ -1627,10 +1774,11 @@ async function viewReport(pid, stale) {
             + all.map((i) => `<div class="r-pin ${hasLead(i) ? 'lead' : ''} ${tcls(i)}" style="left:${n01(hasLead(i) ? i.lx : i.x) * 100}%;top:${n01(hasLead(i) ? i.ly : i.y) * 100}%;--c:${markColor(i)}">${esc(i.type === 'text' ? i.note : i.code || '●')}${cmtOf(i) ? `<div class="cmt">${esc(cmtOf(i))}</div>` : ''}</div>`).join(''); })()}
         </div>
         ${its.map((i) => `<article class="r-item">
-          <div class="r-item-head"><b>${esc(i.code || '(符号なし)')}</b><span class="st" style="--c:${statusOf(i.status).color}">${statusOf(i.status).label}</span></div>
+          <div class="r-item-head"><b>${esc(i.code || noCode(i))}</b><span class="st" style="--c:${statusOf(i.status).color}">${statusOf(i.status).label}</span></div>
           <div class="r-item-body">
             <canvas class="r-crop" data-item="${esc(i.id)}" data-drawing="${esc(d.id)}"></canvas>
-            <table>${FIELDS.filter((f) => !f.status && !f.check && f.k !== 'code' && i[f.k]).map((f) => `<tr><th>${f.label}</th><td>${esc(i[f.k]).replace(/\n/g, '<br>')}</td></tr>`).join('')}
+            <table>${fieldsOf(i).filter((f) => !f.status && !f.check && !f.doors && f.k !== 'code' && i[f.k]).map((f) => `<tr><th>${f.label}</th><td>${esc(i[f.k]).replace(/\n/g, '<br>')}</td></tr>`).join('')}
+              ${linkText(i, allItems) ? `<tr><th>${isDev(i) ? 'つながる扉' : 'この扉の機器'}</th><td>${esc(linkText(i, allItems))}</td></tr>` : ''}
               <tr><th>更新</th><td>${fmtDate(i.updatedAt)}</td></tr></table>
           </div>
           ${(phBy[i.id] || []).length ? `<div class="r-photos">${sortPhotos(phBy[i.id]).map((ph) => `<figure><img src="${objUrl(ph.blob || ph.thumb)}" alt=""><figcaption>${esc([phStageLabel(ph), ph.caption].filter(Boolean).join('｜'))}</figcaption></figure>`).join('')}</div>` : ''}
@@ -1662,11 +1810,12 @@ const REPORT_FILTERS = [
 async function reportPdfDialog(p) {
   const drawings = sortDrawings(await db.by('drawings', 'projectId', p.id));
   if (!drawings.length) return toast('図面がありません');
+  const hasDev = (await db.by('items', 'projectId', p.id)).some(isDev);
   const key = 'genba.report.' + p.id;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* noop */ }
   const o = {
-    title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true,
+    title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true, dev: true,
     perPage: 2, filter: 'all', drawings: drawings.map((d) => d.id), ...saved,
   };
   const chk = (k, label) => `<label class="check"><input type="checkbox" name="${k}" ${o[k] ? 'checked' : ''}><span>${label}</span></label>`;
@@ -1675,7 +1824,7 @@ async function reportPdfDialog(p) {
     <label class="fld full"><span>タイトル</span><input name="title" value="${esc(o.title)}"></label>
     <label class="fld full"><span>作成者（会社名・氏名）</span><input name="author" value="${esc(o.author)}" placeholder="例: 高見興業株式会社"></label>
     <div class="fld full"><span>入れる内容</span><div class="checks">
-      ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（GATE の位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}
+      ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（GATE の位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', hasDev ? '扉・機器ごとの詳細' : '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}${hasDev ? chk('dev', '機器（制御盤・リーダーなど）も入れる') : ''}
     </div></div>
     <div class="row2">
       <label class="fld"><span>詳細の配置</span><select name="perPage">
@@ -1697,7 +1846,7 @@ async function reportPdfDialog(p) {
     const opts = {
       title: String(fd.get('title') || '').trim() || '建具調査報告書',
       author: String(fd.get('author') || '').trim(),
-      cover: fd.has('cover'), plan: fd.has('plan'), list: fd.has('list'), detail: fd.has('detail'), photos: fd.has('photos'),
+      cover: fd.has('cover'), plan: fd.has('plan'), list: fd.has('list'), detail: fd.has('detail'), photos: fd.has('photos'), dev: hasDev ? fd.has('dev') : o.dev,
       perPage: +fd.get('perPage') || 2, filter: String(fd.get('filter') || 'all'), drawings: fd.getAll('d').map(String),
     };
     if (!opts.drawings.length) return toast('図面を1つ以上選んでください');
@@ -1712,13 +1861,13 @@ async function buildReportPdf(p, drawings, opts) {
   const [allItems, photos] = await Promise.all([db.by('items', 'projectId', p.id), db.by('photos', 'projectId', p.id)]);
   const pcs = {};
   photos.forEach((ph) => { pcs[ph.itemId] = (pcs[ph.itemId] || 0) + 1; });
-  allItems.forEach((i) => { i._pc = pcs[i.id] || 0; });
+  allItems.forEach((i) => { i._pc = pcs[i.id] || 0; i._links = opts.dev ? linkText(i, allItems) : ''; });
   const sections = drawings
     .filter((d) => opts.drawings.includes(d.id))
     .map((d) => {
-      const siblings = allItems.filter((i) => i.drawingId === d.id);
-      const its = doorsOf(siblings).filter(filter.fn).sort((a, b) => (a.code ? 0 : 1) - (b.code ? 0 : 1) || natural(a.code, b.code));
-      return { d, its, siblings, extra: siblings.filter((i) => !isDoor(i)) };
+      const siblings = allItems.filter((i) => i.drawingId === d.id && (opts.dev || !isDev(i)));
+      const pick = (l) => l.filter(filter.fn).sort((a, b) => (a.code ? 0 : 1) - (b.code ? 0 : 1) || natural(a.code, b.code));
+      return { d, its: pick(doorsOf(siblings)), devs: pick(devsOf(siblings)), siblings, extra: siblings.filter((i) => !isWork(i)) };
     });
   const d0 = new Date();
   const date = `${d0.getFullYear()}年${d0.getMonth() + 1}月${d0.getDate()}日`;
@@ -1730,7 +1879,7 @@ async function buildReportPdf(p, drawings, opts) {
       footer: `${p.name}　${opts.title}　${date}${opts.author ? '　' + opts.author : ''}`,
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
-      STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMark, loadImageFromBlob,
+      STATUSES, statusOf, isDev, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMark, loadImageFromBlob,
       photosOf: async (itemId) => { const l = sortPhotos(await db.by('photos', 'itemId', itemId)); for (const ph of l) { if (!ph.blob) { ph.blob = await photoBlob(ph, true); if (ph.blob === ph.thumb) small++; } if (boardOn(ph)) ph.blob = await boardedBlob(ph, ph.blob); } return l; },
       phStageLabel,
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
@@ -1760,15 +1909,15 @@ async function exportCsv(p) {
   const [drawings, allItems, photos] = await Promise.all([
     db.by('drawings', 'projectId', p.id), db.by('items', 'projectId', p.id), db.by('photos', 'projectId', p.id),
   ]);
-  const items = doorsOf(allItems);
+  const items = worksOf(allItems);
   const dn = Object.fromEntries(drawings.map((d) => [d.id, d.name]));
   const pc = {};
   photos.forEach((ph) => { pc[ph.itemId] = (pc[ph.itemId] || 0) + 1; });
   const cell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const head = ['図面', ...FIELDS.map((f) => f.label), '写真枚数', '登録日時', '更新日時'];
+  const head = ['図面', ...FIELDS.map((f) => f.label), '写真枚数', '登録日時', '更新日時', '区分', 'つながる扉・機器'];   // 前からある列の並びは変えない（足すのは右端）
   const rows = items
-    .sort((a, b) => natural(dn[a.drawingId], dn[b.drawingId]) || natural(a.code, b.code))
-    .map((i) => [dn[i.drawingId], ...FIELDS.map((f) => (f.status ? statusOf(i.status).label : f.check ? (i[f.k] ? '○' : '') : i[f.k])), pc[i.id] || 0, fmtDate(i.createdAt), fmtDate(i.updatedAt)]);
+    .sort((a, b) => natural(dn[a.drawingId], dn[b.drawingId]) || isDev(a) - isDev(b) || natural(a.code, b.code))
+    .map((i) => [dn[i.drawingId], ...FIELDS.map((f) => (f.status ? statusOf(i.status).label : f.check ? (i[f.k] ? '○' : '') : i[f.k])), pc[i.id] || 0, fmtDate(i.createdAt), fmtDate(i.updatedAt), isDev(i) ? '機器' : '扉', linkText(i, allItems)]);
   const csv = '﻿' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
   await shareOrDownload(new Blob([csv], { type: 'text/csv' }), `${p.name}_一覧_${dateStamp()}.csv`);
 }

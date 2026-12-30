@@ -250,6 +250,9 @@ export function clean(store, raw, id, pid) {
   } else if (store === 'items') {
     if (typeof r.drawingId !== 'string' || !ID_OK.test(r.drawingId)) return null;
     if (r.type !== 'memo' && r.type !== 'text') delete r.type;
+    // 機器（制御盤・リーダーなど）は type: 'memo' に dev: 1 を付けたもの。doors はつながる扉の id
+    if (r.type === 'memo' && r.dev) r.dev = 1; else delete r.dev;
+    if (Array.isArray(r.doors)) r.doors = r.doors.filter((x) => typeof x === 'string' && ID_OK.test(x)).slice(0, 500); else delete r.doors;
     for (const k of ['x', 'y']) r[k] = num(r[k]) ? Math.min(1, Math.max(0, r[k])) : 0.5;
     if (!num(r.lx) || !num(r.ly)) { delete r.lx; delete r.ly; }
   } else if (store === 'photos') {

@@ -207,7 +207,7 @@ function cylSvg(c, size = '') {
   return `<svg ${size}viewBox="${x0} -24 ${w} 48" stroke="#1d4f91" stroke-width="0.6" fill="#dfe6ee">${d}</svg>`;
 }
 // テンプレートのメーカー = 名前の頭（NLS・JL・MIWA）。一覧の上のドロップダウンで絞り込む（選んだものは画面を開いている間おぼえる）
-const TPL_MAKERS = [['NLS', 'NLS（日本ロックサービス）'], ['JL', 'JL（日本ロックセキュリティ）'], ['MIWA', 'MIWA（美和ロック）'], ['GOAL', 'GOAL（ゴール）']];
+const TPL_MAKERS = [['NLS', 'NLS（日本ロックサービス）'], ['JL', 'JL（日本ロックセキュリティ）'], ['MIWA', 'MIWA（美和ロック）'], ['GOAL', 'GOAL（ゴール）'], ['ART', 'ART（アート）']];
 let tplMaker = '';
 const tplMakerOf = (t) => (t.my ? 'カスタム' : t.name.split(' ')[0]), tplMakerHit = (t) => !tplMaker || tplMakerOf(t) === tplMaker;
 // 使わない品を一覧から隠す（id をブラウザにおぼえる。2D・3D・取付確認で共通）。隠しても、描いた図面やおすすめエスカには影響しない
