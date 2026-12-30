@@ -478,5 +478,6 @@ body.nolog #bar { padding-bottom: 30px; }
 .log-ex .btn { white-space: normal; border: 1px solid var(--accent); color: var(--accent); }
 .log-ex .btn:disabled { border-color: transparent; color: var(--sub); }
 .seg.seg-3 { grid-template-columns: repeat(3, 1fr); }
+.pin:has(.bad) { z-index: 1; }
 .pin .bad { position: absolute; top: -9px; left: -9px; width: 19px; height: 19px; border-radius: 10px; background: #e5242b; color: #fff; font: 800 13px/15px -apple-system, sans-serif; font-style: normal; text-align: center; border: 2px solid #fff; }
 .r-logs { margin-top: 8px; font-size: 12px; line-height: 1.6; }
