@@ -303,6 +303,8 @@ i.est { flex: none; font-style: normal; font-weight: 400; font-size: 11px; line-
 #new-dlg .pv { background: #e9edf1; border-radius: 4px; padding: 8px; text-align: center; } #new-dlg .pv svg { width: auto; height: auto; max-width: 100%; max-height: min(46vh, 340px); background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 #new-dlg form.print label { display: inline-flex; align-items: center; gap: 5px; margin: 10px 18px 0 0; font-size: 13px; cursor: pointer; } #new-dlg form.print label input { width: auto; margin: 0; } #new-dlg form.print label.off { opacity: .45; } #new-dlg form.print label[hidden] { display: none; } #new-dlg form.print .what { border-bottom: 1px solid #edf0f3; padding-bottom: 10px; }
 /* このアプリについて */
+#new-dlg form.kokan { width: 720px; max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; } #new-dlg .kokan .pv svg { max-height: min(56vh, 520px); }
+#new-dlg .kp-in { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; } #new-dlg form.kokan .kp-in label { display: grid; gap: 3px; margin: 10px 0 0; font-size: 12px; align-content: end; } #new-dlg form.kokan .kp-in input { width: 100%; font-size: 16px; }
 #new-dlg form.about { width: 440px; max-width: calc(100vw - 24px); max-height: calc(100vh - 40px); overflow-y: auto; }
 #new-dlg .about-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 #new-dlg .about-head img { width: 44px; height: 44px; }
@@ -335,6 +337,8 @@ html.embed .app-title, html.embed #tabs, html.embed #sheet-edit, html.embed #st-
 #tidy-opts .hat { margin: 6px 0; font-size: 12px; }
 #tidy-opts .seen { font-size: 11.5px; line-height: 1.5; } #tidy-opts .rec .ok, #tidy-opts.rec span.ok { color: #2b8a3e; } #tidy-opts.rec span.warn { color: #c26a00; } #tidy-opts.rec span.bad { color: #c92a2a; }
 #tidy-opts .own-tab { margin: 6px 0; }
+#tidy-opts .kp { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 12px; } #tidy-opts .kp span { color: var(--sub); }
+#tidy-opts .kp button { flex: 1; padding: 5px 0; border: 1px solid var(--accent); border-radius: 4px; background: #fff; color: var(--accent); font-size: 12px; cursor: pointer; } #tidy-opts .kp button:disabled { opacity: .4; cursor: default; }
 #tidy-opts .own-g { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin-bottom: 4px; }
 #tidy-opts .own-n { justify-content: space-between; font-size: 11.5px; cursor: default; }
 #tidy-opts .own-n input { width: 66px; font-size: 12px; padding: 3px 4px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; }

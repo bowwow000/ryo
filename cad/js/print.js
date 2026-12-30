@@ -174,9 +174,13 @@ function printDialog(only = false) {
 
 function printDrawing(L = printLayout()) {
   if (!L) { toast('印刷する図形がありません'); return; }
-  const svg = buildPrintSVG(L, printColor());
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escHtml(fileName)}</title>
-<style>@page { size: ${L.w}mm ${L.h}mm; margin: 0 } html, body { margin: 0; padding: 0 } svg { display: block; -webkit-print-color-adjust: exact; print-color-adjust: exact }</style>
+  printSheet(buildPrintSVG(L, printColor()), L.w, L.h, fileName, !L.pick && imgPrint().length ? 700 : 100);   // 画像があるときは、出るまで待つ
+  toast(`印刷: ${L.label}${L.pick ? '（選択中の図形だけ）' : L.auto ? '（図枠がないので図形が収まる縮尺で）' : ''}。印刷の画面で「倍率: 100%（実際のサイズ）」「余白: なし」にしてください`);
+}
+// 紙 1 枚の SVG（w×h mm）を、見えない iframe から印刷する
+function printSheet(svg, w, h, title, wait = 100) {
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escHtml(title)}</title>
+<style>@page { size: ${w}mm ${h}mm; margin: 0 } html, body { margin: 0; padding: 0 } svg { display: block; -webkit-print-color-adjust: exact; print-color-adjust: exact }</style>
 </head><body>${svg}</body></html>`;
   const old = document.getElementById('print-frame'); if (old) old.remove();
   const f = document.createElement('iframe');
@@ -184,6 +188,5 @@ function printDrawing(L = printLayout()) {
   f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   document.body.appendChild(f);
   const d = f.contentDocument; d.open(); d.write(html); d.close();
-  toast(`印刷: ${L.label}${L.pick ? '（選択中の図形だけ）' : L.auto ? '（図枠がないので図形が収まる縮尺で）' : ''}。印刷の画面で「倍率: 100%（実際のサイズ）」「余白: なし」にしてください`);
-  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); }, !L.pick && imgPrint().length ? 700 : 100);   // 画像があるときは、出るまで待つ
+  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); }, wait);
 }
