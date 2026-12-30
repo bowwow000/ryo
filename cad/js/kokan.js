@@ -10,7 +10,7 @@ const kj3dOn = () => EDITION !== '2d';
 const kjSteps = () => [0, 1, 2, 3, 4].filter((i) => i !== 3 || kj3dOn()), kjNext = (d) => { const l = kjSteps(); return l[l.indexOf(kj.i) + d]; };   // 使う画面
 const KJ_STEP = ['今の扉', '新しい錠', '加工とエスカ', '3D で確認', '出力'], KJ_ESC = '#13804a';
 let kj = null, kjBox = null, kjMore = false, kjCalc = null;
-const kjNew = () => ({ i: 0, T: 40, W: 900, dir: 1, old: 'caseLA', obs: 64, neu: 'caseAU', nbs: 76, y: null, esc: null, own: null, paper: 'cut', gap: 0, site: '' });
+const kjNew = () => ({ i: 0, T: 40, W: 900, dir: 1, old: 'caseLA', obs: 64, neu: 'caseAU', nbs: 76, y: null, esc: null, own: null, off: [], gap: 0, site: '' });
 const kjSets = (id) => { const q = templateById(id).lock; return (q.sets || [[q.bs]]).map((v) => v[0]); };
 const kjBs = (id, want) => { const l = kjSets(id); return l.includes(want) ? want : l.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a)); };
 const kjSave = () => { try { localStorage.setItem(KJ_KEY, JSON.stringify(kj)); } catch { /* 残せなくても使える */ } };
@@ -18,7 +18,7 @@ function kjLoad() {
   const v = safeJSON(localStorage.getItem(KJ_KEY)), s = kjNew(), has = (id) => CASE_TPL.some((t) => t.id === id); if (!v || typeof v !== 'object') return s;
   for (const k in s) if (v[k] !== undefined) s[k] = v[k];
   if (!has(s.old) || !has(s.neu) || s.old === s.neu) return kjNew();
-  s.obs = kjBs(s.old, s.obs); s.nbs = kjBs(s.neu, s.nbs); s.i = kjSteps().includes(s.i) ? s.i : 0; s.gap = 0; s.dir = s.dir < 0 ? -1 : 1; if (s.own && !(s.own.v && s.own.v.ord && Array.isArray(s.own.v.ds))) s.own = null; return s;
+  s.obs = kjBs(s.old, s.obs); s.nbs = kjBs(s.neu, s.nbs); s.i = kjSteps().includes(s.i) ? s.i : 0; s.gap = 0; s.dir = s.dir < 0 ? -1 : 1; if (s.own && !(s.own.v && s.own.v.ord && Array.isArray(s.own.v.ds))) s.own = null; if (!Array.isArray(s.off)) s.off = []; return s;
 }
 // 図面に置かずに使う錠（recommend.js の findLocks と同じ形）
 function kjLock(id, bs, y = 0) { const t = caseVariant(templateById(id), bs), q = t.lock; return { id: 'kj:' + t.id, layer: t.layer, t, q, x: kj.dir * q.bs, y, tip: 0, short: t.layer.replace(/^(MIWA|GOAL) /, '').replace(/ ケース/, '') }; }
@@ -79,7 +79,17 @@ function kjFig(esc) {
     <path d="M${X(R)} ${-hi}H0V${-lo}H${X(R)}" fill="#fbf7f0" stroke="${KP.ink}" stroke-width="${w}"/><g mask="url(#kj-m)" opacity=".6">${all(n, 'fill="url(#kj-h)"', g)}</g>${all(o, OL)}${o.holes.map((h) => kHole(h.m, X(o.bs), h.y, OL)).join('')}${all(n, NL, g)}${n.holes.map((h) => kHole(h.m, X(n.bs), h.y, NH)).join('')}${e}
     ${kDimH(0, X(n.bs), -lo + 12, kn(n.bs), 8, KP.neu, 0)}${kDimH(0, X(o.bs), -lo + 26, kn(o.bs), 8, KP.old, 0)}${kText(0, -hi - 6, '扉の先端', `font-size="8" text-anchor="${d > 0 ? 'start' : 'end'}"`)}${key.map(([c, s], i) => kText(tx, -hi + 12 + i * 14, s, `font-size="8" fill="${c}"`)).join('')}</svg>`;
 }
-const kjPaper = () => { const c = kjPair(); return kj.paper === 'esc' && kj.esc === 'own' && !kjOwn().res.err.length ? escPaper(c.old, c.neu, kjOwn()) : cutPaper(c.old, c.neu, { T: kj.T, W: kj.W, gap: kj.gap, site: kj.site }); };
+// 「出力」で出せる紙。{ k, name, to, w, h, svg, why, on }。why = 出せない理由。印を外した紙は kj.off に残す
+function kjPapers() {
+  const c = kjPair(), C = cutPaper(c.old, c.neu, { T: kj.T, W: kj.W, gap: kj.gap, site: kj.site }), cut = C.svg.split(/(?<=<\/svg>)(?=<svg)/), err = kj.esc === 'own' ? kjOwn().res.err : null, E = err && !err.length ? escPaper(c.old, c.neu, kjOwn()) : null;
+  const why = err ? '寸法を直すと出せます: ' + err.join('、') : kj.esc.startsWith('tpl:') ? '市販のエスカを選んでいるので、作ってもらう図面はありません。「自作する」にすると出せます' : 'エスカを付けないので、図面はありません。「自作する」にすると出せます';
+  return [{ k: 'door', name: '切り欠き図 1　扉の側', to: '作業者用・A4 横', w: C.w, h: C.h, svg: cut[0] }, { k: 'frame', name: '切り欠き図 2　枠の側', to: '作業者用・A4 横', w: C.w, h: C.h, svg: cut[1], why: cut[1] ? '' : 'ストライクの寸法がないので出せません' },
+    { k: 'esc', name: 'エスカ図面', to: '金物屋用・A4 縦', ...(E && { w: E.w, h: E.h, svg: E.svg }), why: E ? '' : why }].map((p) => ({ ...p, on: !p.why && !kj.off.includes(p.k) }));
+}
+function kjPrint() {
+  const c = kjPair(), on = kjPapers().filter((p) => p.on); if (!on.length) return;
+  const name = on.every((p) => p.k === 'esc') ? 'エスカ図面' : on.some((p) => p.k === 'esc') ? '錠の交換' : '切り欠き図'; printPages(on, [name, `${c.old.short}→${c.neu.short}`, kj.site].filter(Boolean).join(' ')); toast('印刷の画面で「倍率: 100%（実際のサイズ）」「余白: なし」にしてください');
+}
 
 // ---------- 3D（合うか調べる）へ渡す ----------
 function kj3D() {
@@ -154,11 +164,10 @@ function kjSide() {
     const E = kjEsc(); return `<h2>付けたときの形を確かめる</h2><p class="note">図は、つかむと回ります。ホイールか 2 本の指で、大きさが変わります。</p><p><b>${escHtml(E.name)}</b></p>${kjList([...E.care, ...kjWarn()], '寸法の上では、気をつける所はありません')}
       <p class="note">ハンドルと丸座は、3D には出ません。扉の外に出る形は、実物とメーカーの資料で確かめてください。${E.body ? `錠の本体の厚みは仮の ${KJ_BODY_T} mm です。` : ''}${kj.T > 0 ? '' : '扉の厚みは、仮の 40 mm で出しています。'}</p>`;
   }
-  const own = kj.esc === 'own', esc = own && kj.paper === 'esc', bad = esc && kjOwn().res.err.length;
-  return `<h2>出力</h2><div class="seg">${[['cut', '切り欠き図（作業者）'], ['esc', 'エスカ図面（金物屋）']].map(([k, t]) => `<button type="button" data-paper="${k}" class="${(esc ? 'esc' : 'cut') === k ? 'on' : ''}" aria-pressed="${(esc ? 'esc' : 'cut') === k}" ${k === 'esc' && !own ? 'disabled' : ''}>${t}</button>`).join('')}</div>${own ? '' : '<p class="note">エスカ図面は、エスカを「自作する」にしたときに出せます。</p>'}
-    ${esc ? `<label>現場名<input data-o="site" value="${escHtml(kj.own.v.ord.site)}"></label><div class="two"><label>数量（枚）<input data-o="qty" type="number" min="1" step="1" value="${kj.own.v.ord.qty}"></label><label>希望納期<input data-o="due" value="${escHtml(kj.own.v.ord.due)}"></label></div><p class="note">材質と厚みは、「加工とエスカ」の「発注の内容」で変えられます。</p>${bad ? kjList(kjOwn().res.err) : ''}`
-    : `<label>現場名・扉の名前<input data-v="site" value="${escHtml(kj.site)}"></label><p class="note">ケースの穴は、錠の寸法のままです。1 枚目が扉の側、2 枚目が枠の側です。</p>`}
-    <button type="button" class="go" data-print ${bad ? 'disabled' : ''}>印刷・PDF</button><p class="note">次の画面で「倍率: 100%」「余白: なし」にします。PDF にするときは、送り先を「PDF に保存」にします。</p><button type="button" class="sec" data-doc>2D の図面にする</button><p class="note">同じ内容を新しい図面に描いて、寸法や形を細かく直せます。</p>`;
+  const L = kjPapers(), on = L.filter((p) => p.on), esc = on.some((p) => p.k === 'esc'), ord = esc && kj.own.v.ord, n = on.length;
+  return `<h2>出力</h2><div class="outs">${L.map((p) => `<label class="${p.why ? 'off' : ''}"><input type="checkbox" data-paper="${p.k}" ${p.on ? 'checked' : ''} ${p.why ? 'disabled' : ''}><span>${p.name}<small>${escHtml(p.why || p.to)}</small></span></label>`).join('')}</div>${kj.esc === 'own' ? '' : '<button type="button" class="link" data-go="2">「加工とエスカ」でエスカを選び直す</button>'}
+    <label>現場名・扉の名前<input data-v="site" value="${escHtml(kj.site)}"></label>${esc ? `${ord.site !== kj.site ? `<label>エスカ図面の現場名<input data-o="site" value="${escHtml(ord.site)}"></label>` : ''}<div class="two"><label>エスカの数量（枚）<input data-o="qty" type="number" min="1" step="1" value="${ord.qty}"></label><label>希望納期<input data-o="due" value="${escHtml(ord.due)}"></label></div><p class="note">材質と厚みは、「加工とエスカ」の「発注の内容」で変えられます。</p>` : ''}
+    <button type="button" class="go" data-print ${n ? '' : 'disabled'}>${n > 1 ? `${n} 枚をまとめて印刷・PDF` : n ? '印刷・PDF' : '出す紙を選んでください'}</button><p class="note">次の画面で「倍率: 100%」「余白: なし」にします。PDF にするときは、送り先を「PDF に保存」にします。${n > 1 ? '1 つの PDF になります。渡す相手ごとに分けるときは、いらない紙の印を外して、1 回ずつ出します。' : ''}</p><button type="button" class="sec" data-doc>2D の図面にする</button><p class="note">同じ内容を新しい図面に描いて、寸法や形を細かく直せます。</p>`;
 }
 function kjPic() {
   const p = kjBox.querySelector('.pic'), was = p.dataset.k; p.dataset.k = kj.i;
@@ -167,7 +176,7 @@ function kjPic() {
     try { sessionStorage.setItem(KJ_3D, s); } catch { p.textContent = 'ブラウザの保存容量がいっぱいで、3D を出せません'; return; }
     p.innerHTML = '<iframe title="3D で付けた形" src="../cad3d/fit.html?kokan=1"></iframe>'; return;
   }
-  p.innerHTML = kj.i === 0 ? kjDoor() : kj.i === 4 ? `<div class="paper ${kj.paper === 'esc' && kj.esc === 'own' ? 'v' : ''}">${kjPaper().svg}</div>` : kjFig(kj.i === 2);
+  p.innerHTML = kj.i === 0 ? kjDoor() : kj.i === 4 ? `<div class="papers">${kjPapers().filter((q) => q.on).map((q) => `<div class="paper ${q.h > q.w ? 'v' : ''}">${q.svg}</div>`).join('') || '<p>出す紙が選ばれていません</p>'}</div>` : kjFig(kj.i === 2);
 }
 // 画面を描き直す。keep = 欄の並びは残して、図だけ
 function kjDraw(keep) {
@@ -197,8 +206,7 @@ function kokanStart() {
     else if (d.new) { if (kj.neu !== d.new) { kj.neu = d.new; kj.nbs = kjBs(d.new, kj.obs); kjNewLock(); } kjGo(1); }
     else if (d.esc) { kj.esc = d.esc; kjDraw(); }
     else if (d.more !== undefined) { kjMore = true; kjDraw(); }
-    else if (d.paper) { kj.paper = d.paper; kjDraw(); }
-    else if (d.print !== undefined) { const P = kjPaper(); printSheet(P.svg, P.w, P.h, P.title); toast('印刷の画面で「倍率: 100%（実際のサイズ）」「余白: なし」にしてください'); }
+    else if (d.print !== undefined) kjPrint();
     else if (d.doc !== undefined) kjToDoc();
   });
   kjBox.addEventListener('input', (ev) => {
@@ -209,7 +217,7 @@ function kokanStart() {
     kjDraw(true);
   });
   kjBox.addEventListener('change', (ev) => {
-    const e = ev.target, k = e.dataset.v; if (!k || e.tagName !== 'SELECT' || e.closest('.own')) return;
+    const e = ev.target, k = e.dataset.v; if (e.dataset.paper) { kj.off = kj.off.filter((v) => v !== e.dataset.paper); if (!e.checked) kj.off.push(e.dataset.paper); kjDraw(); return; } if (!k || e.tagName !== 'SELECT' || e.closest('.own')) return;
     if (k === 'old') { kj.old = e.value; kj.obs = kjBs(kj.old, kj.obs); if (kj.neu === kj.old) kj.neu = CASE_TPL.find((t) => t.id !== kj.old && tplShown(t) && kjSets(t.id).includes(kj.obs))?.id || CASE_TPL.find((t) => t.id !== kj.old).id; kj.nbs = kjBs(kj.neu, kj.obs); kjNewLock(); }
     else if (k === 'obs') { kj.obs = +e.value; kj.nbs = kjBs(kj.neu, kj.obs); kjNewLock(); }
     else if (k === 'nbs') { kj.nbs = +e.value; kjNewLock(); }

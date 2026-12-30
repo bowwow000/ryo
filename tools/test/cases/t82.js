@@ -5,10 +5,16 @@ await p.evaluate(()=>kokanStart());A.equal(await p.locator('#kokan nav button').
 await p.click('.foot .go');await shot('kj2');A((await txt()).includes('どの錠に替えますか'));
 await p.click('.foot .go');await shot('kj3');let t=await txt();for(const s of ['奥へ 22、上へ 18、下へ 11、幅 21→25','エスカ','自作する'])A(t.includes(s),s);
 await p.click('.foot .go');const f=p.frameLocator('#kokan iframe');await f.locator('canvas').first().waitFor();await p.waitForTimeout(2500);await shot('kj4');
-await p.click('.foot .go');t=await txt();A(!/渡す紙/.test(t));A(t.includes('切り欠き図 2　枠の側　LA → AU'));await shot('kj5');
+await p.click('.foot .go');t=await txt();A(!/渡す紙/.test(t));A(t.includes('切り欠き図 2　枠の側　LA → AU'));A(await p.isDisabled('[data-paper=esc]'));A(/「自作する」にすると出せます/.test(t));await shot('kj5');
 // 3D の左右・裏返し、自作、図面にする
 const at3=()=>p.evaluate(()=>kj3D());let k=await at3();A.equal(k.bs,76);A.equal(k.plates.length,2);
-await go(2);await p.click('[data-esc=own]');await p.fill('#kokan .own [data-n=W]','90');await go(4);await p.click('#kokan [data-paper=esc]');t=await txt();for(const s of ['エスカ図面','90','4-R5'])A(t.includes(s),s);await shot('kj6');
+await go(2);await p.click('[data-esc=own]');await p.fill('#kokan .own [data-n=W]','90');await go(4);t=await txt();for(const s of ['3 枚をまとめて','切り欠き図 2　枠の側　LA → AU','エスカ図面','90','4-R5'])A(t.includes(s),s);A.equal(await p.locator('#kokan .paper').count(),3);await shot('kj6');
+// まとめて印刷: 横 2 枚と縦 1 枚が、1 つの PDF になる。できないブラウザ用に、回して入れる形も見る
+const pdf=async(f)=>{await p.evaluate(()=>{HTMLIFrameElement.prototype.focus=()=>{};const o=document.body.appendChild.bind(document.body);document.body.appendChild=e=>{const r=o(e);if(e.id==='print-frame')setTimeout(()=>{e.contentWindow.print=()=>{window.__pr=1}},0);return r};window.__pr=0});await f();await p.waitForFunction(()=>window.__pr);const h=await p.evaluate(()=>'<!DOCTYPE html>'+document.getElementById('print-frame').contentDocument.documentElement.outerHTML);const q=await b.newPage();await q.setContent(h);const u=(await q.pdf({preferCSSPageSize:true,path:D+'../out/kj'+(pdf.n=(pdf.n||0)+1)+'.pdf'})).toString('latin1');await q.close();return[...u.matchAll(/MediaBox ?\[ ?0 0 ([\d.]+) ([\d.]+)/g)].map(m=>+m[1]>+m[2]?'横':'縦').join('')};
+const pr=()=>p.click('#kokan [data-print]');A.equal((await pdf(pr)).split('').sort().join(''),['横','横','縦'].sort().join(''));
+await p.evaluate(()=>{CSS.supports=()=>false});A.equal(await pdf(pr),'横横横');
+await p.uncheck('[data-paper=door]');await p.uncheck('[data-paper=frame]');A.equal(await p.locator('#kokan .paper').count(),1);A.equal(await pdf(pr),'縦');await p.uncheck('[data-paper=esc]');A(await p.isDisabled('#kokan [data-print]'));await p.keyboard.press('Escape');await p.evaluate(()=>kokanStart());A(await p.isDisabled('#kokan [data-print]'));for(const k of ['door','frame','esc'])await p.check(`[data-paper=${k}]`);
+await go(2);await p.fill('#kokan .own [data-n=W]','1');await go(4);A(await p.isDisabled('[data-paper=esc]'));A((await txt()).includes('寸法を直すと出せます'));await go(2);await p.fill('#kokan .own [data-n=W]','90');
 await go(0);await p.click('[data-dir="-1"]');await p.fill('[data-v=site]','<i>302</i>');await go(2);await shot('kj7');if(await p.locator('#kokan nav [data-go="3"]').count()){await go(3);await p.waitForTimeout(2500);await shot('kj8')}
 await go(4);A.equal(await p.locator('#kokan i').count(),0);await p.click('[data-doc]');await p.waitForTimeout(500);A.equal(await p.locator('#kokan').count(),0);await shot('kj9');
 const d=await p.evaluate(()=>{const l=findLocks();return{n:l.length,dir:l.map(v=>Math.sign(v.x-v.tip)),tip:Math.abs(l[0].tip-l[1].tip)<.01,k:!!doc.kokan,bs:l.map(v=>+Math.abs(v.x-v.tip).toFixed(2)).sort()}});A.deepEqual(d,{n:2,dir:[-1,-1],tip:true,k:true,bs:[64,76]});
