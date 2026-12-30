@@ -8,7 +8,7 @@ import * as P from '#profile';
 import * as S from '#solid';
 import { stepFile } from '#step';
 import { stlFile, mf3File } from '#export';
-import { CASES, caseBy, caseFields, caseOptions, caseStart, caseBack, hasCyl, hasLev, levChain, extLoop, fileTitle, fromB64, toB64, keepUndo } from '#cases';
+import { CASES, caseBy, caseFields, caseOptions, caseStart, caseBack, hasCyl, hasLev, levChain, extLoop, extOf, caseCyl, fileTitle, fromB64, toB64, keepUndo } from '#cases';
 
 const $ = (id) => document.getElementById(id);
 const IS_PREVIEW = location.pathname.includes('/preview/');   // 試し版は本番と保存場所を分ける（2D 版と同じ決まり）
@@ -29,7 +29,7 @@ if (IS_PREVIEW) document.querySelector('.wm').insertAdjacentHTML('beforeend', '<
 function initialState() {
   const c = CASES[0];
   const s = {
-    v: 1, seq: 1,
+    v: 1, seq: 1, au3: 1,
     door: { on: true, T: 40, bs: c.bs[0], side: 'R', old: [] },
     case: { on: true, id: c.id, dims: { ...c.dims }, prov: [...c.provisional] },
     plates: [], section: { on: false, axis: 'x', pos: -c.bs[0], flip: false },
@@ -75,6 +75,8 @@ for (const p of st.plates || []) {
 // 仮だったケースの寸法のうち、入れ直していないものはカタログの値にする
 if (!CASES.some((c) => c.id === st.case.id)) { st.case.id = CASES[0].id; st.case.dims = { ...CASES[0].dims }; }
 { const c = CASES.find((x) => x.id === st.case.id); if (st.case.prov.length && !c.provisional.length) { for (const k of st.case.prov) st.case.dims[k] = c.dims[k]; st.case.prov = []; if (st.door.bs === 64) { if (st.section.axis === 'x' && Math.abs(st.section.pos) === 64) st.section.pos *= c.bs[0] / 64; st.door.bs = c.bs[0]; } } }
+// AU のハンドル穴は 3 つ穴にした。前の版のひし形のままのものは、一度だけ入れ替える
+if (!st.au3) { const c = caseOf(); if (c.tri && st.case.dims.levD === c.lev.d) st.case.dims.levD = c.tri.d; st.au3 = 1; }
 let last = JSON.stringify(st); const undo = [], redo = [];
 keepUndo(STATE_KEY + '.undo', () => last, undo, redo);
 function commit() {   // 変更のあと: 元に戻す用に前の状態をしまい、保存して作り直す
@@ -179,16 +181,16 @@ const sgn = () => (st.door.side === 'R' ? 1 : -1);
 const levX = () => -st.door.bs * sgn();
 const turned = (f) => (st.door.side === 'R' ? f : S.turnFrame(f));
 function casePrisms() {
-  const d = st.case.dims, bs = st.door.bs, r = d.cylD / 2, holes = [], c = caseOf(), u = c.upper;
+  const d = st.case.dims, bs = st.door.bs, holes = [], c = caseOf(), u = c.upper, r = hasCyl(c) ? caseCyl(d, bs) / 2 : 0;
   // シリンダーの穴とハンドルの角芯（8mm 角）。寸法の直し途中でケースからはみ出す穴は描かない
-  if (hasCyl(c) && d.pitch + r < d.top && d.pitch - r > -d.bottom && r < Math.min(d.back, bs - d.frontT)) holes.push({ loop: P.circleLoop(-bs, d.pitch, r, false) });
+  if (r) holes.push({ loop: P.circleLoop(-bs, d.pitch, r, false) });
   if (hasLev(c) && (Math.abs(d.pitch) - r > 4 || !holes.length)) holes.push({ loop: P.reverseLoop(P.rectLoop(-bs - 4, -4, -bs + 4, 4)) });
   const body = (name, y0, y1, t, h) => ({ name, profile: [{ outer: P.rectLoop(-(bs + d.back), y0, -d.frontT, y1), holes: h }], t, frame: turned({ o: [0, 0, -t / 2], x: [1, 0, 0], y: [0, 1, 0] }) });
   const front = (name, y0, y1) => ({ name, profile: [{ outer: P.rectLoop(-d.frontW / 2, y0, d.frontW / 2, y1), holes: [] }], t: d.frontT, frame: turned({ o: [-d.frontT, 0, 0], x: [0, 0, -1], y: [0, 1, 0] }) });
   return [body('ケース', -d.bottom, d.top, d.thick, holes), front('フロント', -d.frontBottom, d.frontTop), ...(u ? [body('上のケース', u.y0, u.y1, u.t, []), front('上のフロント', u.f0, u.f1)] : [])];
 }
 function doorBox() {
-  const d = st.case.dims, bs = st.door.bs, c = caseOf(), ys = [-d.bottom, -d.frontBottom, d.top, d.frontTop, d.pitch, ...(c.upper ? [c.upper.f1] : []), ...(c.ext || []).flatMap((e) => (e.box ? [e.y, e.y + e.box[1]] : [e.y - (e.d || 0) / 2, e.y + (e.d || 0) / 2]))];
+  const d = st.case.dims, bs = st.door.bs, c = caseOf(), ys = [-d.bottom, -d.frontBottom, d.top, d.frontTop, d.pitch, ...(c.upper ? [c.upper.f1] : []), ...extOf(c, d).flatMap((e) => (e.box ? [e.y, e.y + e.box[1]] : [e.y - (e.d || 0) / 2, e.y + (e.d || 0) / 2]))];
   return { x0: -(bs + Math.max(d.back, 0) + 65), y0: Math.min(...ys) - 60, y1: Math.max(...ys) + 60 };
 }
 function doorSolid() {
@@ -200,7 +202,7 @@ function doorSolid() {
   if (u) cuts.push(pocket(u.y0, u.y1, u.t), recess(u.f0, u.f1));
   if (hasCyl(C)) cuts.push(S.boreSolid(-bs, d.pitch, d.cylD, -h - 1, h + 1));
   if (hasLev(C)) cuts.push(chain ? cut(chain, lz) : S.boreSolid(-bs, 0, d.levD, ...lz));
-  for (const e of C.ext || []) { const z = zr(e.side), x = -bs + e.dx; cuts.push(e.chain ? cut(extLoop(e, -bs), z) : e.box ? S.boxSolid([x - e.box[0] / 2, e.y, z[0]], [x + e.box[0] / 2, e.y + e.box[1], z[1]]) : S.boreSolid(x, e.y, e.d, ...z)); }
+  for (const e of extOf(C, d)) { const z = zr(e.side), x = -bs + e.dx; cuts.push(e.chain ? cut(extLoop(e, -bs), z) : e.box ? S.boxSolid([x - e.box[0] / 2, e.y, z[0]], [x + e.box[0] / 2, e.y + e.box[1], z[1]]) : S.boreSolid(x, e.y, e.d, ...z)); }
   cuts.push(...old.map((o) => S.boreSolid(-o.x, o.y, o.d, -h - 1, h + 1)));
   const s = S.cutSolid(S.boxSolid([b.x0, b.y0, -h], [0, b.y1, h]), cuts);
   return st.door.side === 'R' ? s : S.turnSolid(s);
@@ -338,6 +340,10 @@ function runChecks(bodies) {
       if (r < 0.002) { if (inBox(q)) add('ok', `${nm}: ${t.label}（φ${n(t.d)}）は板の穴の中`); else add('info', `${nm}: ${t.label}の所に板なし`); }
       else if (r > 0.998) add('info', `${nm}: ${t.label}は板でふさがる（穴なし）`);
       else add('warn', `${nm}: ${t.label}（φ${n(t.d)}）に板が ${Math.max(1, Math.round(r * 100))}% かぶる`);
+    }
+    if (st.case.on && hasLev(caseOf())) {   // ハンドルの左右のビス穴（ハンドルごと板でふさぐときは、上の行だけ）
+      const l = extOf(caseOf(), d).filter((e) => e.y === 0 && e.dx && e.d && (!e.side || e.side === p.face)), at = (x, y, k) => S.coverRatio(sec, ...loc(x, y), k);
+      if (l.length && at(levX(), 0, 8) < 0.998 && l.some((e) => at(levX() + e.dx * sgn(), 0, e.d) > 0.002)) add('warn', `${nm}: ハンドルの左右のビス穴（φ${n(l[0].d)}・間隔 ${n(Math.abs(l[0].dx) * 2)}）に板がかぶる`);
     }
     for (const o of D.old) {
       const q = loc(-o.x * sgn(), o.y), r = S.coverRatio(sec, q[0], q[1], o.d);
