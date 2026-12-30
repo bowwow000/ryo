@@ -4,7 +4,7 @@
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path'), http = require('http');
 const root = path.join(__dirname, '..'), out = path.join(root, 'gate/goods-data.js');
 // 選ぶ画面の分け方（goods.js の TABS の順）
-const TAB = { 錠ケース: 0, エスカッション: 1, ストライク: 1, ライナー: 1, 面付ボックス: 1, カバー: 1, 取付金具: 1, シリンダー: 2, 通電金具: 3, 制御盤: 3, コントローラー: 3, リーダー: 3 };
+const TAB = { 錠ケース: 0, ガラス戸錠: 0, プッシュ・プル錠: 0, エスカッション: 1, ストライク: 1, ライナー: 1, 面付ボックス: 1, カバー: 1, 取付金具: 1, シリンダー: 2, 通電金具: 3, 制御盤: 3, コントローラー: 3, リーダー: 3 };
 // 「A→B」の名前の板は、新しい錠（B）用。品名だけでは A 用に見えるので、どの錠用かを品名の上に出す（2026/12/30 利用者の指摘）
 const HM = 'AL・AU 用（HM100 から交換）';
 const USE = { esc38: 'TK4L 用（バックセット 100 を 64 に変更）', esc39: HM, 'esc39.5': HM, esc40: HM, 'esc40.5': HM, esc41: 'AU 用（TK4L から交換）', esc43: 'LA 用（TK4L から交換）', esc44: 'TK4L 用（AU から交換）', jlTK5LT: 'TK5L 用（TK4L から交換）' };
