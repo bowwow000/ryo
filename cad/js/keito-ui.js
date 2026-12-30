@@ -135,7 +135,7 @@ TOOLS.ktsym = () => {
   };
   const inl = () => !!ktPick && !!ktShape(ktPick).in;
   return {
-    hint: '記号の欄で選び、置く所をクリック（続けて置けます）／通電金具と2線変換アダプターは、電気錠か線の上を押すと、線の途中に入ります／置いたあと、選択に戻してダブルクリックすると、文字・名前を変えられます／Esc で終わり',
+    hint: '記号の欄で選び、置く所をクリック（続けて置けます）／Esc で「選択」に戻る／通電金具と2線変換アダプターは、電気錠か線の上を押すと、線の途中に入ります／置いたあと、選択に戻してダブルクリックすると、文字・名前を変えられます',
     start: bar, stop: ktBarOff, reset: () => bar(),
     move(sx, sy) { T = inl() ? ktInAim(ktPick, sx, sy) : null; hoverKey = T?.id ? 'e:' + T.id : null; cur = ktAlign(toW(sx, sy)); snapNow = T ? null : cur; redraw(); },
     down(ev, sx, sy) {
