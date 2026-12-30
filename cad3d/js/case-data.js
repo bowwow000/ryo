@@ -79,7 +79,9 @@ export const caseOptions = (id, hide) => [...new Set(CASES.map((c) => c.name.spl
 //   q = { T 扉の厚み, bs バックセット, side 'R'|'L'（外から見て先端が右・左）, dims, door }
 export function caseBoxes(q) {
   const { T, bs, dims: d } = q, g = q.side === 'L' ? -1 : 1, c = 0.5, C = caseBy(q.cid), u = C.upper, use = new Map(caseFields(C));
-  for (const [k, v] of Object.entries({ ...d, T, bs })) if (!(v > 0) && (k === 'T' || k === 'bs' || (use.has(k) && k !== 'pitch'))) throw new Error(`${use.get(k) || (k === 'T' ? '扉の厚み' : 'バックセット')}は 0 より大きい値にしてください`);
+  // 円筒錠（UH・US・ULW）は、ケースが軸の手前で終わるので「ケースの奥」が負の値になる。先端からケースの奥までが残っていればよい
+  for (const [k, v] of Object.entries({ ...d, T, bs })) if (!(v > 0) && k !== 'back' && (k === 'T' || k === 'bs' || (use.has(k) && k !== 'pitch'))) throw new Error(`${use.get(k) || (k === 'T' ? '扉の厚み' : 'バックセット')}は 0 より大きい値にしてください`);
+  if (!(bs + d.back > d.frontT)) throw new Error(`${use.get('back')}が小さすぎます（扉の先端から ${bs + d.back} mm で、フロントの厚み ${d.frontT} より奥にしてください）`);
   if (Math.max(d.thick, u ? u.t : 0) + 2 * c >= T || d.frontW > T) throw new Error(`扉の厚み ${T} に、ケース（厚み ${Math.max(d.thick, u ? u.t : 0)}・フロント幅 ${d.frontW}）が収まりません`);
   const box = (x0, x1, y0, y1, z0, z1) => { const a = [x0 * g, x1 * g].sort((p, r) => p - r); return [[a[0], y0, z0], [a[1], y1, z1]]; };
   const h = T / 2, t = d.thick / 2, w = d.frontW / 2, x = -bs * g, cy = hasCyl(C) && caseCyl(d, bs);

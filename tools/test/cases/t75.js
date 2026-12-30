@@ -15,8 +15,8 @@ await p.evaluate((K)=>{const s=JSON.parse(JSON.stringify(cad3d.st));localStorage
 await p.evaluate((K)=>{const s=JSON.parse(JSON.stringify(cad3d.st));delete s.au3;localStorage.setItem(K,JSON.stringify(s));},K); await open(); assert.equal(await p.evaluate(()=>cad3d.st.case.dims.levD),30);
 // 左右のビス穴: AU 用の板は合う、LA にすると かぶる
 const txt=()=>p.evaluate(()=>document.querySelector('#panel').textContent);
-assert(!/左右のビス穴/.test(await txt())); assert(/ハンドル穴（φ30）は板の穴の中/.test(await txt()));
-await p.selectOption('#case-sel','caseLA'); await p.waitForTimeout(400); assert(/左右のビス穴（φ8・間隔 34）に板がかぶる/.test(await txt()));
+assert(!/左右のビス/.test(await txt())); assert(/ハンドル穴（φ30）は板の穴の中/.test(await txt()));
+await p.selectOption('#case-sel','caseLA'); await p.waitForTimeout(400); assert(/左右のビス（間隔 34）の所に、板の穴がない/.test(await txt()));
 // LA のケース: BS 64 でもシリンダーの穴が開く。3D の画面の形も同じ
 const r=await p.evaluate(async()=>{const M=await import('#cases'),q=M.caseStart('caseLA',64),x=(id,bs,side,o)=>{const c=M.caseStart(id,bs);Object.assign(c.dims,o);return M.caseBoxes({T:40,bs:c.bs,side,dims:c.dims,cid:id,door:true});};
 return{la:x('caseLA',64,'R').caseBores.map(b=>b.d),la76:x('caseLA',76,'R').caseBores.map(b=>b.d),au:x('miwaAU',76,'L').doorBores.map(b=>[b.d,b.x]),au6:x('case6AU',76,'R').doorBores.map(b=>b.d),dia:x('miwaAU',76,'R',{levD:55}).doorBores.map(b=>!!b.chain)};});

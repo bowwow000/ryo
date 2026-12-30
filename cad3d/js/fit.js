@@ -71,7 +71,7 @@ function fromKokan(k) {
   const id = k.neu === 'caseAU' ? 'miwaAU' : k.neu, c = caseStart(id, k.bs), s = { v: 1, seq: 1, au3: 1, door: { on: true, T: k.T, bs: k.bs, side: k.dir > 0 ? 'L' : 'R', old: k.old }, case: { on: true, id, dims: c.dims, prov: c.prov }, plates: [], section: { on: false, axis: 'x', pos: k.dir * k.bs, flip: false } };
   for (const q of k.plates) {
     const base = q.tpl ? fromTemplate(q.tpl) : { name: q.name, src: 'x', profile: P.templateProfile(q.t), t: q.thick, memo: '' }, b = P.profileBox(base.profile), mid = [(b.x0 + b.x1) / 2 + q.x, (b.y0 + b.y1) / 2 + q.y];
-    if (q.face === 'in') base.profile = P.flipProfile(base.profile);   // 内側の板は、内から見ると左右が逆
+    if (q.face === 'in') { base.profile = P.flipProfile(base.profile); if (base.rim) base.rim = { ...base.rim, profile: P.flipProfile(base.rim.profile), ...(base.rim.core && { core: P.flipProfile(base.rim.core) }) }; }   // 内側の板は、内から見ると左右が逆（縁も一緒に裏返す）
     addPlate(s, { ...base, cyl: undefined }, 'free'); Object.assign(s.plates.at(-1), { face: q.face, align: 'none', hole: 0, dx: +(mid[0] * (k.dir > 0 ? -1 : 1) + k.bs).toFixed(4), dy: +(mid[1] - c.dims.pitch / 2).toFixed(4) });
   }
   return s;
@@ -292,6 +292,8 @@ function axisTargets() {
   if (hasLev(c)) out.push(c.lev?.type !== 'eye' && levChain(c.id, d, 0, 0) ? { label: 'ハンドルの角芯', y: 0, d: 8 } : { label: 'ハンドル穴', y: 0, d: d.levD });
   return out;
 }
+// 板の穴に通す物の太さ（2D 版の「おすすめエスカ」と同じ見方）: シリンダーは胴（φ32）が通ればよく、ハンドルの穴は扉の穴より 2 mm 小さくても合う。角芯（8）はそのまま
+const passD = (t) => (/シリンダー/.test(t.label) ? Math.min(t.d, 32) : t.d > 10 ? t.d - 2 : t.d);
 // 今の錠ケースに合うエスカッション: 軸の穴に板がかぶらず（扉の穴はシリンダーなどより大きいので、まわり 2mm までのかぶりは合うとみなす）、扉の先端からはみ出さず、余分な大きい穴がない。名前に錠の型があるものを先に
 const fitC = new Map();
 function fitTpls(face) {
@@ -302,7 +304,7 @@ function fitTpls(face) {
     const p = { profile: P.templateProfile(t) }; autoAlign(st, p); const f = holeOf(p); if (p.align === 'none' || !f) continue;
     const b = P.profileBox(p.profile), y0 = p.align === 'cyl' ? st.case.dims.pitch : 0, x1 = g > 0 ? b.x1 - f.x : f.x - b.x0; if (x1 > st.door.bs + 0.01) continue;
     if (alignHoles(p).filter((h) => (h.d || 0) >= 20 && !ts.some((q) => Math.abs(h.x - f.x) < 0.5 + h.d / 2 && Math.abs(h.y - f.y + y0 - q.y) < 0.5 + h.d / 2)).length) continue;
-    const sec = S.profileSection(p.profile); if (ts.every((q) => { const y = f.y + q.y - y0; return y > b.y0 && y < b.y1 && S.coverRatio(sec, f.x, y, q.d > 20 ? q.d - 4 : q.d) < 0.002; })) out.push(t);
+    const sec = S.profileSection(p.profile); if (ts.every((q) => { const y = f.y + q.y - y0; return y > b.y0 && y < b.y1 && S.coverRatio(sec, f.x, y, passD(q)) < 0.002; })) out.push(t);
   }
   S.freeSolids(mark); const r = [...out.filter((t) => named.test(t.name)), ...out.filter((t) => !named.test(t.name))]; if (fitC.size > 30) fitC.clear(); fitC.set(key, r); return r;
 }
@@ -349,18 +351,22 @@ function runChecks(bodies) {
     const box = P.profileBox(p.profile), inBox = ([x, y]) => x > box.x0 && x < box.x1 && y > box.y0 && y < box.y1;
     const lift = Math.abs(f.o[2]) - D.T / 2; if (lift > 1e-6) add('info', `${nm}: 下の板に重ねて表示（扉の面から ${n(lift)} mm）`);
     for (const t of targets) {
-      const q = loc(t.x, t.y), r = S.coverRatio(sec, q[0], q[1], t.d);
+      const q = loc(t.x, t.y), r = S.coverRatio(sec, q[0], q[1], t.d), pd = passD(t);
       if (r < 0.002) { if (inBox(q)) add('ok', `${nm}: ${t.label}（φ${n(t.d)}）は板の穴の中`); else add('info', `${nm}: ${t.label}の所に板なし`); }
+      else if (pd < t.d && S.coverRatio(sec, q[0], q[1], pd) < 0.002) add('ok', `${nm}: ${t.label}は、板の穴が扉の穴 φ${n(t.d)} より小さいが、${/シリンダー/.test(t.label) ? 'シリンダーの胴' : '軸のまわり'}（φ${n(pd)}）は通る`);   // 2D 版と同じ見方
       else if (r > 0.998) add('info', `${nm}: ${t.label}は板でふさがる（穴なし）`);
       else add('warn', `${nm}: ${t.label}（φ${n(t.d)}）に板が ${Math.max(1, Math.round(r * 100))}% かぶる`);
     }
     if (st.case.on && hasLev(caseOf())) {   // ハンドルの左右のビス穴（ハンドルごと板でふさぐときは、上の行だけ）
       const l = extOf(caseOf(), d).filter((e) => e.y === 0 && e.dx && e.d && (!e.side || e.side === p.face)), at = (x, y, k) => S.coverRatio(sec, ...loc(x, y), k);
-      if (l.length && at(levX(), 0, 8) < 0.998 && l.some((e) => at(levX() + e.dx * sgn(), 0, e.d) > 0.002)) add('warn', `${nm}: ハンドルの左右のビス穴（φ${n(l[0].d)}・間隔 ${n(Math.abs(l[0].dx) * 2)}）に板がかぶる`);
+      // 扉の穴（φ8〜12）はねじより大きい。ねじ（φ4）の通り道に板があるときだけ知らせる
+      if (l.length && at(levX(), 0, 8) < 0.998 && l.some((e) => at(levX() + e.dx * sgn(), 0, Math.min(e.d, 4)) > 0.002)) add('warn', `${nm}: ハンドルの左右のビス（間隔 ${n(Math.abs(l[0].dx) * 2)}）の所に、板の穴がない`);
     }
+    // 3 mm² より小さいすき間は「見える」に数えない。前の穴のうち、新しい錠の穴と、ハンドルの座のねじの間に重なる所は、もう穴なので「見える」に数えない（2D 版と同じ）
+    const under = !st.case.on ? [] : [...targets.map((t) => [...loc(t.x, t.y), t.label === 'ハンドルの角芯' ? d.levD / Math.SQRT2 + 2 : t.label === 'ハンドル穴' && caseOf().lev?.type === 'eye' && levChain(caseOf().id, d, 0, 0) ? caseOf().lev.p + caseOf().lev.r * 2 + 2 : t.d + 2]), ...extOf(caseOf(), d).filter((e) => e.d && (!e.side || e.side === p.face)).flatMap((e) => [[...loc(levX() + e.dx * sgn(), e.y), e.d + 2], ...(e.y === 0 && e.dx > 0 ? [[...loc(levX(), 0), e.dx * 2 + e.d + 2]] : [])])];
     for (const o of D.old) {
-      const q = loc(-o.x * sgn(), o.y), r = S.coverRatio(sec, q[0], q[1], o.d);
-      if (r > 0.998) add('ok', `${nm}: 前の穴 φ${n(o.d)} は隠れる`); else add('warn', `${nm}: 前の穴 φ${n(o.d)} が見える（隠れるのは ${Math.floor(r * 100)}%）`);
+      const q = loc(-o.x * sgn(), o.y), r = S.hiddenRatio(sec, q[0], q[1], o.d, under);
+      if (r > 0.998 || (1 - r) * Math.PI * o.d * o.d / 4 < 3) add('ok', `${nm}: 前の穴 φ${n(o.d)} は隠れる${under.length && S.coverRatio(sec, q[0], q[1], o.d) <= 0.998 ? '（新しい錠の穴に重なる所を除く）' : ''}`); else add('warn', `${nm}: 前の穴 φ${n(o.d)} が見える（隠れるのは ${Math.floor(r * 100)}%）`);
     }
     const xs = [box.x0, box.x1].map((x) => (f.o[0] + f.x[0] * x) * sgn()), over = Math.max(...xs);
     if (over > 0.01) add('bad', `${nm}: 扉の先端から ${n(over)} mm はみ出す`); else add('info', `${nm}: 扉の先端まで ${n(-over)} mm`);
