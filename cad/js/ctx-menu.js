@@ -59,6 +59,7 @@ function shapeMenu(sx, sy, x, y) {
   if (k && isDim(doc.cons[k.slice(2)])) { dimMenu(k.slice(2), x, y); return true; }
   if (conMenu(sx, sy, x, y)) return true;
   const kp = nearPt(sx, sy, 10); if (kp) { pointMenu(kp, x, y); return true; }
+  const inl = ktInHit(sx, sy); if (inl) { ktInMenu(inl, x, y); return true; }
   const ke = pick(sx, sy, { pts: false, glyphs: false, dims: false });
   if (ke && isKt(ENT(ke.slice(2)))) { ktMenu(ke.slice(2), x, y); return true; }
   if (ke && ke[0] === 'e' && isGeo(ENT(ke.slice(2)))) { lineMenu(ke.slice(2), x, y); return true; }

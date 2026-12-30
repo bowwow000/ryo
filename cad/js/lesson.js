@@ -122,9 +122,9 @@ const LESSONS = [
       const c = Object.values(doc.ents).filter(isKt).flatMap(ktCorners), p = toS({ x: Math.min(...c.map((v) => v.x)), y: Math.max(...c.map((v) => v.y)) }), q = toS({ x: Math.max(...c.map((v) => v.x)), y: Math.min(...c.map((v) => v.y)) }); if (p.x < 0 || p.y < 0 || q.x > W || q.y > H) return { icon: 'fit', say: '画面からはみ出しています。「全体表示」を押す' };
       const x = lsKbNext(), b = tool.name === 'ktkb' && ktKbNow !== x.kb && $(`#kt-bar [data-k="${x.kb}"]`); if (b) return { el: b, say: `左の欄で「${ktKind(x.kb).n}」を押す` };
       if (tool.name === 'select' && sel.size) return { b: 'select', m: [lsKtZ(Math.min(...lsKt('電気錠').map((e) => PT(e.p).x)) - 15, lsKtAt('電気錠制御盤').y)], say: '何もない所をクリックして、選択を外す' }; return { b: 'ktkb', m: [x.m] };
-    }, d: '誰が施工するかを、色で分けます。「<b>施工区分</b>」を押し、左の欄で区分を選んで図をクリック。同じ記号・同じ配線種は、まとめて変わります。<br>練習では、電気錠 = <b>建築</b>、配線 = <b>電気</b>、リーダーと制御盤 = <b>システム</b>にします。', ok: () => lsRooms().length >= 4 && !lsKbNext() },
+    }, d: '誰が施工するかを、色で分けます。「<b>施工区分</b>」を押し、左の欄で区分を選んで図をクリック。同じ記号・同じ配線種は、まとめて変わります。<br>ここでは<b>例として</b>、電気錠 = <b>建築</b>、配線 = <b>電気</b>、リーダーと制御盤 = <b>システム</b>にします。担当は現場ごとに変えられます。', ok: () => lsRooms().length >= 4 && !lsKbNext() },
     { t: '施工区分の表を置く', g: () => { const l = Object.values(doc.ents).filter((e) => e.type === 'sym').map((e) => PT(e.p)); return { b: 'ktwork', m: [lsKtZ(Math.min(...l.map((p) => p.x)), Math.min(...l.map((p) => p.y)) - 25)] }; }, d: '「<b>区分表</b>」を押して、図の<b>下</b>をクリック。<br>色分けをもとに、誰が何をするかの表（〇 印）が自動でできます。', ok: () => Object.values(doc.ents).some((e) => e.type === 'work') },
-  ], end: '階ごとの系統図と、施工区分の表ができました。表をダブルクリックすると、行を足したり、文字を直したりできます。<br>「<b>印刷</b>」で「施工区分・レイヤーの色」を選ぶと、色分けのまま出せます。' },
+  ], end: '階ごとの系統図と、施工区分の表ができました。<br><b>担当は、現場に合わせて変えられます。</b>表をダブルクリックして印を押すと、図の色も一緒に変わります。1 つだけ変えるときは、記号を右クリック →「施工区分」。担当の名前は「施工区分」の「足す・直す」で変えられます。<br>「<b>印刷</b>」で「施工区分・レイヤーの色」を選ぶと、色分けのまま出せます。' },
 ];
 // ---------- 系統図の練習で使うもの ----------
 const lsKt = (n) => Object.values(doc.ents).filter((e) => e.type === 'sym' && e.n === n), lsKtAt = (n) => PT(lsKt(n)[0].p), lsRooms = () => Object.values(doc.ents).filter((e) => e.type === 'room');

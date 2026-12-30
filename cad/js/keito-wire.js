@@ -195,7 +195,7 @@ function ktEndPlan(st) {
 function ktEndDraw(st) {
   if (!st.moved || !ENT(st.eid) || ktSameT(st.T, st.stay)) return; const e = ENT(st.eid), P = ktEndPlan(st); if (!P) return; const { a, b, plan } = P, free = !b.sym && !b.wire, l = plan.r.pts;
   if (st.T.sym) ktDraw(ENT(st.T.sym), COL.sel, true);
-  ktPreview({ w: e.w, sb: !!b.sym, ja: a.wire, jb: b.wire, arw: free && (ktTied(e) ? true : e.arw), to: free ? e.to : undefined }, plan);
+  ktPreview({ w: e.w, sb: !!b.sym, ja: a.wire, jb: b.wire, arw: free && (ktTied(e) ? true : e.arw), to: free ? e.to : undefined, ...(e.in ? { in: P.flip ? ktInFlip(e) : e.in } : {}) }, plan);
   const on = P.flip || st.end === 'b' ? l[l.length - 1] : l[0]; if (st.T.sym) ktDots(st.T.sym, on, st.eid); else if (st.T.wire) ktDot(on, true, 6);
 }
 function ktEndDrop(st) {
@@ -204,7 +204,7 @@ function ktEndDrop(st) {
   const P = ktEndPlan(st); if (!P) { toast('こちらの端は、記号か配線の上で放してください'); return; }
   const put = (o) => commit(() => {
     const x = ENT(id), free = !P.b.sym && !P.b.wire; delete x.m; delete x.rt;
-    if (P.flip) { if (x.mk !== undefined) x.mk = 1 - x.mk; const s = {}; for (const f of ['d', 'p', 'j']) s[f] = x[f + 'b']; x.a = x.b; for (const f of ['d', 'p', 'j']) if (s[f] !== undefined) x[f + 'a'] = s[f]; else delete x[f + 'a']; ktSetEnd(x, 'b', T, P.plan); } else ktSetEnd(x, st.end, T, P.plan);
+    if (P.flip) { if (x.mk !== undefined) x.mk = 1 - x.mk; if (x.in) x.in = ktInFlip(x); const s = {}; for (const f of ['d', 'p', 'j']) s[f] = x[f + 'b']; x.a = x.b; for (const f of ['d', 'p', 'j']) if (s[f] !== undefined) x[f + 'a'] = s[f]; else delete x[f + 'a']; ktSetEnd(x, 'b', T, P.plan); } else ktSetEnd(x, st.end, T, P.plan);
     if (!free) { delete x.to; delete x.arw; } else { if (o) { if (o.to) x.to = o.to; if (o.arw) x.arw = true; } ktFollow(x.b, x.a); }
   });
   const now = ktRoutes().get(id), l = P.plan.r.pts, q = P.flip || st.end === 'b' ? l[l.length - 1] : l[0], was = now && now.pts[st.end === 'a' ? 0 : now.pts.length - 1];
