@@ -12,7 +12,7 @@ const saveRibPins = () => { try { localStorage.setItem(ribKey(), JSON.stringify(
 const RIB_FIRST = {
   ファイル: ['save', 'open', 'tpl', 'print'], 作成: ['line', 'rect', 'circle', 'text'], 修正: ['trim', 'tidy', 'offset', 'fillet'],
   系統図: ['ktsym', 'ktwire', 'ktdup', 'ktkb', 'ktroom', 'ktleg', 'ktwork', 'ktcab'],
-  拘束: ['con-hv', 'con-coin', 'con-coll', 'con-fix'], 重ね合わせ: ['place', 'recommend', 'overlay', 'move'], 編集: ['undo', 'redo', 'del', 'fit'],
+  拘束: ['con-hv', 'con-coin', 'con-coll', 'con-fix'], 重ね合わせ: ['kokan', 'place', 'recommend', 'overlay', 'move'], 編集: ['undo', 'redo', 'del', 'fit'],
 };
 // 減らす順。使う回数が少ない欄から
 const RIB_SHRINK = ['系統図', '拘束', '重ね合わせ', 'ファイル', '検査', '鍵屋', '修正', '作成', '選択', '編集'];   // 検査・鍵屋は 3D 版の欄

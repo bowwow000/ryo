@@ -40,7 +40,10 @@ function kokanRows({ o, n }, gap) {
   if (n.k) {
     const g = o.k && to([n.k.y1 > o.k.y1 + 0.05 && `上へ ${kn(n.k.y1 - o.k.y1)}`, n.k.y0 < o.k.y0 - 0.05 && `下へ ${kn(o.k.y0 - n.k.y0)}`]), box = (k) => `高さ ${kn(k.box[0])}・幅 ${kn(k.box[1])}・深さ ${kn(k.box[2])}`;
     rows.push(['枠のストライク', `長さ ${kn(n.k.H)}・高さ ${kn(n.k.y0)}〜${kn(n.k.y1)}`, !o.k ? '前のストライクの寸法なし' : g || '足す加工なし', !!g]);
-    if (n.k.box) rows.push(['枠のトロヨケ', box(n.k), o.k && o.k.box ? `前は ${box(o.k)}` : '前の寸法なし', false]);
+    if (n.k.box) {
+      const e = (k) => { const m = (k.y0 + k.y1) / 2; return [m - k.box[0] / 2, m + k.box[0] / 2]; }, a = o.k && o.k.box && e(o.k), b = e(n.k), w = a && to([b[1] > a[1] + 0.05 && `上へ ${kn(b[1] - a[1])}`, b[0] < a[0] - 0.05 && `下へ ${kn(a[0] - b[0])}`, n.k.box[1] > o.k.box[1] && `幅 ${kn(o.k.box[1])}→${kn(n.k.box[1])}`, n.k.box[2] > o.k.box[2] && o.k.box[2] && `深さ ${kn(o.k.box[2])}→${kn(n.k.box[2])}`]);
+      rows.push(['枠のトロヨケ', box(n.k), !a ? '前の寸法なし' : w || '足す加工なし', !!w]);
+    }
   }
   return rows;
 }
@@ -158,8 +161,7 @@ function framePaper(old, neu, opt, D) {
   const line = (h, l) => { let v = `<path d="M${tx} ${y - 4.6}H287" stroke="#aab4c0" stroke-width=".2"/>` + kText(tx, y, h, 'font-size="3.4" font-weight="700"'); for (const [t, c] of l) { v += kText(nx, y, t, `font-size="3.4"${c ? ` font-weight="700" fill="${c}"` : ''}`); y += 5; } y += 4; return v; }, st = [...rows[0]], side = P && !flip ? Math.max(sp[0] - op[0], sp[1] - op[1]) : 0;
   if (side > 0.05) { st[2] = (st[3] ? st[2] + '、' : '') + `横へ ${kn(side)}`; st[3] = true; }
   let t = line('ストライク', [[`長さ ${kn(K.H)}・幅 ${kn(sp[0] + sp[1])}`], [`高さ ${sg(K.y0)}〜${sg(K.y1)}`], [st[2], st[3] ? KP.warn : KP.sub]]);
-  if (K.box) { const g = P && P.box ? [t1 > mid(P) + bh(P) / 2 + 0.05 && `上へ ${kn(t1 - mid(P) - bh(P) / 2)}`, t0 < mid(P) - bh(P) / 2 - 0.05 && `下へ ${kn(mid(P) - bh(P) / 2 - t0)}`, K.box[1] > P.box[1] && `幅 ${kn(P.box[1])}→${kn(K.box[1])}`, dp && pd && dp > pd && `深さ ${kn(pd)}→${kn(dp)}`].filter(Boolean).join('、') : null;
-    t += line('トロヨケの穴', [[box(K)], [`高さ ${sg(t0)}〜${sg(t1)}${about ? '（目安）' : ''}`], g === null ? ['前の寸法なし', KP.sub] : [g || '足す加工なし', g ? KP.warn : KP.sub], ...(P && P.box ? [[`前は ${box(P)}`]] : [])]); } else t += line('トロヨケの穴', [['要実測', KP.warn]]);
+  if (K.box) t += line('トロヨケの穴', [[box(K)], [`高さ ${sg(t0)}〜${sg(t1)}${about ? '（目安）' : ''}`], [rows[1][2], rows[1][3] ? KP.warn : KP.sub], ...(P && P.box ? [[`前は ${box(P)}`]] : [])]); else t += line('トロヨケの穴', [['要実測', KP.warn]]);
   t += line('ねじ', [[K.screw ? `上下の端から ${kn(K.screw[0])}・M${kn(K.screw[1])}（間隔 ${kn(K.H - 2 * K.screw[0])}）` : '（実物で）']]);
   const say = (l, c) => l.map((v) => kWrap('・' + v, wr)).flat().map((v) => { const u = kText(tx, y, v, `font-size="3.2"${c ? ` fill="${c}"` : ''}`); y += 4.5; return u; }).join('');
   t += say([...kokanCares(D, { T, gap }).filter(kIsFrame), ...(about ? ['トロヨケの上下の位置は目安。カタログに数字がなく、図からストライクの真ん中とした。彫る前に実物で確かめる。'] : [])], KP.warn); y += 1;

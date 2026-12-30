@@ -12,7 +12,9 @@ import { CASES, caseBy, caseFields, caseOptions, caseStart, caseBack, hasCyl, ha
 
 const $ = (id) => document.getElementById(id);
 const IS_PREVIEW = location.pathname.includes('/preview/');   // 試し版は本番と保存場所を分ける（2D 版と同じ決まり）
-const STATE_KEY = IS_PREVIEW ? 'sketchcad3d.preview.state' : 'sketchcad3d.state';
+const KOKAN = new URLSearchParams(location.search).has('kokan');   // 2D 版の「錠の交換」の中に出すとき（cad/js/kokan.js の kj3D）。ふだんの組み合わせとは別に持つ
+const KOKAN_KEY = IS_PREVIEW ? 'sketchcad.preview.kokan3d' : 'sketchcad.kokan3d';
+const STATE_KEY = (IS_PREVIEW ? 'sketchcad3d.preview.state' : 'sketchcad3d.state') + (KOKAN ? '.kokan' : '');
 const PARTS_KEY = (IS_PREVIEW ? 'sketchcad3d.preview.design' : 'sketchcad3d.design') + '.fit';   // 3D の画面から渡された形（js/app.js の openFit）
 const FROM_FIT = PARTS_KEY.replace(/\.fit$/, '.fromfit');   // こちらから 3D の画面へ渡す組み合わせ
 const TABS_KEY = IS_PREVIEW ? 'sketchcad.preview.tabs' : 'sketchcad.tabs';   // 2D 版の図面（cad/js/app.js と同じ）
@@ -64,7 +66,18 @@ function autoAlign(s, p) {
   const b = P.profileBox(p.profile);
   p.hole = best.i; p.align = !hasLev(c) || (hasCyl(c) && best.y > (b.y0 + b.y1) / 2) ? 'cyl' : 'lev';
 }
-let st = json(localStorage.getItem(STATE_KEY));
+// 「錠の交換」から渡された内容 → 組み合わせ。板の位置は、扉の先端・ハンドルの高さから見た左下の角（外から見た向き）
+function fromKokan(k) {
+  const id = k.neu === 'caseAU' ? 'miwaAU' : k.neu, c = caseStart(id, k.bs), s = { v: 1, seq: 1, au3: 1, door: { on: true, T: k.T, bs: k.bs, side: k.dir > 0 ? 'L' : 'R', old: k.old }, case: { on: true, id, dims: c.dims, prov: c.prov }, plates: [], section: { on: false, axis: 'x', pos: k.dir * k.bs, flip: false } };
+  for (const q of k.plates) {
+    const base = q.tpl ? fromTemplate(q.tpl) : { name: q.name, src: 'x', profile: P.templateProfile(q.t), t: q.thick, memo: '' }, b = P.profileBox(base.profile), mid = [(b.x0 + b.x1) / 2 + q.x, (b.y0 + b.y1) / 2 + q.y];
+    if (q.face === 'in') base.profile = P.flipProfile(base.profile);   // 内側の板は、内から見ると左右が逆
+    addPlate(s, { ...base, cyl: undefined }, 'free'); Object.assign(s.plates.at(-1), { face: q.face, align: 'none', hole: 0, dx: +(mid[0] * (k.dir > 0 ? -1 : 1) + k.bs).toFixed(4), dy: +(mid[1] - c.dims.pitch / 2).toFixed(4) });
+  }
+  return s;
+}
+let st = KOKAN ? null : json(localStorage.getItem(STATE_KEY));
+if (KOKAN) { document.body.classList.add('kokan'); const k = json(sessionStorage.getItem(KOKAN_KEY)); if (k) st = fromKokan(k); }
 if (!st || st.v !== 1) st = initialState();
 // 前の版で入れた板のうち、縁がつくようになったもの（EAL19-1）は新しい形に入れ替える
 for (const p of st.plates || []) {
@@ -82,7 +95,7 @@ keepUndo(STATE_KEY + '.undo', () => last, undo, redo);
 function commit() {   // 変更のあと: 元に戻す用に前の状態をしまい、保存して作り直す
   const now = JSON.stringify(st);
   if (now !== last) { undo.push(last); if (undo.length > 80) undo.shift(); redo.length = 0; last = now; }
-  try { localStorage.setItem(STATE_KEY, now); } catch { toast('ブラウザの保存容量がいっぱいで、保存できませんでした'); }
+  if (!KOKAN) try { localStorage.setItem(STATE_KEY, now); } catch { toast('ブラウザの保存容量がいっぱいで、保存できませんでした'); }
   refresh();
 }
 // 3D の画面で作った形 → 板。同じ厚みの板は輪郭（正確な円弧）で、それ以外は立体のまま持つ
@@ -91,7 +104,7 @@ function meshOf(p) {
   let m = meshC.get(p.mesh.pos); if (m) return m;
   m = { pos: fromB64(p.mesh.pos, Float32Array), tri: fromB64(p.mesh.tri, Uint32Array) }; if (meshC.size > 40) meshC.clear(); meshC.set(p.mesh.pos, m); return m;
 }
-const partsFrom3D = () => json(sessionStorage.getItem(PARTS_KEY));
+const partsFrom3D = () => (KOKAN ? null : json(sessionStorage.getItem(PARTS_KEY)));
 const partSig = (q) => { const s = JSON.stringify([q.shapes, q.t, q.mesh]); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h + ':' + s.length; };
 function from3D(q, uid) {
   const p = { name: q.name, src: '3d', from: { uid, id: q.id, sig: partSig(q), turn: 0, flip: false, ...(q.tpl && { tpl: q.tpl }) }, t: q.t, memo: '' };

@@ -93,3 +93,6 @@ dialog input[type=text] { width: 100%; padding: 7px 9px; border: 1px solid #aeb8
 .pivot { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; border-radius: 50%; background: #1d6ad6; border: 1.5px solid #fff; box-shadow: 0 0 3px rgba(0,0,0,.4); pointer-events: none; }   /* 回しているときの支点 */
 /* テンプレートの寸法の確かさの印（geom.js の tplBadge） */
 i.est { font-style: normal; font-size: 11px; line-height: 1.5; padding: 0 5px; border-radius: 3px; white-space: nowrap; background: #fff1dc; color: #8a4300; } i.est.need { background: #fde4e1; color: #b3261e; }
+/* 2D 版の「錠の交換」の中に出すとき: 見る向きと「測る」だけ */
+body.kokan :is(#b-back, .app-title, .d23, .ur, #b-panel, #links, #panel) { display: none !important; }
+body.kokan button { min-height: 36px; }

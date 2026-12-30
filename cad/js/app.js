@@ -3009,6 +3009,7 @@ const SVG = {
   ktwork: '<rect x="3" y="4" width="18" height="16"/><path d="M3 9h18M3 14.5h18M12 4v16M16.5 4v16"/>',
   ktleg: '<rect x="3" y="4" width="5" height="5"/><rect x="3" y="15" width="5" height="5"/><path d="M11 6.5h10M11 17.5h10M3 12h18"/>',
   ktcab: '<path d="M3 7h18M3 17h18M10 9.5l2-5M13 9.5l2-5M8 19.5l2-5"/>',
+  kokan: '<path d="M5 21V3h9v18z"/><circle cx="11" cy="12.5" r="1"/><path d="M17 7.5h4.5l-2-2M21.5 16.5H17l2 2"/>',
   recommend: '<rect x="3" y="3" width="10" height="18" rx="1.5"/><circle cx="8" cy="8" r="2"/><circle cx="8" cy="15" r="1.5"/><path d="M15 13l2.5 2.5L22 10"/>',
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${SVG[k] || `<path d="${GLYPH[k]}"/>`}</svg>`;
@@ -3051,6 +3052,7 @@ const RIBBON = [
   ] },
   { group: '拘束', items: Object.keys(CON_INFO).map((t) => ({ id: 'con-' + t, label: CON_INFO[t].label, ...(t === 'hv' ? { lines: '水平<br>垂直' } : {}), icon: t, tool: 'con', arg: t, key: t === 'hv' ? 'H' : undefined })) },
   { group: '重ね合わせ', items: [
+    { id: 'kokan', label: '錠の交換', lines: '錠の<br>交換', icon: 'kokan', act: () => kokanStart(), keepFocus: true, tip: '今の扉と錠、新しい錠を選ぶだけで、足す加工・エスカ・3D での見え方を順に確かめて、切り欠き図とエスカ図面まで出す。図面を描かなくても使える' },
     { id: 'overlay', label: '重ねる', icon: 'overlay', act: () => overlayFile(), tip: 'DXF を今の図面に重ねて読み込む（色付き・「名前:レイヤー」に分かれる）' },
     { id: 'move', label: '移動', icon: 'move', tool: 'move', key: 'W', tip: '選んだ図形を、基準点 → 移動先のクリックで動かす（端点・中心・交点・中点に吸着）' },
     { id: 'measure', label: '測る', icon: 'measure', tool: 'measure', key: 'Shift+M', tip: '2点の距離（横・縦も）を測る' },

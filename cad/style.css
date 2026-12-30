@@ -339,21 +339,21 @@ html.embed .app-title, html.embed #tabs, html.embed #sheet-edit, html.embed #st-
 #tidy-opts .own-tab { margin: 6px 0; }
 #tidy-opts .kp { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 12px; } #tidy-opts .kp span { color: var(--sub); }
 #tidy-opts .kp button { flex: 1; padding: 5px 0; border: 1px solid var(--accent); border-radius: 4px; background: #fff; color: var(--accent); font-size: 12px; cursor: pointer; } #tidy-opts .kp button:disabled { opacity: .4; cursor: default; }
-#tidy-opts .own-g { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin-bottom: 4px; }
-#tidy-opts .own-n { justify-content: space-between; font-size: 11.5px; cursor: default; }
-#tidy-opts .own-n input { width: 66px; font-size: 12px; padding: 3px 4px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; }
-#tidy-opts .own-s { margin: 6px 0; font-size: 11.5px; line-height: 1.5; }
-#tidy-opts .own-s .ok { color: #2b8a3e; } #tidy-opts .own-s .warn { color: #c26a00; } #tidy-opts .own-s .bad { color: #c92a2a; font-weight: 600; }
-#tidy-opts .own-k { display: flex; align-items: center; gap: 5px; margin: 4px 0; font-size: 12px; } #tidy-opts .own-k select { width: auto; margin: 0; padding: 3px 4px; } #tidy-opts .own-k b { margin-left: auto; font-weight: 400; color: var(--sub); }
-#tidy-opts .own-on { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-bottom: 5px; } #tidy-opts .own-on span { color: var(--sub); }
+:is(#tidy-opts, #kokan) .own-g { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin-bottom: 4px; }
+:is(#tidy-opts, #kokan) .own-n { justify-content: space-between; font-size: 11.5px; cursor: default; }
+:is(#tidy-opts, #kokan) .own-n input { width: 66px; font-size: 12px; padding: 3px 4px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; }
+:is(#tidy-opts, #kokan) .own-s { margin: 6px 0; font-size: 11.5px; line-height: 1.5; }
+:is(#tidy-opts, #kokan) .own-s .ok { color: #2b8a3e; } :is(#tidy-opts, #kokan) .own-s .warn { color: #c26a00; } :is(#tidy-opts, #kokan) .own-s .bad { color: #c92a2a; font-weight: 600; }
+:is(#tidy-opts, #kokan) .own-k { display: flex; align-items: center; gap: 5px; margin: 4px 0; font-size: 12px; } :is(#tidy-opts, #kokan) .own-k select { width: auto; margin: 0; padding: 3px 4px; } :is(#tidy-opts, #kokan) .own-k b { margin-left: auto; font-weight: 400; color: var(--sub); }
+:is(#tidy-opts, #kokan) .own-on { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-bottom: 5px; } :is(#tidy-opts, #kokan) .own-on span { color: var(--sub); }
 #tidy-opts details { margin: 5px 0; border-top: 1px solid #e3e8ed; padding-top: 5px; } #tidy-opts summary { cursor: pointer; font-weight: 600; }
-#tidy-opts .own-h { display: flex; gap: 6px; align-items: flex-start; padding: 5px 0; border-bottom: 1px solid #eef1f4; } #tidy-opts .own-h > div { flex: 1; line-height: 2.1; }
-#tidy-opts .own-h label { display: inline; margin-right: 6px; font-size: 11.5px; white-space: nowrap; } #tidy-opts .own-h input { width: 54px; margin-left: 3px; font-size: 12px; padding: 2px 3px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; }
-#tidy-opts .own-h button { border: 0; background: none; font-size: 15px; color: var(--sub); cursor: pointer; padding: 2px 5px; }
-#tidy-opts .own-add { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; } #tidy-opts .own-add button { padding: 4px 8px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 11.5px; cursor: pointer; }
-#tidy-opts .own-o { display: grid; grid-template-columns: auto 1fr; gap: 5px 8px; align-items: center; margin: 6px 0; } #tidy-opts .own-o label { display: inline-flex; margin: 0 10px 0 0; }
-#tidy-opts .own-o input:not([type=radio]), #tidy-opts .own-o select { width: 100%; box-sizing: border-box; margin: 0; font-size: 12px; padding: 3px 5px; border: 1px solid #c8d1da; border-radius: 4px; } #tidy-opts .own-o select + input { margin-top: 4px !important; }
-#tidy-opts .own-auto { padding: 4px 8px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 11.5px; cursor: pointer; }
+:is(#tidy-opts, #kokan) .own-h { display: flex; gap: 6px; align-items: flex-start; padding: 5px 0; border-bottom: 1px solid #eef1f4; } :is(#tidy-opts, #kokan) .own-h > div { flex: 1; line-height: 2.1; }
+:is(#tidy-opts, #kokan) .own-h label { display: inline; margin-right: 6px; font-size: 11.5px; white-space: nowrap; } :is(#tidy-opts, #kokan) .own-h input { width: 54px; margin-left: 3px; font-size: 12px; padding: 2px 3px; border: 1px solid #c8d1da; border-radius: 4px; text-align: right; }
+:is(#tidy-opts, #kokan) .own-h button { border: 0; background: none; font-size: 15px; color: var(--sub); cursor: pointer; padding: 2px 5px; }
+:is(#tidy-opts, #kokan) .own-add { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; } :is(#tidy-opts, #kokan) .own-add button { padding: 4px 8px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 11.5px; cursor: pointer; }
+:is(#tidy-opts, #kokan) .own-o { display: grid; grid-template-columns: auto 1fr; gap: 5px 8px; align-items: center; margin: 6px 0; } :is(#tidy-opts, #kokan) .own-o label { display: inline-flex; margin: 0 10px 0 0; }
+:is(#tidy-opts, #kokan) .own-o input:not([type=radio]), :is(#tidy-opts, #kokan) .own-o select { width: 100%; box-sizing: border-box; margin: 0; font-size: 12px; padding: 3px 5px; border: 1px solid #c8d1da; border-radius: 4px; } :is(#tidy-opts, #kokan) .own-o select + input { margin-top: 4px !important; }
+:is(#tidy-opts, #kokan) .own-auto { padding: 4px 8px; border: 1px solid #c8d1da; border-radius: 4px; background: #fff; font-size: 11.5px; cursor: pointer; }
 #tidy-opts .rec-list button span { display: block; margin-top: 2px; font-size: 11px; color: var(--sub); line-height: 1.4; }
 
 
@@ -449,3 +449,30 @@ form.tpl .tpl-list label.ls-glow { background: #ffe8d9; box-shadow: inset 0 0 0 
 #new-dlg .km-b { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; } #new-dlg .km-b svg { display: block; width: 44px; height: 24px; margin: 0 auto; } #new-dlg .km-b small { display: block; color: var(--sub); } #new-dlg .km-p { display: flex; flex-wrap: wrap; gap: 4px; } #new-dlg .km-p button { width: 42px; height: 34px; } #new-dlg .km-p svg { display: block; width: 34px; height: 24px; margin: 0 auto; }
 #new-dlg .km-t { display: flex; gap: 6px; } #new-dlg .km-t input { flex: 1; min-width: 0; } #new-dlg .km-t select { width: 110px; }
 @media (max-width: 560px) { #new-dlg .km { grid-template-columns: 1fr; gap: 8px; } #new-dlg .km-v { min-height: 90px; } #new-dlg .km-v svg { max-height: 80px; } }
+/* 錠の交換（kokan.js）: 5 つの画面で順に進む */
+#kokan { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: #fff; color: #17212e; font-size: 15px; line-height: 1.6; outline: none; }
+#kokan :is(h2, h3, p, dl, dd) { margin: 0; } #kokan h2 { font-size: 20px; line-height: 1.4; } #kokan h3 { font-size: 15px; margin-top: 6px; }
+#kokan header { display: flex; align-items: center; gap: 14px; padding: 8px 16px; background: var(--accent); color: #fff; flex: none; } #kokan header b { font-size: 17px; white-space: nowrap; } #kokan header span { font-size: 13px; }
+#kokan header button { margin-left: auto; min-height: 36px; padding: 4px 16px; border: 1px solid #fff; border-radius: 6px; background: none; color: #fff; cursor: pointer; white-space: nowrap; }
+#kokan nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-bottom: 1px solid var(--line); flex: none; }
+#kokan nav button { border: 0; border-bottom: 4px solid transparent; background: #fff; min-height: 46px; padding: 6px 4px; color: #4d5a69; cursor: pointer; } #kokan nav button.on { color: var(--accent); font-weight: 700; border-color: var(--accent); }
+#kokan main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 400px; }
+#kokan .pic { min-width: 0; min-height: 0; padding: 14px; background: #eef2f6; display: flex; align-items: center; justify-content: center; overflow: auto; } #kokan .pic > svg { width: 100%; height: 100%; } #kokan .pic > iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+#kokan .paper { width: min(100%, (100dvh - 150px) * 1.414); background: #fff; box-shadow: 0 1px 6px #0003; } #kokan .paper.v { width: min(100%, (100dvh - 150px) * .707); } #kokan .paper svg { display: block; width: 100%; height: auto; } #kokan .paper svg + svg { margin-top: 10px; box-shadow: 0 -10px 0 #eef2f6; } #kokan .pic:has(.paper) { align-items: safe center; }
+#kokan aside { min-width: 0; min-height: 0; overflow-y: auto; border-left: 1px solid var(--line); display: flex; flex-direction: column; } #kokan .in { flex: 1; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+#kokan .foot { position: sticky; bottom: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 10px 18px; background: #fff; border-top: 1px solid var(--line); }
+#kokan .in > label, #kokan .two > label { display: grid; gap: 4px; align-content: end; } #kokan .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#kokan :is(.in > label, .two > label) :is(input, select) { width: 100%; min-width: 0; min-height: 42px; padding: 6px 10px; border: 1px solid #8c9aa9; border-radius: 6px; background: #fff; color: inherit; font: inherit; font-size: 16px; }
+#kokan .f { display: grid; gap: 4px; } #kokan .seg { display: flex; gap: 8px; } #kokan .seg button { flex: 1; min-height: 42px; border: 1px solid #8c9aa9; border-radius: 6px; background: #fff; cursor: pointer; } #kokan .seg .on { background: var(--accent); border-color: var(--accent); color: #fff; } #kokan button:disabled { opacity: .45; cursor: default; }
+#kokan .pick { display: block; width: 100%; padding: 9px 12px; border: 1px solid #8c9aa9; border-radius: 8px; background: #fff; text-align: left; cursor: pointer; } #kokan .pick.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: #f0f6ff; } #kokan small { display: block; font-size: 13px; line-height: 1.5; color: #4d5a69; }
+#kokan .sub { margin: -4px 0 4px 14px; } #kokan .link { border: 0; background: none; color: var(--accent); min-height: 40px; cursor: pointer; text-decoration: underline; }
+#kokan .go, #kokan .sec { min-height: 46px; padding: 6px 16px; border: 1px solid var(--accent); border-radius: 8px; cursor: pointer; } #kokan .go { background: var(--accent); color: #fff; font-weight: 700; } #kokan .sec { background: #fff; color: var(--accent); }
+#kokan .note { font-size: 13px; color: #4d5a69; } #kokan p:is(.ok, .warn) { position: relative; padding-left: 22px; font-size: 14px; } #kokan p:is(.ok, .warn)::before { position: absolute; left: 3px; font-weight: 700; } #kokan p.ok::before { content: '○'; color: #13804a; } #kokan p.warn::before { content: '！'; color: #c2470a; }
+#kokan dl { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 6px 8px; font-size: 14px; } #kokan dt { font-weight: 600; }
+#kokan .own { padding: 4px 2px; font-size: 13px; } #kokan .own label { display: flex; align-items: center; gap: 6px; padding: 3px 0; } #kokan .own summary { cursor: pointer; font-weight: 600; padding: 6px 0; } #kokan .own .own-g { grid-template-columns: 1fr; } #kokan .own .own-n, #kokan .own .own-s, #kokan .own .own-k { font-size: 14px; } #kokan .own .own-n input { width: 92px; font-size: 16px; padding: 5px 8px; } #kokan .own .own-o :is(input:not([type=radio]), select) { font-size: 15px; padding: 6px; }
+#kokan :is(button, input, select, summary):focus-visible { outline: 3px solid #ffb300; outline-offset: 1px; }
+body:has(#kokan) #toast { z-index: 45; }
+@media (max-width: 820px) {
+  #kokan { overflow-y: auto; } #kokan header span { display: none; } #kokan nav button { font-size: 12px; padding: 4px 2px; } #kokan main { display: block; flex: none; } #kokan .pic { height: 46vh; padding: 8px; } #kokan aside { border: 0; overflow: visible; }
+  #kokan .pic:has(.paper) { height: auto; } #kokan .in { padding: 14px; } #kokan .foot { padding: 10px 14px; }
+}
