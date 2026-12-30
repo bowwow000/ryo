@@ -1,16 +1,25 @@
-// MIWA の通電金具のテンプレート（製品に出る・拘束がそろう・図面の数字は紙に出て、測った値は出ない）
-const {chromium}=require('playwright');const A=require('assert');(async()=>{const b=await chromium.launch();
-const p=await b.newPage({viewport:{width:1300,height:900}});p.on('pageerror',e=>{console.log('E',e.message);process.exitCode=1});
-await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(400);
-const r=await p.evaluate(()=>TSUDEN_DATA.map(t=>{closeNewDialog();doc=newDoc();buildTemplate(t);const ok=solveAll();reanalyze();const a=[ok,analysis.dof,!!analysis.redundant];
-  doc=newDoc();insertTemplate(t.id,true);reanalyze();return{id:t.id,a,dof:analysis.dof,cls:tplClsOf(t),mk:tplMakerOf(t),mark:tplMark(t)};}));
-A.equal(r.length,7);for(const x of r){A.deepEqual(x.a,[true,0,false],JSON.stringify(x));A.equal(x.dof,2,x.id);A.equal(x.cls+x.mk+x.mark,'prodMIWA目安あり');}
-// 紙に出る寸法
-const nums=(id)=>p.evaluate(id=>{closeNewDialog();doc=newDoc();insertTemplate(id,true);const s=buildPrintSVG(printLayout(),{});return[...s.matchAll(/>\(?(\d+(?:\.\d+)?)\)?</g)].map(m=>m[1]);},id);
-const k=await nums('miwaTEK9CC');for(const n of ['160','25','42','20','118'])A(k.includes(n),'TEK '+n);for(const n of ['84','73','43'])A(!k.includes(n),'TEK 灰色 '+n);
-const w=await nums('miwaTEWL9CC');for(const n of ['160','140','10','25','21','3','118'])A(w.includes(n),'TEWL '+n);
-const d=await nums('miwaTED8CC');A.deepEqual([...new Set(d)].sort(),['114','134']);
-// 「TEK-9」で探せる
-await p.evaluate(()=>{closeNewDialog();tplCls='prod';tplMaker='';templateDialog();});await p.fill('#new-dlg [name=q]','TEK-9CC');await p.waitForTimeout(200);
-A.equal(await p.locator('#new-dlg input[name=t]').count(),1);
-console.log('ok');await b.close()})().catch(e=>{console.log(e.message,e.stack.split('\n').find(l=>/t79/.test(l)));process.exit(1)})
+// 渡す紙（kokan-print.js）: 切り欠き図・エスカ図面
+const {chromium}=require('playwright');const A=require('assert');const D=(process.env.LSC_WORK||'/tmp/lsc-test')+'/shots/';(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1280,height:860},deviceScaleFactor:2});p.setDefaultTimeout(6000);p.on('pageerror',e=>{console.log('E',e.message);process.exitCode=1});await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(400);
+const setup=(x,y,flip)=>p.evaluate(([x,y,flip])=>{closeNewDialog();setTool('select');sideOn=false;lockPair=null;doc=newDoc();for(const [id,at] of [[x,{x:0,y:0}],[y,{x:400,y:70}]]){const t=templateById(id);doc.curLayer=layerByName(t.layer,freeLayerColor()).id;buildTemplate(t,{at})}cleanup();solveAll();if(flip){doc.cons={};for(const k in doc.pts)if(k!=='O')doc.pts[k].x*=-1}const f=()=>{const l=findLocks(),i=l.findIndex(v=>Math.abs(v.x)<250);return [l[i],l[1-i]]};let [o,n]=f();const op=placeOptions(o,n)[0];placeLock(o,n,op);[o,n]=f();lockPair=[doc.layers.find(l=>l.id===o.id).id,n.id];renderLayers();reanalyze();return 1},[x,y,flip]);
+// 全部の錠どうし: 数字の抜けがなく、一覧が下の説明に重ならず、図が紙に収まる
+const bad=await p.evaluate(()=>{const out=[],box=document.createElement('div');box.style.cssText='position:fixed;left:0;top:0;width:1188px;visibility:hidden';document.body.append(box);const ids=CASE_TPL.map(t=>t.id);let n=0;
+ const mk=(id)=>{const t=templateById(id),q=t.lock;return{id,layer:t.layer,t,q,x:q.bs,y:0,tip:0,short:t.layer.replace(/^(MIWA|GOAL) /,'').replace(/ ケース/,'')}};
+ for(const a of ids)for(const c of ids)for(const flip of [1,-1]){if(a===c)continue;const o=mk(a),l=mk(c),h=(z)=>(z.q.main.find(isLever)||z.q.main[0]).y;l.y=h(o)-h(l);for(const z of [o,l]){z.x*=flip}const P=cutPaper(o,l,{T:40,W:900,gap:flip>0?0:.5,site:'現場'});n++;if(/NaN|undefined|null/.test(P.svg))out.push([a,c,'NaN']);
+  box.innerHTML=P.svg;const s=box.firstChild;s.removeAttribute('width');s.removeAttribute('height');s.style.width='1188px';const R=s.getBoundingClientRect(),mm=R.width/297;let low=0;for(const g of s.children){if(g.tagName==='defs')continue;const r=g.getBoundingClientRect(),x0=(r.left-R.left)/mm,x1=(r.right-R.left)/mm,y0=(r.top-R.top)/mm,y1=(r.bottom-R.top)/mm;if(x0<-.1||x1>(g.tagName==='text'?291:297.1)||y0<-.1||y1>210.1)out.push([a,c,flip,g.textContent.slice(0,14)||g.tagName,x0|0,y0|0,x1|0,y1|0]);if(g.tagName==='text'&&+g.getAttribute('y')<179.9)low=Math.max(low,y1)}if(low>181)out.push([a,c,'一覧が長い',low|0])}
+ box.remove();return{n,out}});console.log('切り欠き図',bad.n,bad.out.length,JSON.stringify(bad.out.slice(0,12)));A.equal(bad.out.length,0);
+// LA → AU: 画面から。数字が錠の寸法どおり
+await setup('caseLA','caseAU');await p.evaluate(()=>setTool('recommend'));A.equal(await p.locator('[data-paper]').count(),1);await p.click('[data-paper=cut]');let t=await p.textContent('.pv');
+for(const s of ['LA → AU','奥へ 22、上へ 18、下へ 11、厚み 21→25','158×25・先端から 104','240×29・深さ 6','先端から 76・高さ +95 に開ける','上へ 24.5、下へ 25.5','すき間は足していない'])A(t.includes(s),s);
+await p.waitForTimeout(150);await p.screenshot({path:D+'kp1.png'});
+await p.fill('[name=gap]','0.5');t=await p.textContent('.pv');A(t.includes('159×26・先端から 104.5'));A(t.includes('片側 0.5 mm'));await p.fill('[name=T]','24');A((await p.textContent('.pv')).includes('収まらない'));await p.fill('[name=T]','');A(!/先端から見た図/.test(await p.textContent('.pv')));await p.fill('[name=T]','36');await p.fill('[name=site]','<b>302 号室</b>');A.equal(await p.locator('.pv b').count(),0);
+await p.evaluate(()=>{HTMLIFrameElement.prototype.focus=()=>{}});await p.click('.kokan .ok');await p.waitForTimeout(200);A.deepEqual(await p.evaluate(()=>[doc.kokan.T,doc.kokan.gap,/297mm 210mm/.test(document.querySelector('#print-frame').contentDocument.documentElement.innerHTML)]),[36,.5,true]);
+await p.click('[data-paper=cut]');A.equal(await p.inputValue('[name=T]'),'36');await p.keyboard.press('Escape');A.equal(await p.locator('#new-dlg').count(),0);
+// 自作の板 → エスカ図面。追加の穴も出る。図面に入れて開き直しても、同じ寸法から始まる
+await p.click('[data-own="1"]');await p.click('[data-paper=esc]');t=await p.textContent('.pv');for(const s of ['原寸 1:1','85','160','4-φ4','左から 10・75','ステンレス ヘアーライン（縦目）','φ38','φ30'])A(t.includes(s),s);A(!t.includes('左右が逆'));await p.waitForTimeout(150);await p.screenshot({path:D+'kp2.png'});await p.click('.kokan .cancel');
+await p.fill('[data-n=W]','90');await p.evaluate(()=>{document.querySelector('.own-ex').open=true});await p.click('[data-add=rect]');await p.click('[data-paper=esc]');A(/追加の穴 1/.test(await p.textContent('.pv')));await p.click('.kokan .cancel');await p.click('#tidy-opts .go');await p.evaluate(()=>setTool('recommend'));await p.click('[data-own="1"]');A.equal(await p.inputValue('[data-n=W]'),'90');
+await p.fill('[data-n=W]','');A(await p.isDisabled('[data-paper=esc]'));
+// 左右が逆の図面・先端がそろっていないとき
+await setup('caseLA','caseAU',true);await p.evaluate(()=>setTool('recommend'));await p.click('[data-paper=cut]');A((await p.textContent('.pv')).includes('扉の先端が右'));await p.waitForTimeout(150);await p.screenshot({path:D+'kp3.png'});await p.click('.kokan .cancel');
+await p.evaluate(()=>{const n=findLocks()[1];for(const e of Object.values(doc.ents))if(e.layer===n.id)for(const q of entPts(e))if(!doc.pts[q].mv){doc.pts[q].x+=900;doc.pts[q].mv=1}setTool('select');setTool('recommend')});A(await p.isDisabled('[data-paper=cut]'));
+await p.setViewportSize({width:390,height:780});await setup('caseLH','caseTK5LT');await p.evaluate(()=>setTool('recommend'));await p.click('[data-paper=cut]');await p.waitForTimeout(150);A(await p.evaluate(()=>document.documentElement.scrollWidth)<=390);await p.screenshot({path:D+'kp4.png'});
+await b.close()})().catch(e=>{console.log('FAIL',e.stack);process.exit(1)})

@@ -229,17 +229,20 @@ TOOLS.recommend = () => {
       <div class="lv own-tab"><button data-own="0" class="${own ? '' : 'on'}">品から選ぶ</button><button data-own="1" class="${own ? 'on' : ''}">自作する</button></div>
       ${own ? '<div class="own"></div>' : `<div class="rec-list">${bodyHtml(bod, cur)}${rows.map((r, j) => [r, j + bod.length]).map(([r, i]) => `${r.rank !== last ? (last = r.rank, `<div class="rec-h" style="color:${COL[r.rank]}">${HEAD[r.rank]}</div>`) : ''}<button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}</b>${r.t ? tplBadge(r.t) : ''}<span>${[`先端まで ${fmtNum(r.gap, 1)} mm`, ...r.todo, ...r.care].map(escHtml).join('・')}</span></button>`).join('') || '<p class="note">前の錠の穴がすべて隠れて、扉の先端からはみ出さない品は見つかりませんでした。「自作する」で板を作れます。</p>'}</div>`}
       <div class="btns"><button class="go" ${res.length || bod.length ? '' : 'disabled'}>図面に追加</button><button class="cancel">閉じる</button></div>
+      <div class="kp"><span>渡す紙</span><button data-paper="cut" ${dt > 0.5 ? 'disabled' : ''}>切り欠き図</button>${own ? '<button data-paper="esc">エスカ図面</button>' : ''}</div>
       <div class="note">${own ? '扉と錠の寸法だけで決めた板です。' : '寸法だけで選んだ候補です。「目安あり」「要実測」は、はっきりしない寸法がある品です。'}座の大きさ・ドア枠・内外の向きは、実物とメーカーの資料で確かめてください。</div>`;
     pairBind(box, locks, (p) => { pair = p; run(); panel(); redraw(); }); box.querySelector('[data-goto]')?.addEventListener('click', () => setTool('place'));
     box.querySelectorAll('[data-i]').forEach((x) => x.addEventListener('click', () => { cur = +x.dataset.i; box.querySelectorAll('[data-i]').forEach((y) => y.classList.toggle('on', y === x)); redraw(); }));
-    box.querySelectorAll('[data-own]').forEach((x) => x.addEventListener('click', () => { own = +x.dataset.own ? own || { v: ownAuto(...two()) } : null; panel(); redraw(); }));
-    if (own) ownForm(box.querySelector('.own'), own, ...two(), () => { box.querySelector('.go').disabled = !now(); redraw(); });
+    box.querySelectorAll('[data-own]').forEach((x) => x.addEventListener('click', () => { own = +x.dataset.own ? own || { v: { ...ownAuto(...two()), ...kokanOf(...two())?.own } } : null; panel(); redraw(); }));
+    if (own) ownForm(box.querySelector('.own'), own, ...two(), () => { box.querySelector('.go').disabled = box.querySelector('[data-paper="esc"]').disabled = !now(); redraw(); });
+    box.querySelectorAll('[data-paper]').forEach((x) => x.addEventListener('click', () => kokanDialog(x.dataset.paper, ...two(), own && now())));
     box.querySelector('.go').addEventListener('click', add); box.querySelector('.cancel').addEventListener('click', () => setTool('select'));
   };
   const add = () => {
     const r = now(); if (!r) return; const neu = two()[1], lname = r.t.layer || r.t.name, keep = doc.curLayer, aci = color(), had = new Set(doc.layers.map((l) => l.id)); let name = lname, made = [];
     for (let k = 2; doc.layers.some((l) => l.name === name); k++) name = `${lname} (${k})`;
     if (!commit(() => { if (r.body) { made = addTrim(neu.q, r.opt, r.parts[0].at, neu.id); return; } doc.curLayer = layerByName(name, aci).id; made = buildTemplate(r.t, { at: r.at }); noteAway(made); doc.curLayer = keep; })) return;
+    if (own) kokanSave(...two(), { own: own.v });
     renderLayers(); setTool('select'); sel = new Set(made.filter((m) => doc.ents[m]).map((m) => 'e:' + m)); redraw();
     toast(`${r.t.name} を、合わせた位置に追加しました（レイヤー「${doc.layers.filter((l) => !had.has(l.id)).map((l) => l.name).join('」「')}」）`);
   };
