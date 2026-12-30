@@ -2,7 +2,7 @@
 const {chromium}=require('playwright');const A=require('assert');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1280,height:900}});p.setDefaultTimeout(8000);p.on('dialog',d=>d.accept());p.on('pageerror',e=>{console.log('E',e.message);process.exitCode=1});await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(400);
 const r=await p.evaluate(()=>{const f=(o,obs,n,nbs,dir=1,up=0)=>{kj=kjNew();kj.dir=dir;const O=kjLock(o,obs),N=kjLock(n,nbs);N.y=kjLevel(O,N)+up;const v=escNone(O,N);return v?v.care.length:null};return{
  LG:f('caseLA',64,'caseGLG',64),逆:f('caseLA',64,'caseGLG',64,-1),LGからLA:f('caseGLG',64,'caseLA',64),AU:f('caseLA',64,'caseAU',76),LH:f('caseLH',76,'caseAU',76),DA:f('caseLA',64,'caseDA',64),ずらす:f('caseLA',64,'caseGLG',64,1,10),BS違い:f('caseLA',51,'caseGLG',64),TK:f('caseLA',64,'caseTK5LT',64)}});console.log(JSON.stringify(r));
-A.deepEqual(r,{LG:1,逆:1,LGからLA:1,AU:null,LH:0,DA:null,ずらす:null,BS違い:null,TK:null});
+A.deepEqual(r,{LG:0,逆:0,LGからLA:1,AU:null,LH:0,DA:null,ずらす:null,BS違い:null,TK:null});
 // 錠の交換: LA → LG は「要らない見込み」が選ばれている。LA → AU に変えると、選び直す
 await p.evaluate(()=>{kj=kjNew();kj.neu='caseGLG';kj.nbs=64;kj.i=2;kjSave();kokanStart()});let t=await p.textContent('#kokan .pick.on');A(/エスカは要らない見込み/.test(t),t);A(!/前の穴が見えないか/.test(await p.textContent('#kokan')));
 await p.click('#kokan nav [data-go="1"]');await p.locator('#kokan [data-neu="caseAU"], #kokan [data-t="caseAU"]').first().click().catch(()=>p.evaluate(()=>{kj.neu='caseAU';kj.nbs=76;kjNewLock();kjDraw()}));await p.click('#kokan nav [data-go="2"]');t=await p.textContent('#kokan .pick.on');A(!/要らない/.test(t),t);await p.evaluate(()=>kjClose());

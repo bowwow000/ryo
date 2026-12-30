@@ -5,7 +5,7 @@ const da='.tpl-list label:has-text("DA ケース") ';await p.click(da+'button:te
 await p.selectOption('[name=bs]','100');A.equal(await on(),'100');
 for(const q of ['BS38','bs 38','バックセット38','ＢＳ３８'.normalize('NFKC')]){await p.fill('[name=q]',q);const n=await names();A(n.length>3&&n.every(x=>/BOX/.test(x)||/38/.test(x)&&/ケース/.test(x)),q+n)}
 await p.fill('[name=q]','LA 38');let n=await names();console.log(n);await p.click('.tpl-list label:has-text("LA ケース") input');A.equal(await on(),'38');
-await p.fill('[name=q]','BS127');n=await names();A(n.length===1&&/HM/.test(n[0]));await p.fill('[name=q]','90×250');A((await names()).length>0);await p.fill('[name=q]','AU');A((await names()).length>3);
+await p.fill('[name=q]','BS127');n=await names();A(n.length===4&&['HM','UH','US','ULW'].every((q)=>n.some(x=>x.includes(q))));await p.fill('[name=q]','90×250');A((await names()).length>0);await p.fill('[name=q]','AU');A((await names()).length>3);
 await p.fill('[name=q]','ALN');A(/BS 26 のみ/.test((await names()).join()));
 await p.fill('[name=q]','錠ケース');await p.dblclick('.tpl-list label:has-text("6AU ケース") button:text-is("100")');await p.waitForTimeout(400);A(await p.evaluate(()=>Object.values(doc.ents).some(e=>e.type==='text'&&/6AU.*BS 100/.test(e.str))&&doc.layers.length===2));
 await p.setViewportSize({width:390,height:780});await p.evaluate(()=>templateDialog());await p.fill('[name=q]','錠ケース');await p.click('.tpl-list label:has-text("MIWA LA ケース") button:text-is("51")');await p.waitForTimeout(3500);await p.screenshot({path:D+'c3.png'});await b.close()})()
