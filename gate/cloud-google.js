@@ -10,7 +10,7 @@ import { ls, lsJson, ROOT_NAME, SUBS, sleep, JSON_HDR, offlineErr as offErr, Nee
 const NAME = 'Google ドライブ';
 const offlineErr = () => offErr(NAME);
 // Google Cloud に登録したアプリの「クライアント ID」（公開してよい番号。クライアント シークレットは入れない）
-const CLIENT_ID = '';
+const CLIENT_ID = '436943857648-40kkevvoc91e86pngbkdjld5jigvcio1.apps.googleusercontent.com';
 // 開発・テスト用の差し替え（通常は使わない）
 const clientId = ls.get('genba.dev.googleClientId') || CLIENT_ID;
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
