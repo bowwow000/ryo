@@ -14,5 +14,5 @@ const d=await p.evaluate(()=>{closeNewDialog();doc=newDoc();insertTemplate('artR
 A.deepEqual(d,[true,false,true]);
 // 選ぶ画面: 製品 → メーカー ART。スマホの幅でも横にはみ出さない
 for(const w of [1300,390]){await p.setViewportSize({width:w,height:844});await p.evaluate(()=>{closeNewDialog();tplCls='prod';tplMaker='ART';templateDialog();});await p.waitForTimeout(300);
-  A.equal(await p.locator('#new-dlg input[name=t]').count()>=21,true);A(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await p.screenshot({path:`shots/t75-${w}.png`});}
-console.log('ok');await b.close()})().catch(e=>{console.log(e.message,e.stack.split('\n').find(l=>/t75/.test(l)));process.exit(1)})
+  A.equal(await p.locator('#new-dlg input[name=t]').count()>=21,true);A(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await p.screenshot({path:`shots/t76-${w}.png`});}
+console.log('ok');await b.close()})().catch(e=>{console.log(e.message,e.stack.split('\n').find(l=>/t76/.test(l)));process.exit(1)})
