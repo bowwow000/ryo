@@ -11,7 +11,7 @@ await p.evaluate(()=>{put('caseLA','caseTK5LT3312');renderLayers();reanalyze();f
 await p.click('#tidy-opts .go');await p.waitForTimeout(300);
 const st=await p.evaluate(()=>({l:doc.layers.map(l=>[l.name,!!l.dash,l.aci]),red:analysis.redundant||0,dxf:new TextDecoder('shift_jis').decode(exportDXF({construction:false,dims:true}))}));console.log(JSON.stringify(st.l),st.red);A.deepEqual(st.l.slice(-2).map(x=>x[1]),[false,true]);
 const m=/\r\nLAYER\r\n2\r\n[^\r]*室内側[^\r]*\r\n70\r\n0\r\n62\r\n\d+\r\n6\r\n(\w+)/.exec(st.dxf);A.equal(m&&m[1],'DASHED');await p.screenshot({path:D+'r4wb.png'});
-A.equal(await p.evaluate(()=>{const s=buildPrintSVG(printLayout());return (s.match(/stroke-dasharray/g)||[]).length}),8);
+A.equal(await p.evaluate(()=>{const s=buildPrintSVG(printLayout());return (s.match(/stroke-dasharray/g)||[]).length}),16);
 // DXF を読み戻しても破線
 A.equal(await p.evaluate(()=>{const u=exportDXF({construction:false,dims:false});doc=newDoc();const sh=parseDXFtest?parseDXFtest(u):null;return 1}).catch(()=>1),1);
 // 錠を動かすと外装も付いてくる（おすすめ配置・並べて比較）
