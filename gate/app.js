@@ -1318,7 +1318,7 @@ function itemPane(it, host, opt) {
       const l = memo ? photos : photos.filter((ph) => phStage(ph) === g.v), box = q(`[data-ph="${g.v}"]`);
       q(`[data-cnt="${g.v}"]`).textContent = l.length || '';
       box.innerHTML = l.length
-        ? l.map((ph) => `<button class="ph" data-id="${ph.id}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
+        ? l.map((ph) => `<button class="ph" data-id="${ph.id}"><img src="${objUrl(ph.thumb || ph.blob)}" alt="">${boardOn(ph) ? '<i class="bd-tag">黒板</i>' : ''}${ph.caption ? `<span>${esc(ph.caption)}</span>` : ''}</button>`).join('')
         : `<div class="ph-empty">まだありません</div>`;
       box.querySelectorAll('.ph').forEach((b) => {
         b.onclick = () => openPhoto(photos.find((p) => p.id === b.dataset.id), () => { renderPhotos(); opt.onPhotos?.(); });
@@ -1336,6 +1336,7 @@ function itemPane(it, host, opt) {
         await db.put('photos', {
           id: uid(), itemId: it.id, projectId: it.projectId, blob: full.blob, thumb: th.blob,
           width: full.width, height: full.height, caption: '', stage, createdAt: Date.now(),
+          ...(boardAuto() ? { board: { ...boardAuto(), on: 1 } } : {}),
         });
       }
       it.updatedAt = Date.now();
@@ -1420,6 +1421,70 @@ async function itemMenu(it) {
   if (a === 'delete') removeItem(it);
 }
 
+
+// ============================================================
+// 黒板（写真に重ねて表示するだけ。元の写真はそのまま）
+// ph.board = { on: 1, pos: 'bl'|'br'|'tl'|'tr', size: 's'|'m'|'l' }
+// 中身は扉・現場の情報からその時に作るので、あとで符号や室名を直しても黒板も変わる
+// ============================================================
+const BOARD_POS = [['tl', '↖ 左上'], ['tr', '↗ 右上'], ['bl', '↙ 左下'], ['br', '↘ 右下']];
+const BOARD_SIZE = [['s', '小'], ['m', '中'], ['l', '大']];
+const boardOn = (ph) => !!ph.board?.on;
+async function boardInfo(ph) {
+  const [it, p] = await Promise.all([db.get('items', ph.itemId), db.get('projects', ph.projectId)]);
+  const d0 = new Date(ph.createdAt || Date.now());
+  return [
+    ['工事名', p?.name || ''],
+    ['場所', it?.room || ''],
+    ['符号', it?.code || ''],
+    ['区分', it?.type === 'memo' ? 'メモ' : phStageLabel(ph)],
+    ['日付', `${d0.getFullYear()}年${d0.getMonth() + 1}月${d0.getDate()}日`],
+    ['備考', ph.caption || ''],
+  ];
+}
+function drawBoard(ctx, W, H, ph, rows) {
+  const b = ph.board || {};
+  const f = { s: 0.3, m: 0.4, l: 0.52 }[b.size] || 0.4;
+  const bw = Math.min(W, H * 1.33) * f, rh = bw * 0.105, lw = bw * 0.24, pad = bw * 0.035;
+  const bh = rh * rows.length + pad * 2, m = Math.min(W, H) * 0.025;
+  const x = (b.pos || 'bl')[1] === 'r' ? W - bw - m : m;
+  const y = (b.pos || 'bl')[0] === 't' ? m : H - bh - m;
+  ctx.save();
+  ctx.fillStyle = '#8a6a3d'; ctx.fillRect(x - bw * 0.018, y - bw * 0.018, bw + bw * 0.036, bh + bw * 0.036);  // 木の枠
+  ctx.fillStyle = '#1e5a45'; ctx.fillRect(x, y, bw, bh);
+  ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = Math.max(1, bw * 0.004);
+  const ix = x + pad, iw = bw - pad * 2, iy = y + pad;
+  ctx.strokeRect(ix, iy, iw, rh * rows.length);
+  for (let k = 1; k < rows.length; k++) { ctx.beginPath(); ctx.moveTo(ix, iy + rh * k); ctx.lineTo(ix + iw, iy + rh * k); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(ix + lw, iy); ctx.lineTo(ix + lw, iy + rh * rows.length); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
+  const fs = rh * 0.52;
+  rows.forEach(([label, v], k) => {
+    const cy = iy + rh * k + rh / 2;
+    ctx.font = `bold ${fs}px -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif`;
+    ctx.textAlign = 'center'; ctx.fillText(label, ix + lw / 2, cy);
+    ctx.textAlign = 'left';
+    let t = String(v).replace(/\s*\n\s*/g, ' ');
+    const max = iw - lw - rh * 0.4;
+    while (t && ctx.measureText(t).width > max) t = t.slice(0, -1);
+    if (t !== String(v).replace(/\s*\n\s*/g, ' ')) t = t.slice(0, -1) + '…';
+    ctx.fillText(t, ix + lw + rh * 0.25, cy);
+  });
+  ctx.restore();
+}
+// 黒板入りの画像（共有・報告書用）。黒板なしなら元のまま返す
+async function boardedBlob(ph, blob) {
+  if (!boardOn(ph) || !blob) return blob;
+  const img = await loadImageFromBlob(blob);
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  drawBoard(ctx, c.width, c.height, ph, await boardInfo(ph));
+  return new Promise((res) => c.toBlob((b) => res(b || blob), 'image/jpeg', 0.9));
+}
+const boardAuto = () => { try { return JSON.parse(localStorage.getItem('genba.board.auto') || 'null'); } catch { return null; } };
+
 // ---------- 写真の拡大表示 ----------
 function openPhoto(ph, onChange) {
   const wrap = document.createElement('div');
@@ -1428,10 +1493,19 @@ function openPhoto(ph, onChange) {
     <div class="pv-bar">
       <button class="bar-btn" data-a="close">閉じる</button>
       <div class="pv-date">${fmtDate(ph.createdAt)}</div>
+      <button class="bar-btn" data-a="board">黒板</button>
       <button class="bar-btn" data-a="share">共有</button>
       <button class="bar-btn danger" data-a="del">削除</button>
     </div>
-    <div class="stage pv-stage"><div class="content"><img alt="" draggable="false"></div></div>
+    <div class="stage pv-stage"><div class="content"><img alt="" draggable="false"><canvas class="pv-board"></canvas></div></div>
+    <div class="pv-bd" hidden>
+      <label class="pv-sw"><input type="checkbox" data-b="on" ${boardOn(ph) ? 'checked' : ''}><span>黒板を入れる（写真そのものは変わりません）</span></label>
+      <div class="pv-row"><span>位置</span>${BOARD_POS.map(([v, l]) => `<button data-pos="${v}">${l}</button>`).join('')}</div>
+      <div class="pv-row"><span>大きさ</span>${BOARD_SIZE.map(([v, l]) => `<button data-size="${v}">${l}</button>`).join('')}</div>
+      <div class="pv-row pv-row2"><button data-b="all">この扉の写真すべてを同じにする</button>
+        <label class="pv-sw sm"><input type="checkbox" data-b="auto" ${boardAuto() ? 'checked' : ''}><span>これから撮る写真にも入れる</span></label></div>
+      <div class="pv-note">中身は 工事名・場所（室名）・符号・区分・日付・備考（下のキャプション）。扉の情報を直すと黒板も変わります。</div>
+    </div>
     <div class="pv-cap"><div class="pv-stage-seg">${PH_STAGES.map((g) => `<label><input type="radio" name="pvst" value="${g.v}" ${phStage(ph) === g.v ? 'checked' : ''}><span>${g.label}</span></label>`).join('')}</div>
       <input placeholder="キャプション（例: 丁番取付状況）" value="${esc(ph.caption || '')}"></div>`;
   document.body.appendChild(wrap);
@@ -1443,11 +1517,46 @@ function openPhoto(ph, onChange) {
   }
   const viewer = createViewer($('.pv-stage', wrap), $('.content', wrap), ph.width || 1000, ph.height || 1000, { onTap: () => false });
   let closed = false;
+  // ---- 黒板 ----
+  const bcv = $('.pv-board', wrap), PW = ph.width || 1000, PH = ph.height || 1000;
+  const bscale = Math.min(1, 1600 / Math.max(PW, PH));
+  bcv.width = Math.round(PW * bscale); bcv.height = Math.round(PH * bscale);
+  const boardDirty = { v: false };
+  const drawB = async () => {
+    const ctx = bcv.getContext('2d');
+    ctx.clearRect(0, 0, bcv.width, bcv.height);
+    wrap.querySelectorAll('[data-pos]').forEach((b) => b.classList.toggle('on', (ph.board?.pos || 'bl') === b.dataset.pos));
+    wrap.querySelectorAll('[data-size]').forEach((b) => b.classList.toggle('on', (ph.board?.size || 'm') === b.dataset.size));
+    if (!boardOn(ph)) return;
+    const rows = await boardInfo({ ...ph, caption: $('.pv-cap input:not([type=radio])', wrap).value.trim(), stage: $('[name=pvst]:checked', wrap)?.value || ph.stage });
+    drawBoard(ctx, bcv.width, bcv.height, ph, rows);
+  };
+  const setBoard = (o) => { ph.board = { pos: 'bl', size: 'm', ...(ph.board || {}), ...o }; boardDirty.v = true; drawB(); };
+  drawB();
+  $('.pv-cap', wrap).addEventListener('input', () => boardOn(ph) && drawB());
+  $('.pv-cap', wrap).addEventListener('change', () => boardOn(ph) && drawB());
+  $('.pv-bd', wrap).addEventListener('click', async (e) => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.pos) setBoard({ pos: t.dataset.pos, on: 1 });
+    if (t.dataset.size) setBoard({ size: t.dataset.size, on: 1 });
+    if (t.dataset.b === 'all') {
+      const l = await db.by('photos', 'itemId', ph.itemId);
+      for (const x of l) if (x.id !== ph.id) { x.board = { ...(ph.board || {}), on: boardOn(ph) ? 1 : 0 }; x.updatedAt = Date.now(); await db.put('photos', x); }
+      toast(`この扉の写真 ${l.length} 枚を同じにしました`);
+      onChange?.();
+    }
+    $('[data-b=on]', wrap).checked = boardOn(ph);
+  });
+  $('[data-b=on]', wrap).addEventListener('change', (e) => setBoard({ on: e.target.checked ? 1 : 0 }));
+  $('[data-b=auto]', wrap).addEventListener('change', (e) => {
+    if (e.target.checked) localStorage.setItem('genba.board.auto', JSON.stringify({ pos: ph.board?.pos || 'bl', size: ph.board?.size || 'm' }));
+    else localStorage.removeItem('genba.board.auto');
+  });
   const close = async () => {
     if (closed) return;
     closed = true;
     const cap = $('.pv-cap input:not([type=radio])', wrap).value.trim(), st = $('[name=pvst]:checked', wrap)?.value || phStage(ph);
-    if (cap !== (ph.caption || '') || st !== phStage(ph)) { ph.caption = cap; ph.stage = st; ph.updatedAt = Date.now(); await db.put('photos', ph); onChange?.(); }
+    if (cap !== (ph.caption || '') || st !== phStage(ph) || boardDirty.v) { ph.caption = cap; ph.stage = st; ph.updatedAt = Date.now(); await db.put('photos', ph); onChange?.(); }
     URL.revokeObjectURL(url);
     wrap.remove();
   };
@@ -1455,7 +1564,16 @@ function openPhoto(ph, onChange) {
   wrap.addEventListener('click', async (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'close') close();
-    if (a === 'share') shareOrDownload(await photoBlob(ph), `photo_${ph.id.slice(0, 8)}.jpg`);
+    if (a === 'board') { const el = $('.pv-bd', wrap); el.hidden = !el.hidden; if (!el.hidden && !boardOn(ph)) { setBoard({ on: 1 }); $('[data-b=on]', wrap).checked = true; } requestAnimationFrame(() => viewer.fit()); }
+    if (a === 'share') {
+      let blob = await photoBlob(ph);
+      if (boardOn(ph)) {
+        const c = await actionSheet('共有する写真', [{ label: '黒板入りで共有', value: 'b' }, { label: '元の写真のまま共有', value: 'o' }]);
+        if (!c) return;
+        if (c === 'b') blob = await boardedBlob({ ...ph, caption: $('.pv-cap input:not([type=radio])', wrap).value.trim() }, blob);
+      }
+      shareOrDownload(blob, `photo_${ph.id.slice(0, 8)}.jpg`);
+    }
     if (a === 'del') {
       if (!(await confirmSheet('この写真を削除します'))) return;
       await db.del('photos', ph.id);
@@ -1602,7 +1720,7 @@ async function buildReportPdf(p, drawings, opts) {
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
       STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMark, loadImageFromBlob,
-      photosOf: async (itemId) => { const l = sortPhotos(await db.by('photos', 'itemId', itemId)); for (const ph of l) if (!ph.blob) ph.blob = await photoBlob(ph, true); return l; },
+      photosOf: async (itemId) => { const l = sortPhotos(await db.by('photos', 'itemId', itemId)); for (const ph of l) { if (!ph.blob) ph.blob = await photoBlob(ph, true); if (boardOn(ph)) ph.blob = await boardedBlob(ph, ph.blob); } return l; },
       phStageLabel,
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
     toast('', 1);

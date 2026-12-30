@@ -418,5 +418,19 @@ body.nolog #bar { padding-bottom: 30px; }
   .dpanel { top: 0; left: auto; width: min(420px, 45vw); border-top: 0; border-left: 1px solid var(--line); box-shadow: -4px 0 14px rgba(0,0,0,.12); }
 }
 .check-row { flex-direction: row !important; align-items: center; gap: 8px; }
-.check-row input { width: 20px; height: 20px; margin: 0; flex: none; }
+.check-row input { width: 20px; height: 20px; margin: 0; flex: none; -webkit-appearance: checkbox; appearance: auto; padding: 0; }
 .r-pin .cmt { font-size: 8px; }
+
+/* ---------- 黒板 ---------- */
+.pv-board { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pv-bd { background: #1c1c1e; color: #fff; padding: 10px 12px 4px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.pv-sw { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.pv-sw input { width: 20px; height: 20px; margin: 0; -webkit-appearance: checkbox; appearance: auto; padding: 0; flex: none; }
+.pv-sw.sm { font-weight: 400; font-size: 13px; }
+.pv-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pv-row > span { width: 48px; color: #aaa; font-size: 13px; }
+.pv-row button { background: rgba(255,255,255,.15); color: #fff; border-radius: 8px; padding: 7px 12px; font-size: 14px; font-weight: 600; }
+.pv-row button.on { background: var(--accent); }
+.pv-row2 { justify-content: space-between; }
+.pv-note { color: #999; font-size: 12px; }
+.ph .bd-tag { position: absolute; top: 4px; left: 4px; background: #1e5a45; color: #fff; font-style: normal; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; border: 1px solid #8a6a3d; }
