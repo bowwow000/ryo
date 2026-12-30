@@ -6,7 +6,7 @@
 //   座標: 扉の先端が x = 0、前の錠の下端が y = 0。先端が右の扉は、錠の軸が負の側
 // ============================================================
 const KJ_KEY = IS_PREVIEW ? 'sketchcad.preview.kokan' : 'sketchcad.kokan', KJ_3D = KJ_KEY + '3d';
-let kj3dOn = () => typeof EDITION === 'undefined' || EDITION !== '2d';
+const kj3dOn = () => EDITION !== '2d';
 const kjSteps = () => [0, 1, 2, 3, 4].filter((i) => i !== 3 || kj3dOn()), kjNext = (d) => { const l = kjSteps(); return l[l.indexOf(kj.i) + d]; };   // 使う画面
 const KJ_STEP = ['今の扉', '新しい錠', '加工とエスカ', '3D で確認', '出力'], KJ_ESC = '#13804a';
 let kj = null, kjBox = null, kjMore = false, kjCalc = null;

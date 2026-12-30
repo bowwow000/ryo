@@ -14,6 +14,7 @@ function handStore(run) {
 }
 // 知らせが to（'../cad3d/' など）あてなら、ファイルを置いて leave() で移る。自分あてなら false
 async function launchPass(q, to, leave) {
+  if (EDITION && to !== './') return false;   // 片方だけの一式（geom.js の EDITION）には、渡す先がない
   const path = new URL(to, location.href).pathname;
   if (!q.targetURL || new URL(q.targetURL).pathname !== path) return false;
   const files = [];

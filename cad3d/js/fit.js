@@ -570,7 +570,7 @@ function renderPanel(checks) {
       ${p.face === 'free' ? '' : `${p.cyl ? '' : `<div class="row"><span>合わせる</span><select data-align="${i}"><option value="none">中央に置く</option>${hs.map((h, j) => (h.csk || (h.d < 20 && j !== p.hole && hs.some((q) => q.d >= 20)) ? '' : roles.map(([a, l]) => `<option value="${a}:${j}" ${p.align === a && p.hole === j ? 'selected' : ''}>${l} ← ${esc(h.label)}（高さ ${fmtNum(h.y, 1)}）</option>`).join(''))).join('')}</select></div>`}
       ${num(k + '.dx', 'ずらす 横（＋で先端へ）')}${num(k + '.dy', 'ずらす 高さ')}`}
       ${p.memo ? `<p class="note">${p.memo.includes('【') ? '' : '※ '}${esc(p.memo).replace(/【[^】]*】/, (m) => `<i class="est${m === EST_HEAD.要実測 ? ' need' : ''}">${m.slice(1, -1)}</i> `)}</p>` : ''}</div>`; }).join('')}
-    <div class="btns"><button class="primary" data-act="tpl">＋ テンプレートから</button><button class="primary" data-act="from3d">＋ 3D のモデルから</button><button data-act="tabs">＋ 2D の図面から</button><button data-act="dxf">＋ DXF</button></div>
+    <div class="btns"><button class="primary" data-act="tpl">＋ テンプレートから</button><button class="primary" data-act="from3d">＋ 3D のモデルから</button>${EDITION ? '' : '<button data-act="tabs">＋ 2D の図面から</button>'}<button data-act="dxf">＋ DXF</button></div>
   </section>
   <section><h3>取付の確認</h3>
     ${checks.length ? `<ul class="checks">${checks.map((c) => `<li class="${c.k}">${esc(c.s)}</li>`).join('')}</ul>` : '<p class="note">扉に付けた板がありません。</p>'}

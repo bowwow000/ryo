@@ -15,7 +15,7 @@ const d=await p.evaluate(()=>{const l=findLocks();return{n:l.length,dir:l.map(v=
 // 途中の内容が残る。開き直すと最後の画面から
 await p.evaluate(()=>kokanStart());A.equal(await p.textContent('#kokan nav .on'),'5. 出力');await p.keyboard.press('Escape');A.equal(await p.locator('#kokan').count(),0);
 // 3D がない一式: 4 画面で最後まで
-await p.evaluate(()=>{kj3dOn=()=>false;kokanStart()});A.equal(await p.locator('#kokan nav button').count(),4);await go(2);A((await p.textContent('.foot .go')).includes('出力'));await p.click('.foot .go');A.equal(await p.textContent('#kokan nav .on'),'4. 出力');
+await p.route('**/cad/',async r=>{const v=await r.fetch();await r.fulfill({response:v,body:(await v.text()).replace('<html','<html data-edition="2d"')})});await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(400);A.equal(await p.evaluate(()=>EDITION),'2d');await p.evaluate(()=>kokanStart());A.equal(await p.locator('#kokan nav button').count(),4);await go(2);A((await p.textContent('.foot .go')).includes('出力'));await p.click('.foot .go');A.equal(await p.textContent('#kokan nav .on'),'4. 出力');
 // スマホ
 await p.setViewportSize({width:390,height:780});for(const i of [0,1,2,4]){await go(i);A(await p.evaluate(()=>document.documentElement.scrollWidth<=390&&document.querySelector('#kokan').scrollWidth<=390),'横はみ出し '+i);await p.waitForTimeout(100);await shot('kjm'+i)}
 console.log('ok');await b.close()})().catch(e=>{console.log('FAIL',e.stack);process.exit(1)})

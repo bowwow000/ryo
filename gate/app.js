@@ -1,6 +1,7 @@
 import * as db from './db.js';
 import * as cloud from './cloud.js';
 import { makeReportPdf } from './report-pdf.js';
+import { dayReportDialog } from './day-report.js';
 
 // ============================================================
 // 設定
@@ -828,6 +829,7 @@ async function projectMenu(p) {
       ? [{ label: `☁ ${cl?.name} のフォルダを開く${cl?.canShare ? '（共有設定）' : ''}`, value: 'odopen' }, { label: '☁ 今すぐ同期', value: 'sync' }, { label: '☁ この端末の写真の容量を空ける', value: 'free' }]
       : [{ label: cloud.providers().length > 1 ? '☁ クラウドに保存' : '☁ OneDrive に保存（チームで共有）', value: 'link' }]),
     { label: '📄 報告書PDFを作成', value: 'pdf' },
+    { label: '📝 作業報告書（日報）を作成', value: 'day' },
     { label: '写真付きレポートを画面で見る', value: 'report' },
     { label: '一覧をCSVで出力', value: 'csv' },
     { label: 'この現場をバックアップ', value: 'backup' },
@@ -858,6 +860,7 @@ async function projectMenu(p) {
     route();
   }
   if (a === 'pdf') reportPdfDialog(p);
+  if (a === 'day') dayReportDialog(p, TOOLS);
   if (a === 'report') go(`#/r/${p.id}`);
   if (a === 'csv') exportCsv(p);
   if (a === 'backup') exportBackup(p);
@@ -2162,6 +2165,21 @@ async function reportPdfDialog(p) {
   });
 }
 
+// できた PDF を見る・送る。small = 元の写真を取ってこられず、小さい見本で入れた枚数
+async function pdfDone(blob, name, pageCount, small) {
+  const mb = (blob.size / 1024 / 1024).toFixed(1);
+  const a = await actionSheet(`PDFができました（${pageCount} ページ・${mb}MB）${small ? `　※ 元の写真を取ってこられなかった ${small} 枚は、小さい写真で入っています（電波のある所で作り直すと、きれいに入ります）` : ''}`, [
+    { label: 'プレビュー', value: 'view' },
+    { label: '保存・共有（メール・ファイル・AirDrop など）', value: 'share' },
+  ]);
+  if (a === 'view') {
+    const url = URL.createObjectURL(blob);
+    window.open(url, '_blank') || location.assign(url);
+    setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+  }
+  if (a === 'share') shareOrDownload(blob, name);
+}
+
 async function buildReportPdf(p, drawings, opts) {
   const filter = REPORT_FILTERS.find((f) => f.v === opts.filter) || REPORT_FILTERS[0];
   const [allItems, photos] = await Promise.all([db.by('items', 'projectId', p.id), db.by('photos', 'projectId', p.id)]);
@@ -2196,17 +2214,7 @@ async function buildReportPdf(p, drawings, opts) {
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
     toast('', 1);
     const name = `${p.name}_${opts.title}_${dateStamp()}.pdf`;
-    const mb = (blob.size / 1024 / 1024).toFixed(1);
-    const a = await actionSheet(`PDFができました（${pageCount} ページ・${mb}MB）${small ? `　※ 元の写真を取ってこられなかった ${small} 枚は、小さい写真で入っています（電波のある所で作り直すと、きれいに入ります）` : ''}`, [
-      { label: 'プレビュー', value: 'view' },
-      { label: '保存・共有（メール・ファイル・AirDrop など）', value: 'share' },
-    ]);
-    if (a === 'view') {
-      const url = URL.createObjectURL(blob);
-      window.open(url, '_blank') || location.assign(url);
-      setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
-    }
-    if (a === 'share') shareOrDownload(blob, name);
+    await pdfDone(blob, name, pageCount, small);
   } catch (e) {
     console.error(e);
     toast(`PDFを作成できませんでした: ${e.message}`, 6000);
@@ -2216,6 +2224,11 @@ async function buildReportPdf(p, drawings, opts) {
 // ============================================================
 // 出力（CSV / バックアップ）
 // ============================================================
+// 作業報告書（day-report.js）に渡す道具
+const TOOLS = {
+  esc, natural, ymd, noCode, openSheet, toast, isDoor, isWork, isMemo, isLog, logDay, logRes, logAct, statusOf, sortPhotos, phStageLabel, loadImageFromBlob, pdfDone,
+  photoFor: async (ph) => { const b = await photoBlob(ph, true); return { blob: await boardedBlob(ph, b), small: !ph.blob && b === ph.thumb }; },
+};
 async function exportCsv(p) {
   const [drawings, allItems, photos] = await Promise.all([
     db.by('drawings', 'projectId', p.id), db.by('items', 'projectId', p.id), db.by('photos', 'projectId', p.id),
