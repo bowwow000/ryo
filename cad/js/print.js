@@ -178,9 +178,13 @@ function printDrawing(L = printLayout()) {
   toast(`印刷: ${L.label}${L.pick ? '（選択中の図形だけ）' : L.auto ? '（図枠がないので図形が収まる縮尺で）' : ''}。印刷の画面で「倍率: 100%（実際のサイズ）」「余白: なし」にしてください`);
 }
 // 紙 1 枚の SVG（w×h mm）を、見えない iframe から印刷する
-function printSheet(svg, w, h, title, wait = 100) {
+const printSheet = (svg, w, h, title, wait) => printPages([{ svg, w, h }], title, wait);
+// 何枚かをまとめて印刷する。list = [{ svg, w, h }]。縦と横が混ざるときは、紙ごとに向きを変える（できないブラウザでは、1 枚目の向きに回して入れる）
+function printPages(list, title, wait = 100) {
+  const { w, h } = list[0], mix = list.some((p) => p.w !== w), name = mix && CSS.supports('page', 'p0');
+  const svg = !mix ? list.map((p) => p.svg).join('') : list.map((p, i) => (name ? `<div style="page:p${i}">${p.svg}</div>` : p.w === w ? p.svg : `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}"><g transform="translate(${w} 0) rotate(90)">${p.svg.replace(/width="([\d.]+)mm" height="([\d.]+)mm"/, 'width="$1" height="$2"')}</g></svg>`)).join('');
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escHtml(title)}</title>
-<style>@page { size: ${w}mm ${h}mm; margin: 0 } html, body { margin: 0; padding: 0 } svg { display: block; -webkit-print-color-adjust: exact; print-color-adjust: exact }</style>
+<style>@page { size: ${w}mm ${h}mm; margin: 0 }${name ? list.map((p, i) => ` @page p${i} { size: ${p.w}mm ${p.h}mm; margin: 0 }`).join('') : ''} html, body { margin: 0; padding: 0 } svg { display: block; -webkit-print-color-adjust: exact; print-color-adjust: exact }</style>
 </head><body>${svg}</body></html>`;
   const old = document.getElementById('print-frame'); if (old) old.remove();
   const f = document.createElement('iframe');
