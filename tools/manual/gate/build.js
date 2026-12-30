@@ -139,19 +139,20 @@ const pages = [
     ], '<div class="note">OneDrive の現場では、ほかの機器で撮った写真は、まず小さい見本だけが入ります。開いたときに元の写真を取ってきます（電波が必要）。</div>')),
 
   page('写真に黒板を入れる', '写真を開いて「黒板」を押すと入ります。元の写真はそのままです。',
-    `<div class="row2">${tab('10b_board', '「黒板」を押したところ（白）', 128)}${tab('10c_share', '緑の黒板で「共有」を押したところ', 128)}</div>
+    `<div class="row2">${tab('10b_board', '白の黒板（最初はこちら）', 112)}${tab('10c_share', '「黒板（緑）」に切り替えて「共有」を押したところ', 112)}
+      <div class="bdcmp"><figure><img src="${shot('10d_white')}"><figcaption>白（最初）</figcaption></figure><figure><img src="${shot('10e_green')}"><figcaption>黒板（緑）</figcaption></figure></div></div>
     ${ex([
       [1, '黒板', '押すと黒板が入り、設定が開く。もう一度押すと設定だけ閉じる'],
       [2, '黒板を入れる', 'チェックを外すと、いつでも元の写真に戻る'],
       [3, '位置', '左上・右上・左下・右下'],
-      [4, '色', '白か、緑の黒板'],
+      [4, '色（白・緑）', '最初は白。「黒板（緑）」を押すと緑の黒板に、「白」で白に戻る。写真ごとに選べる'],
       [5, '大きさ', '小・中・大'],
       [6, 'この扉の写真すべてを同じにする', '同じ扉の写真の黒板をそろえる'],
-      [7, 'これから撮る写真にも入れる', '次から付ける写真に、同じ設定で入る'],
+      [7, 'これから撮る写真にも入れる', '次から付ける写真に、同じ位置・色・大きさで入る'],
       [8, '黒板入りで共有', '黒板を写し込んだ写真を送る'],
       [9, '元の写真のまま共有', '黒板なしで送る'],
     ], 'cols3')}
-    <div class="note">中身は、工事名・場所（室名）・符号・区分・日付・備考（キャプション）。扉の情報から自動で入り、あとで直すと黒板も変わります。黒板を入れた写真は、報告書 PDF にも黒板入りで出ます。</div>`),
+    <div class="note">中身は、工事名・場所（室名）・符号・区分・日付・備考（キャプション）。扉の情報から自動で入り、あとで直すと黒板も変わります。黒板を入れた写真は、報告書 PDF にも黒板入りで出ます。扉の画面の写真には「黒板」の印が付き、印の色（白・緑）で黒板の色が分かります。</div>`),
 
   page('便利な操作', '同じ扉が続くときの複製と、図面の並べ替え。',
     `<div class="row2">${tab('09_itemmenu', '扉の画面の「⋯」', 128)}${tab('11_drawingmenu', '図面の「⋯」', 128, [[1, 2], [2, 3], [3, 4], [4, 5]])}</div>
@@ -254,6 +255,9 @@ const pages = [
 
 const css = fs.readFileSync(path.join(__dirname, 'base.css'), 'utf8') + `
 .ex.cols3 { columns: 3; column-gap: 8mm; }
+.bdcmp { width: 38mm; flex: none; display: flex; flex-direction: column; gap: 3mm; }
+.bdcmp figure { margin: 0; }
+.bdcmp img { width: 100%; border: 0.5pt solid #999; border-radius: 1.5mm; display: block; }
 .ex.cols3 li { break-inside: avoid; }
 .tab { margin: 0; flex: none; }
 .tab .scr { position: relative; border: 2.2mm solid #222; border-radius: 4mm; overflow: hidden; background: #000; }

@@ -159,7 +159,15 @@ async function mockGraph(ctx) {
   // 写真に黒板を入れる
   await pg.click('[data-a=board]');
   await shot('10b_board', [['[data-a=board]', 1, 'b'], ['[data-b=on]', 2, 'l'], ['[data-pos=br]', 3, 'r'], ['[data-style=green]', 4, 'r'], ['[data-size=l]', 5, 'r'], ['[data-b=all]', 6, 'a'], ['.pv-sw.sm', 7, 'l']], 700);
+  // 黒板の部分だけを大きく（白・緑の見比べ用）
+  const boardCrop = async (name, right) => {
+    const bx = await pg.locator('.pv-board').boundingBox();
+    const w = bx.width * 0.5, h = bx.height * 0.36;
+    await pg.screenshot({ path: S(name), clip: { x: right ? bx.x + bx.width - w : bx.x, y: bx.y + bx.height - h, width: w, height: h } });
+  };
+  await boardCrop('10d_white', false);
   await pg.click('[data-style=green]'); await pg.click('[data-pos=br]'); await pg.waitForTimeout(300);
+  await boardCrop('10e_green', true);
   await pg.click('[data-a=share]');
   await shot('10c_share', [['.sheet-btn:has-text("黒板入り")', 8, 'in'], ['.sheet-btn:has-text("元の写真")', 9, 'in']], 500);
   await pg.click('.sheet-btn.cancel'); await pg.waitForTimeout(300);
