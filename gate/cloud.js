@@ -48,7 +48,7 @@ const goodsClean = (l) => l.filter((g) => g && typeof g === 'object' && typeof g
   ...Object.fromEntries(Object.entries(GOOD_LEN).map(([k, n]) => [k, String(g[k] ?? '').slice(0, n)])), u: String(g.u || `g${i}`).slice(0, 40), k: Math.min(999, Math.max(1, Math.round(+g.k) || 1)),
 }));
 // 2 人が同じ扉の商品を直したとき: 品ごとに合わせる（同じ品を 2 人とも直したときだけ、あとから直した方）
-function goodsMerge(L, B, R, newerLocal) {
+export function goodsMerge(L, B, R, newerLocal) {
   const by = (l) => new Map((Array.isArray(l) ? l : []).map((g) => [g.u, g])), l = by(L), b = by(B), r = by(R), out = [];
   for (const u of new Set([...r.keys(), ...l.keys()])) {
     const a = J(l.get(u)), o = J(b.get(u)), c = J(r.get(u)), g = a === o ? r.get(u) : c === o || newerLocal ? l.get(u) : r.get(u);
@@ -313,7 +313,7 @@ async function syncProject(pid) {
     }
     const res = await S.upload(c.driveId, folder, name, new Blob([J(body)], { type: 'application/json' }), 'application/json', { id: f?.id, etag: rec._etag });
     names[s].set(name, { ...(f || {}), id: res.id, name, eTag: res.eTag });
-    await db.patchRaw(s, id, (cur) => {
+    const kept = await db.patchRaw(s, id, (cur) => {
       if (!cur) return null;
       const same = cur._mtime === rec._mtime;   // 送っている間に画面で直されていない
       let next;
@@ -334,6 +334,8 @@ async function syncProject(pid) {
       next._base = J(body);
       return next;
     });
+    // 送っている間に、この端末で消された: 保存先に置いたばかりのものも消す（置いたままだと、次の同期で戻ってきてしまう）
+    if (!kept) { await db.putRaw('tombstones', { id, store: s, projectId: pid, etag: res.eTag, at: Date.now() }); again = true; return; }
     if (merged) changed = true;
   };
   await send('projects', pid);

@@ -19,6 +19,7 @@ function findLocks() {
     }
     if (tip === null) tip = best.x - q.bs;
     else if (best.tip !== undefined && Math.abs(Math.abs(best.x - tip) - q.bs) > 0.5) q = { ...q, bs: +Math.abs(best.x - tip).toFixed(1) };   // 取り込んだ図のバックセット
+    if (!t.read && q.sets) { const bs = Math.abs(best.x - tip), v = q.sets.find((s) => Math.abs(s[0] - bs) < 0.5); if (v && v[0] !== q.bs) q = caseVariant(t, v[0]).lock; }   // バックセット違いは、その奥行き・デッドの出・トロヨケの深さで
     out.push({ id: l.id, layer: l.name, t, q, x: best.x, y: best.y, tip, short: l.name.replace(/^(MIWA|GOAL) /, '').replace(/ ケース/, '') });
   }
   return out;
@@ -154,7 +155,9 @@ function escFit(t, old, neu) {
 function recommendEsc(old, neu) {
   // 名前か、説明の「…用」に新しい錠の名前がある品を先に
   const key = neu.short.replace(/ .*/, '').replace(/^6(?=[A-Z])/, ''), named = (t) => (new RegExp(`(^|[^A-Z0-9])${key.replace(/[^\w]/g, '\\$&')}([^A-Z0-9]|$)`).test(t.name.replace(/^(NLS|JL|MIWA|GOAL) /, '') + ' ' + (/^[^。]*用/.exec(t.memo || '') || [''])[0]) ? 1 : 0);
-  return TEMPLATES.filter((t) => t.kind === 'エスカッション').map((t) => { try { return escFit(t, old, neu); } catch (e) { console.error(e); return null; } }).filter(Boolean)
+  // 「A→B」という品名の板は B に付ける板。新しい錠が B でなければ、「そのまま合いそう」には入れない
+  const aim = (t) => { const m = /→\s*([A-Z][A-Z0-9]*(?:・[A-Z][A-Z0-9]*)*)/.exec(t.name); return m && !m[1].split('・').some((v) => key.startsWith(v)) ? m[1] : ''; };
+  return TEMPLATES.filter((t) => t.kind === 'エスカッション').map((t) => { try { const r = escFit(t, old, neu), a = r && aim(t); return a ? { ...r, rank: Math.max(r.rank, 2), care: [...r.care, `品名は ${a} 用の板`] } : r; } catch (e) { console.error(e); return null; } }).filter(Boolean)
     .sort((a, b) => a.rank - b.rank || named(b.t) - named(a.t) || a.cost - b.cost || a.area - b.area);
 }
 

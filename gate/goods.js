@@ -122,6 +122,12 @@ export function goodsTotal(doors) {
   const at = (g) => BY.get(g.id)?.tab ?? OWN;
   return [...m.values()].sort((a, b) => at(a.g) - at(b.g) || (goodName(a.g) < goodName(b.g) ? -1 : 1));
 }
+// 報告書 PDF 用: 現場全体の合計を、表の行（文字だけ）にする
+export const goodsRows = (doors, noCode) => goodsTotal(doors).map((r) => ({
+  name: [useOf(r.g) && `【${useOf(r.g)}】`, goodName(r.g)].filter(Boolean).join(' '), spec: [spec(r.g), r.g.code].filter(Boolean).join('\n'),
+  swing: [...r.swings.values()].map((v) => `${v.o ? v.o.text.replace('室外から見て、', '') : '向き 未定'} ×${v.n}`).join('\n'),
+  doors: r.doors.map((i) => i.code || noCode(i)).join('、'), n: String(r.n),
+}));
 export function goodsListSheet(p, doors, x) {
   const { esc } = x, l = goodsTotal(doors), code = (i) => i.code || x.noCode(i), none = doors.filter((i) => !goodsOf(i).length);
   const s = x.openSheet(`<div class="g-head"><button type="button" class="g-back"></button><b>使う商品の一覧</b><button type="button" data-x aria-label="閉じる">✕</button></div><div class="g-body"><p class="g-site">${esc(p.name)}</p>

@@ -109,7 +109,9 @@ function sideTable(old, neu) {
   const st = (q) => [q.front.H - q.strike.down - q.strike.H, q.front.H - q.strike.down];
   if (a.strike && b.strike) span('ストライク', st(a), st(b));
   span('フロント', [0, a.front.H], [0, b.front.H]); put('フロントの幅', n(a.front.W), n(b.front.W), '');
-  span('ケース', [a.case.y0, a.case.y1], [b.case.y0, b.case.y1]); put('ケースの厚み', n(a.case.t), n(b.case.t), ''); put('バックセット', n(a.bs), n(b.bs), '');
+  const bore = (q) => (q.case.bore ? `丸穴 φ${n(q.case.t)}` : null);   // 円筒錠は、先端に丸い穴を 1 つあける
+  if (bore(a) || bore(b)) put(bore(a) && bore(b) ? '先端の穴' : 'ケースの長さ', bore(a) || n(a.case.y1 - a.case.y0), bore(b) || n(b.case.y1 - b.case.y0), `芯 ${ud((b.case.y0 + b.case.y1) / 2 + dy - (a.case.y0 + a.case.y1) / 2)}`); else span('ケース', [a.case.y0, a.case.y1], [b.case.y0, b.case.y1]);
+  put('ケースの厚み', bore(a) ? '—' : n(a.case.t), bore(b) ? '—' : n(b.case.t), ''); put('バックセット', n(a.bs), n(b.bs), '');
   const mb = new Map(placeMarks(neu)); for (const [t, h] of placeMarks(old)) if (/ハンドル|シリンダー|デッド/.test(t) && mb.has(t)) put(t, '', '', ud(mb.get(t) + dy - h));
   return `<table class="side-tbl"><tr><th></th><th>前</th><th>新</th><th>新しい方の位置</th></tr>${rows.join('')}</table>`;
 }

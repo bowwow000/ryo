@@ -2,7 +2,7 @@ import * as db from './db.js';
 import * as cloud from './cloud.js';
 import { makeReportPdf, NOTICE } from './report-pdf.js';
 import { dayReportDialog } from './day-report.js';
-import { goodsText, goodsCards, goodsSheet, goodsListSheet, ownGoods } from './goods.js';
+import { goodsText, goodsCards, goodsSheet, goodsListSheet, ownGoods, goodsRows } from './goods.js';
 import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote } from './swing.js';
 
 // ============================================================
@@ -11,8 +11,8 @@ import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.46.0';
-const APP_AT = '202612301545';
+const APP_VER = '0.47.0';
+const APP_AT = '202612301640';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -1346,8 +1346,13 @@ async function viewDrawing(id, q, stale) {
         renderPins();
         (async () => {
           // 枠で開いている項目なら、枠の方の入力も消さないように、保存してから位置だけ直す
-          if (pid === paneId && pane) { pane.flush(); Object.assign(pane.it, { lx: it.lx, ly: it.ly, updatedAt: it.updatedAt }); if (near) { delete pane.it.lx; delete pane.it.ly; } await db.put('items', pane.it); }
-          else await db.put('items', it);
+          if (pid === paneId && pane) { pane.flush(); Object.assign(pane.it, { lx: it.lx, ly: it.ly, updatedAt: it.updatedAt }); if (near) { delete pane.it.lx; delete pane.it.ly; } await pane.write(); }
+          else {
+            // 位置だけを書く（その間に届いた、ほかの端末の直しを消さない）
+            const cur = await db.get('items', pid); if (!cur) return;
+            Object.assign(cur, { lx: it.lx, ly: it.ly, updatedAt: it.updatedAt }); if (near) { delete cur.lx; delete cur.ly; }
+            await db.put('items', cur);
+          }
         })();
         toast(near ? '元の位置に戻しました（線なし）' : '位置を変えました（元の位置の近くで離すと線なしに戻ります）', 2500);
       } else renderPins();
@@ -1359,9 +1364,10 @@ async function viewDrawing(id, q, stale) {
           const mid = moveId;
           const it = (mid === paneId && pane?.it) || items.find((i) => i.id === mid) || (await db.get('items', mid));
           if (!it) return;
-          if (mid === paneId) pane.flush();
-          Object.assign(it, { x: nx, y: ny, drawingId: d.id, updatedAt: Date.now() });
-          await db.put('items', it);
+          const pos = { x: nx, y: ny, drawingId: d.id, updatedAt: Date.now() };
+          Object.assign(it, pos);
+          if (mid === paneId && pane) { pane.flush(); await pane.write(); }
+          else { const cur = await db.get('items', mid); if (!cur) return; await db.put('items', Object.assign(cur, pos)); }
           toast('位置を変更しました');
           if (moveLocal) {
             moveId = null; moveLocal = false; $('#hint').hidden = true;
@@ -1763,12 +1769,57 @@ function itemPane(it, host, opt) {
 
   const renderPhotos = photoArea(host, it.id, it.projectId, stages, {
     stageOf: memo ? () => 'other' : phStage, what: dev ? '機器' : memo ? 'メモ' : '扉', stale: opt.stale, onChange: opt.onPhotos,
-    onAdd: async () => { it.updatedAt = Date.now(); await db.put('items', it); },
+    onAdd: async () => { it.updatedAt = Date.now(); await write(); },
   });
 
   // ---- 入力（自動保存） ----
   const form = q('form');
   let timer = null;
+  // この画面を開いている間に、ほかの端末の直しが届くことがある。画面が持っている写し（it）を丸ごと書くと、その直しを消してしまうので、
+  // 「この画面で変えた欄」だけを、保存してある今の中身に書く。snap = 最後に保存してある中身とそろえたときの写し
+  const J = JSON.stringify, copy = (v) => (v === undefined ? undefined : JSON.parse(J(v)));
+  const pub = (o) => Object.keys(o).filter((k) => k[0] !== '_' && k !== 'id');
+  const eq = (k, a, b) => (k === 'status' ? (a || 'todo') === (b || 'todo') : J(a ?? '') === J(b ?? ''));
+  let snap = copy(it), chain = Promise.resolve();
+  const setField = (f, v) => {
+    const el = form.elements[f.k]; if (!el) return;
+    if (f.check) el.checked = !!v; else if (f.status) el.value = v || 'todo'; else if (f.models) el.innerHTML = modelOptions(it);
+    else if (el.tagName === 'SELECT') setSelect(el, String(v ?? '')); else el.value = v ?? '';
+  };
+  // 保存してある中身（cur）のうち、ほかの端末が変えた欄を、この画面にも入れる。この画面で直している最中の欄は、そのまま。入れたら true
+  const adopt = (cur) => {
+    const fd = new FormData(form); let n = 0;
+    for (const k of new Set([...pub(cur), ...pub(snap)])) {
+      if (J(cur[k]) === J(snap[k])) continue;
+      const f = fields.find((x) => x.k === k && !x.doors && !x.swing);
+      if ((f && !eq(k, String(fd.get(k) ?? '').trim(), typeof snap[k] === 'string' ? snap[k].trim() : snap[k])) || !eq(k, it[k], snap[k])) continue;
+      if (cur[k] === undefined) { delete it[k]; delete snap[k]; } else { it[k] = copy(cur[k]); snap[k] = copy(cur[k]); }
+      if (f) setField(f, it[k]);
+      if (k !== 'updatedAt') n++;
+    }
+    for (const k of Object.keys(cur)) if (k[0] === '_') it[k] = cur[k];
+    if (n && host.isConnected) {
+      if (dev) form.model.innerHTML = modelOptions(it);
+      renderSwing(); renderGoods();
+      q('[data-upd]').textContent = fmtDate(it.updatedAt);
+      const t = q('[data-title]'); if (t) t.textContent = name();
+    }
+    return n > 0;
+  };
+  // 書くのは順番に 1 つずつ。消された項目には書かない（よみがえらせない）
+  const write = () => (chain = chain.then(async () => {
+    const cur = await db.get('items', it.id);
+    if (!cur) return;
+    const mine = [...new Set([...pub(it), ...pub(snap)])].filter((k) => !eq(k, it[k], snap[k]));
+    for (const k of mine) {
+      if (k === 'goods') cur.goods = cloud.goodsMerge(it.goods, snap.goods, cur.goods, true);   // 商品は 1 品ずつ合わせる
+      else if (it[k] === undefined) delete cur[k]; else cur[k] = it[k];
+    }
+    await db.put('items', cur);
+    for (const k of mine) { if (cur[k] === undefined) { delete it[k]; delete snap[k]; } else { it[k] = copy(cur[k]); snap[k] = copy(cur[k]); } }
+    if (mine.includes('goods') && host.isConnected) renderGoods();   // 合わせた結果（ほかの端末が足した品も）を出す
+    if (adopt(cur)) opt.onSaved?.(it);
+  }).catch((e) => toast(`保存に失敗しました: ${e.message}`, 5000)));
   const save = async () => {
     timer = null;
     if (dev && form.model.value && form.model.value !== (it.model || '') && !form.maker.value) form.maker.value = makerOfModel(form.model.value);   // 型番からメーカーを入れる
@@ -1778,7 +1829,7 @@ function itemPane(it, host, opt) {
     if (dev && was !== `${it.kind}|${it.maker}`) form.model.innerHTML = modelOptions(it);
     renderSwing();
     it.updatedAt = Date.now();
-    await db.put('items', it);
+    await write();
     if (host.isConnected) {
       q('[data-upd]').textContent = fmtDate(it.updatedAt);
       const t = q('[data-title]'); if (t) t.textContent = name();
@@ -1909,15 +1960,20 @@ function itemPane(it, host, opt) {
   return {
     it,
     openLog,
+    write,
     flush: () => { log?.flush(); if (timer) { clearTimeout(timer); save(); } },
     refresh: async () => {
       const cur = await db.get('items', it.id);
       if (!cur) { toast('この項目は他の人に削除されました', 4000); return opt.onGone ? opt.onGone() : goBack(`#/d/${it.drawingId}`); }
       renderPhotos();
+      // ほかの端末の直しを、この画面にも入れる（書いている途中の保存が終わってから）
+      await (chain = chain.then(async () => {
+        const now = await db.get('items', it.id);
+        if (now && host.isConnected && adopt(now)) { opt.onSaved?.(it); toast('ほかの端末で直した所を、この画面にも入れました', 3500); }
+      }).catch(console.error));
       renderLinks();
       renderLogs();
       log?.refresh();
-      if (cur._mtime !== it._mtime && !cur._dirty) toast('他の人がこの項目を更新しました。開き直すと反映されます', 4000);
     },
   };
 }
@@ -2155,6 +2211,7 @@ async function viewReport(pid, stale) {
             <canvas class="r-crop" data-item="${esc(i.id)}" data-drawing="${esc(d.id)}"></canvas>
             <table>${fieldsOf(i).filter((f) => !f.status && !f.check && !f.doors && f.k !== 'code' && (f.swing ? swingAt(i, f.k) : i[f.k])).map((f) => f.swing ? `<tr><th>${f.label}</th><td class="r-swing">${swingSvg(swingOf(swingAt(i, f.k)))}${esc(swingText(swingAt(i, f.k)))}</td></tr>` : `<tr><th>${f.label}</th><td>${esc(i[f.k]).replace(/\n/g, '<br>')}</td></tr>`).join('')}
               ${linkText(i, allItems) ? `<tr><th>${isDev(i) ? 'つながる扉' : 'この扉の機器'}</th><td>${esc(linkText(i, allItems))}</td></tr>` : ''}
+              ${isDoor(i) && goodsText(i) ? `<tr><th>使う商品</th><td>${esc(goodsText(i)).replace(/、/g, '<br>')}</td></tr>` : ''}
               <tr><th>更新</th><td>${fmtDate(i.updatedAt)}</td></tr></table>
           </div>
           ${logsOf(i.id, allItems).length ? `<div class="r-logs"><b>不具合・交換の履歴</b>${logsOf(i.id, allItems).map((l) => `<div>${esc([logDate(l), logRes(l).label, l.trouble, logAct(l), l.note].filter(Boolean).join('　'))}</div>`).join('')}</div>` : ''}
@@ -2187,21 +2244,23 @@ const REPORT_FILTERS = [
 async function reportPdfDialog(p) {
   const drawings = sortDrawings(await db.by('drawings', 'projectId', p.id));
   if (!drawings.length) return toast('図面がありません');
-  const allItems = await db.by('items', 'projectId', p.id), hasDev = allItems.some(isDev), hasLog = allItems.some(isLog);
+  const allItems = await db.by('items', 'projectId', p.id), hasDev = allItems.some(isDev), hasLog = allItems.some(isLog), hasGoods = allItems.some((i) => isDoor(i) && goodsText(i));
   const key = 'genba.report.' + p.id;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* noop */ }
   const o = {
     title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true, dev: true, log: true,
-    perPage: 2, filter: 'all', drawings: drawings.map((d) => d.id), ...saved,
+    perPage: 2, filter: 'all', goods: true, drawings: drawings.map((d) => d.id), ...saved,
   };
+  // 前に報告書を作ったあとで足した図面は、はじめからチェックを入れておく（known = そのとき現場にあった図面）
+  if (Array.isArray(saved.drawings)) { const known = Array.isArray(saved.known) ? saved.known : saved.drawings; o.drawings = [...saved.drawings, ...drawings.map((d) => d.id).filter((id) => !known.includes(id))]; }
   const chk = (k, label) => `<label class="check"><input type="checkbox" name="${k}" ${o[k] ? 'checked' : ''}><span>${label}</span></label>`;
   const s = openSheet(`<form class="sheet-form report-form">
     <div class="sheet-title">報告書PDFを作成</div>
     <label class="fld full"><span>タイトル</span><input name="title" value="${esc(o.title)}"></label>
     <label class="fld full"><span>作成者（会社名・氏名）</span><input name="author" value="${esc(o.author)}" placeholder="例: 高見興業株式会社"></label>
     <div class="fld full"><span>入れる内容</span><div class="checks">
-      ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（GATE の位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', hasDev ? '扉・機器ごとの詳細' : '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}${hasDev ? chk('dev', '機器（制御盤・リーダーなど）も入れる') : ''}${hasLog ? chk('log', '不具合・交換の履歴') : ''}
+      ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（GATE の位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', hasDev ? '扉・機器ごとの詳細' : '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}${hasDev ? chk('dev', '機器（制御盤・リーダーなど）も入れる') : ''}${hasLog ? chk('log', '不具合・交換の履歴') : ''}${hasGoods ? chk('goods', '使う商品の一覧（現場全体）') : ''}
     </div></div>
     <div class="row2">
       <label class="fld"><span>詳細の配置</span><select name="perPage">
@@ -2223,11 +2282,11 @@ async function reportPdfDialog(p) {
     const opts = {
       title: String(fd.get('title') || '').trim() || '建具調査報告書',
       author: String(fd.get('author') || '').trim(),
-      cover: fd.has('cover'), plan: fd.has('plan'), list: fd.has('list'), detail: fd.has('detail'), photos: fd.has('photos'), dev: hasDev ? fd.has('dev') : o.dev, log: hasLog ? fd.has('log') : o.log,
+      cover: fd.has('cover'), plan: fd.has('plan'), list: fd.has('list'), detail: fd.has('detail'), photos: fd.has('photos'), dev: hasDev ? fd.has('dev') : o.dev, log: hasLog ? fd.has('log') : o.log, goods: hasGoods ? fd.has('goods') : o.goods,
       perPage: +fd.get('perPage') || 2, filter: String(fd.get('filter') || 'all'), drawings: fd.getAll('d').map(String),
     };
     if (!opts.drawings.length) return toast('図面を1つ以上選んでください');
-    try { localStorage.setItem(key, JSON.stringify(opts)); } catch { /* noop */ }
+    try { localStorage.setItem(key, JSON.stringify({ ...opts, known: drawings.map((d) => d.id) })); } catch { /* noop */ }
     s.close();
     await buildReportPdf(p, drawings, opts);
   });
@@ -2253,7 +2312,7 @@ async function buildReportPdf(p, drawings, opts) {
   const [allItems, photos] = await Promise.all([db.by('items', 'projectId', p.id), db.by('photos', 'projectId', p.id)]);
   const pcs = {};
   photos.forEach((ph) => { pcs[ph.itemId] = (pcs[ph.itemId] || 0) + 1; });
-  allItems.forEach((i) => { i._pc = pcs[i.id] || 0; i._links = opts.dev ? linkText(i, allItems) : ''; });
+  allItems.forEach((i) => { i._pc = pcs[i.id] || 0; i._links = opts.dev ? linkText(i, allItems) : ''; i._goods = isDoor(i) ? goodsText(i) : ''; });
   const sections = drawings
     .filter((d) => opts.drawings.includes(d.id))
     .map((d) => {
@@ -2266,13 +2325,15 @@ async function buildReportPdf(p, drawings, opts) {
     date: logDate(l), code: i.code || noCode(i), room: i.room || '', trouble: l.trouble || '',
     act: [logAct(l), l.note, l.by && `（${l.by}）`].filter(Boolean).join('\n'), res: logRes(l),
   })));
+  // 使う商品: 選んだ図面・対象の扉の分を、品ごとに合計する
+  const goods = opts.goods === false ? [] : goodsRows(sections.flatMap((x) => x.its), noCode);
   const d0 = new Date();
   const date = `${d0.getFullYear()}年${d0.getMonth() + 1}月${d0.getDate()}日`;
   let small = 0;   // 元の写真を取ってこられず、小さい見本で入れた枚数
   try {
     toast('PDFを作成中…', 0);
     const { blob, pageCount } = await makeReportPdf({
-      ...opts, project: p, sections, logs, date,
+      ...opts, project: p, sections, logs, goods, date,
       footer: `${p.name}　${opts.title}　${date}${opts.author ? '　' + opts.author : ''}`,
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
