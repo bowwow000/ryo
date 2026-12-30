@@ -1043,7 +1043,7 @@ function lineMenu(eid, x, y) {
     })) },
     ...detachRow(e)]),
     ...blockRow(e),
-    ...(EMBED ? [] : [{ label: '選択中の図形だけ印刷…', act: () => printDialog(true) }, { label: '3D に持っていく…', act: to3d }]),
+    ...(EMBED ? [] : [{ label: '選択中の図形だけ印刷…', act: () => printDialog(true) }, ...(EDITION ? [] : [{ label: '3D に持っていく…', act: to3d }])]),
   ]);
 }
 // まとまり（キレイで作った、形ごと動く組）の右クリック
@@ -3022,7 +3022,7 @@ const RIBBON = [
     { id: 'save', label: '保存', icon: 'save', act: saveFile, key: 'Ctrl+S', tip: '前に保存したファイルに上書きする。まだ保存していない図面は、名前と場所を選ぶ' },
     { id: 'saveas', label: '別名で保存', lines: '別名で<br>保存', icon: 'saveas', act: saveFileAs, key: 'Ctrl+Shift+S', tip: '名前と場所を選んで、新しいファイルに保存する' },
     { id: 'dxf', label: 'DXF', icon: 'dxf', act: exportDxfFile, tip: 'DXF 出力: JWCAD などで開ける DXF に書き出し' },
-    { id: 'to3d', label: '3Dへ', icon: 'to3d', act: to3d, tip: '選んだ図形（選んでいなければ図面の全部）を 3D 版に持っていき、厚みを付けて立体にする' },
+    ...(EDITION ? [] : [{ id: 'to3d', label: '3Dへ', icon: 'to3d', act: to3d, tip: '選んだ図形（選んでいなければ図面の全部）を 3D 版に持っていき、厚みを付けて立体にする' }]),
     { id: 'print', label: '印刷', icon: 'print', act: () => printDialog(), tip: '図枠の用紙サイズ・縮尺どおりに印刷（PDF 保存も）。選んだ図形だけの印刷や、レイヤーの色のままの印刷もできる  Ctrl+P' },
   ] },
   { group: '選択', items: [
@@ -3517,8 +3517,8 @@ function renameTab(i) {
 }
 function renderTabs() {
   const bar = $('#tabs'); if (!bar || !tabs.length) return;
-  bar.innerHTML = '<span class="d23" role="group" aria-label="2D と 3D の切り替え"><b aria-current="page">2D</b><a href="../cad3d/" title="3D 版に切り替える（図面は残ります）">3D</a></span>';
-  bar.querySelector('.d23 a').addEventListener('click', (ev) => { if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return; ev.preventDefault(); go3d(); });
+  bar.innerHTML = EDITION ? '' : '<span class="d23" role="group" aria-label="2D と 3D の切り替え"><b aria-current="page">2D</b><a href="../cad3d/" title="3D 版に切り替える（図面は残ります）">3D</a></span>';
+  bar.querySelector('.d23 a')?.addEventListener('click', (ev) => { if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return; ev.preventDefault(); go3d(); });
   tabs.forEach((t, i) => {
     const b = document.createElement('div');
     b.className = 'tab' + (i === tabIdx ? ' on' : '');

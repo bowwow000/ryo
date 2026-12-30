@@ -110,7 +110,7 @@ function ctxDialog() {
   let l = saved.filter((id) => all.some((it) => it.id === id)); const rest = saved.filter((id) => !l.includes(id));   // rest = ここでは使えないが、2D 版で登録してあるもの
   const dlg = document.createElement('div'); dlg.id = 'new-dlg';
   dlg.innerHTML = `<form class="ctx"><h3>右クリックのメニューの中身</h3><div class="ctx-b"><section><h4>出すもの（上から順）</h4><div class="ctx-l"></div></section><section><h4>押すと、足す・外す</h4><div class="ctx-r"></div></section></div>
-    <p class="note">図形のない所で、右ボタンを短く押す（スマホは指で長押しする）と出るメニューです。2D と、3D のスケッチで共通です。</p>
+    <p class="note">図形のない所で、右ボタンを短く押す（スマホは指で長押しする）と出るメニューです。${EDITION ? '' : '2D と、3D のスケッチで共通です。'}</p>
     <div class="btns"><button type="button" class="first">最初に戻す</button><button type="button" class="no">やめる</button><button type="submit" class="ok">決定</button></div></form>`;
   const L = dlg.querySelector('.ctx-l'), R = dlg.querySelector('.ctx-r'), ic = (it) => (it.icon ? icon(it.icon) : '<svg></svg>');
   const draw = () => {

@@ -65,7 +65,7 @@ const CMD = {
 const RIB = [
   ['作成', [['sketch', 'スケッチ', 'S'], ['extrude', '押し出し', 'E'], ['revolve', '回転'], ['hole', '穴', 'H'], ['mirror', 'ミラー'], ['pattern', 'パターン']]],
   ['修正', [['fillet', 'フィレット', 'F'], ['chamfer', '面取り'], ['shell', 'シェル'], ['combine', '結合'], ['move', '移動', 'M'], ['color', '色', 'A']]],
-  ['構築', [['plane', '平面']]], ['検査', [['measure', '測る', 'I'], ['section', '断面'], ['inter', '干渉']]], ['挿入', [['from2d', '2Dから'], ['dxf', 'DXF']]],
+  ['構築', [['plane', '平面']]], ['検査', [['measure', '測る', 'I'], ['section', '断面'], ['inter', '干渉']]], ['挿入', [...(EDITION ? [] : [['from2d', '2Dから']]), ['dxf', 'DXF']]],
   ['鍵屋', [['lockset', '扉・錠を置く'], ['tpl', '板を作る'], ['fit', '合うか調べる']]], ['出力', [['export', '3D プリント']]],
 ];
 const NAMES = { sketch: 'スケッチ', extrude: '押し出し', revolve: '回転', hole: '穴', fillet: 'フィレット', chamfer: '面取り', shell: 'シェル', move: '移動', mirror: 'ミラー', pattern: 'パターン', combine: '結合', plane: '平面', lockset: '扉・錠', remove: '削除' };
@@ -458,6 +458,7 @@ function insert2d(d, name, plane = { kind: 'origin', p: 'XY' }, src) {
 }
 // 2D 版から移ってきたとき（1 回だけ）: 「3Dへ」なら渡された図形、「3D」への切り替えなら開いていた図面を、どこに置くか聞く
 function take2d() {
+  if (EDITION) return;
   let q = null; try { q = JSON.parse(sessionStorage.getItem(TO3D_KEY)); sessionStorage.removeItem(TO3D_KEY); } catch { /* */ } if (!q) return;
   if (q.ask) { if (!ask2d()) return; const l = list2d(), a = l[0]; if (a?.now && !D.feats.some((f) => f.src === a.src || f.pasted?.includes(a.src))) from2dDialog({ l, auto: true }); return; }   // もう入れた図面のままなら聞かない
   if (!q.doc?.pts || !q.doc.ents || !q.doc.cons) return;
@@ -491,6 +492,7 @@ const PLANES2D = [['XY', '水平', '床に寝かせる（上から見た図）',
 let plane2d = 'XY';   // 前に選んだ平面
 // どの図面を、どの平面に置くか。o.l = 候補（なければ全部のタブ）、o.auto = 切り替えたときに自動で出した
 function from2dDialog(o = {}) {
+  if (EDITION) return;   // 3D だけの一式
   if (!SK) { toast('準備中です。少し待ってからもう一度押してください'); return; }
   const l = o.l || list2d(), one = l.length === 1, live = !!sketching, tabs = [...new Map(l.filter((x) => x.tab).map((x) => [x.tab, x.tname]))]; let cur = 0;
   // 貼り付けられるスケッチ（新しいものを先に）。2D に移る前に描いていたスケッチがあれば、それを最初に選んでおく
@@ -535,7 +537,7 @@ function openSketch(f, at, isNew) {
   if (!SK) { toast('スケッチ画面を準備しています。少し待ってからもう一度押してください'); if (isNew) { D.seq--; show(); panels(); } return; }
   const base = stateAt(at); let fr; try { fr = K.planeFrame(base, f.plane); } catch (e) { toast(e.message + '（履歴の右クリックで平面を選び直せます）'); return; }
   needText().catch(() => {}); sel = []; hover = null; const back = { dir: view.cam.position.clone().sub(view.ctl.target).toArray(), zoom: view.cam.zoom, target: view.ctl.target.toArray() };
-  sketching = { f, at, isNew, base, fr, back }; $('b-finish').hidden = $('b-paste2d').hidden = false; $('hint').textContent = ''; show(); panels();
+  sketching = { f, at, isNew, base, fr, back }; $('b-finish').hidden = false; $('b-paste2d').hidden = !!EDITION; $('hint').textContent = ''; show(); panels();
   // 描く範囲（スケッチの図形・面）が収まる倍率で正面を向く
   const p = Object.values(f.doc.pts), rs = Object.values(f.doc.ents).filter((e) => e.type === 'circle'), xs = p.map((q) => q.x), ys = p.map((q) => q.y); for (const e of rs) { const c = f.doc.pts[e.c]; xs.push(c.x - e.r, c.x + e.r); ys.push(c.y - e.r, c.y + e.r); }
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), S = SK.size(), s = Math.min(12, (S.w - 140) / Math.max(x1 - x0, xs.length > 1 ? 40 : 160), (S.h - 140) / Math.max(y1 - y0, xs.length > 1 ? 40 : 120)), v = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, s: Math.max(0.05, s) };
@@ -830,11 +832,12 @@ function putShape(q, plane) {
 function save(data, name, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })); a.download = name.replace(/[\\/:*?"<>|]+/g, '_'); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
 const saveFile = () => { save(JSON.stringify(D), D.name + '.lsc3', 'application/octet-stream'); toast('ファイルに保存しました'); };
 const reset = (d) => { if (cmd) endCmd(false, true); sect = null; sel = []; D = d; commit(); view.home(); };
-const openDesign = async (f) => { const s = await f.text(), d = load(s); if (!d) { let q = null; try { q = JSON.parse(s); } catch { /* */ } toast(q?.pts && q.ents ? 'これは 2D 版の図面（.lsc2）です。LOCKSMITHCAD（2D）で開いてください' : 'LOCKSMITHCAD 3D のファイルではありません'); return; } if (D.feats.length) newTab({ ...d, uid: tabs.length && d.uid === D.uid ? blank().uid : d.uid }); else reset(d); };
+const openDesign = async (f) => { const s = await f.text(), d = load(s); if (!d) { let q = null; try { q = JSON.parse(s); } catch { /* */ } toast(q?.pts && q.ents ? 'これは 2D 版の図面（.lsc2）です。LOCKSMITHCAD（2D）で開いてください' + (EDITION ? '。DXF に書き出せば、ここでも読み込めます' : '') : 'LOCKSMITHCAD 3D のファイルではありません'); return; } if (D.feats.length) newTab({ ...d, uid: tabs.length && d.uid === D.uid ? blank().uid : d.uid }); else reset(d); };
 const openFile = () => pickFile(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? '' : '.lsc3', openDesign);
-$('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => newTab()], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], ...(localStorage.getItem(BROKEN) ? [['開けなかったデザインを保存', () => saveBroken()]] : []), null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ['2D 版に切り替える', go2d], null, ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
+$('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => newTab()], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], ...(localStorage.getItem(BROKEN) ? [['開けなかったデザインを保存', () => saveBroken()]] : []), null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ...(EDITION ? [] : [['2D 版に切り替える', go2d]]), null, ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
 // 2D 版へ切り替える。デザインはブラウザに残る。描きかけのスケッチは、終了して残してから移る
 function go2d() {
+  if (EDITION) return;
   if (sketching && !document.body.classList.contains('sketching')) return;   // 正面を向いている途中
   if (cmd?.feat) { toast(`「${cmd.title || NAMES[cmd.type]}」の途中です。「OK」か「キャンセル」を押してから切り替えてください`); return; }
   const now = sketching?.f.id; if (sketching) finishSketch(); if (now && feat(now)) sessionStorage.setItem(KEY + '.sk', now); else sessionStorage.removeItem(KEY + '.sk'); location.href = '../cad/';
@@ -858,7 +861,7 @@ function exportDialog(pre) {
 }
 function helpDialog() {
   const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）。支点は下で選べる'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択、長押しで右クリックのメニュー'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
-  dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。スケッチ中の操作は 2D 版と同じです。</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><p class="row"><span>回転の支点</span><select id="pv" aria-label="回転の支点">${PIVOTS.map(([v, t]) => `<option value="${v}"${pivotMode() === v ? ' selected' : ''}>${t}</option>`).join('')}</select></p><p class="note">「原点」は、赤・緑・青の線が交わる所です。何もない所の右クリックでも変えられます。「合うか調べる」にも効きます。</p><p class="row"><span>ホイール・二本指の動き</span>${wheelSelect()}</p><p class="note">自動でうまく見分けられないとき（なぞると拡大する、ホイールで動いてしまうなど）に変えてください。2D・「合うか調べる」にも効きます。</p><div class="btns"><button class="cancel">閉じる</button></div>`; $('pv').addEventListener('change', (e) => setPivotMode(e.target.value)); dlg.showModal();
+  dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。${EDITION ? 'スケッチ中の道具の使い方は、右の「パレット」の「操作方法」にあります。' : 'スケッチ中の操作は 2D 版と同じです。'}</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><p class="row"><span>回転の支点</span><select id="pv" aria-label="回転の支点">${PIVOTS.map(([v, t]) => `<option value="${v}"${pivotMode() === v ? ' selected' : ''}>${t}</option>`).join('')}</select></p><p class="note">「原点」は、赤・緑・青の線が交わる所です。何もない所の右クリックでも変えられます。「合うか調べる」にも効きます。</p><p class="row"><span>ホイール・二本指の動き</span>${wheelSelect()}</p><p class="note">自動でうまく見分けられないとき（なぞると拡大する、ホイールで動いてしまうなど）に変えてください。${EDITION ? '' : '2D・'}「合うか調べる」にも効きます。</p><div class="btns"><button class="cancel">閉じる</button></div>`; $('pv').addEventListener('change', (e) => setPivotMode(e.target.value)); dlg.showModal();
 }
 
 // ============================================================
@@ -933,7 +936,7 @@ function aboutDialog() {
     <h4>データの扱い</h4><p>作ったデザインは、お使いのブラウザの中だけに保存されます。作成者やほかの場所には送られません。ブラウザのデータを消すとデザインも消えるので、残したいものは「ファイル」→「保存」（.lsc3）でファイルにしてください。</p>
     <h4>ご注意</h4><p>テンプレートや錠前ケースの寸法は参考です。図面から読み取った値や推定の値（「仮」「目安あり」「要実測」の印）も含まれます。加工や印刷の前に、必ず実際の図面・実物と照らし合わせてください。このアプリや、作ったデータを使ったことによる損害について、作成者は責任を負いません。</p>
     <p class="note">MIWA・NLS・JL などの名前は、各社の商品名・商標です。このアプリは各社の公式のものではありません。</p>
-    <p class="copy">© ${new Date().getFullYear()} ${esc(APP_OWNER)}</p></div><div class="btns"><button class="cancel primary">閉じる</button></div>`;
+    <p class="copy">© ${new Date().getFullYear()} ${esc(APP_OWNER)}</p>${EDITION ? '<p class="note"><a href="../LICENSES.txt" target="_blank" rel="noopener">使っている部品とライセンス</a></p>' : ''}</div><div class="btns"><button class="cancel primary">閉じる</button></div>`;
   dlg.showModal();
 }
 { const t = document.querySelector('.app-title'); t.style.cursor = 'pointer'; t.title = 'このアプリについて'; t.addEventListener('click', () => { if (!sketching) aboutDialog(); }); }
