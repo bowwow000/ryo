@@ -313,6 +313,42 @@ function drawLogs(pg, rows) {
   for (const [, w] of [...LOG_COLS, ['', 0]]) { line(ctx, x, TOP, x, y, '#bbb', 0.5); x += w; }
 }
 
+// 使う商品の一覧（現場全体の合計）。履歴の表と同じく、文字が多い行は折り返す
+const GOODS_COLS = [['品名', 178], ['バックセット・色・品番', 100], ['開く向きごとの数', 122], ['扉', 100], ['数', 39]];
+function layoutGoods(goods) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = font(8.5);
+  const pages = [];
+  let y = Infinity;
+  for (const g of goods) {
+    const cells = [g.name, g.spec, g.swing, g.doors].map((v, i) => wrap(ctx, v, GOODS_COLS[i][1] - 7, 12));
+    const h = Math.max(...cells.map((c) => c.length)) * 11 + 8;
+    if (y + h > A4.h - M - 24) { pages.push([]); y = TOP + 20; }
+    pages[pages.length - 1].push({ cells, h, n: g.n });
+    y += h;
+  }
+  return pages;
+}
+function drawGoods(pg, rows) {
+  const { ctx } = pg;
+  let y = table(ctx, M, TOP, GOODS_COLS.map(([label, w]) => ({ label, w })), [], { headH: 20 });
+  const right = M + GOODS_COLS.reduce((a, c) => a + c[1], 0);
+  for (const r of rows) {
+    let x = M;
+    r.cells.forEach((ls, i) => {
+      ctx.font = font(8.5, i === 0); ctx.fillStyle = '#111';
+      ls.forEach((t, k) => ctx.fillText(t, x + 4, y + 5 + k * 11));
+      x += GOODS_COLS[i][1];
+    });
+    ctx.font = font(10, true); ctx.fillStyle = '#111'; ctx.textAlign = 'center';
+    ctx.fillText(r.n, x + GOODS_COLS[4][1] / 2, y + 4); ctx.textAlign = 'left';
+    y += r.h;
+    line(ctx, M, y, right, y, '#ccc', 0.5);
+  }
+  let x = M;
+  for (const [, w] of [...GOODS_COLS, ['', 0]]) { line(ctx, x, TOP, x, y, '#bbb', 0.5); x += w; }
+}
+
 async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
   const st = deps.statusOf(it.status);
   // 見出し
@@ -362,8 +398,10 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
     ['メーカー・品番', [mm, it.bs && `BS${it.bs}`].filter(Boolean).join(' / ')],
     ['変更予定', [aft && `開く向きを変更：${aft.text}`, [it.newLock, it.newBs && (it.newBs === '同じ' ? 'BS 同じ' : `BS${it.newBs}`), it.newNote].filter(Boolean).join(' / ')].filter(Boolean).join('\n'), aft ? 4 : 1, aft],
     ['その他金物', it.otherHw],
+    // 使う商品（入れてある扉だけ）。1 品 1 行で、入りきらない分は「…」
+    ...(it._goods ? [['使う商品', it._goods.replace(/、/g, '\n'), aft ? 2 : 3]] : []),
   ];
-  // 変更後の図も入る扉は、メモが 2 行入る高さまで枠をのばす
+  // 変更後の図や使う商品も入る扉は、メモが 2 行入る高さまで枠をのばす
   let boxH = L.cropH;
   const lay = rows.map(([k, v, n = 1, fig]) => {
     ctx.font = font(8.5);
@@ -371,7 +409,7 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
     const ls = n > 1 ? wrap(ctx, String(v || '').trim() || '—', tw - 80 - fw, n) : [fitText(ctx, v || '—', tw - 80)];
     return { k, ls, fig, fw, rh: Math.max(17 + (ls.length - 1) * 11, fig ? 38 : 0) };
   });
-  if (aft) boxH = Math.max(boxH, lay.reduce((a, r) => a + r.rh, 0) + 29);
+  if (aft || it._goods) boxH = Math.max(boxH, lay.reduce((a, r) => a + r.rh, 0) + 29);
   let ry = by;
   for (const { k, ls, fig, fw, rh } of lay) {
     ctx.fillStyle = '#f1f3f5';
@@ -517,6 +555,7 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
     }
   }
   for (const rows of layoutLogs(o.logs || [])) plan.push({ type: 'logs', rows });
+  for (const rows of layoutGoods(o.goods || [])) plan.push({ type: 'goods', rows });
   if (!plan.length) throw new Error('出力する内容がありません');
 
   const pages = [];
@@ -525,7 +564,7 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
     const p = plan[i];
     const landscape = p.type === 'plan' && p.sec.d.width > p.sec.d.height;
     const pg = newPage(landscape);
-    const meta = { footer: o.footer, pageNo: i + 1, total: plan.length, notice: ['list', 'devlist', 'detail'].includes(p.type) };
+    const meta = { footer: o.footer, pageNo: i + 1, total: plan.length, notice: ['list', 'devlist', 'detail', 'goods'].includes(p.type) };
     if (p.type === 'cover') {
       drawCover(pg, o, deps);
       pg.ctx.font = font(7.5);
@@ -543,6 +582,9 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
     } else if (p.type === 'logs') {
       drawLogs(pg, p.rows);
       frame(pg, { title: '不具合・交換の履歴', right: `${o.logs.length} 件`, ...meta });
+    } else if (p.type === 'goods') {
+      drawGoods(pg, p.rows);
+      frame(pg, { title: '使う商品の一覧', right: `${o.goods.length} 品`, ...meta });
     } else if (p.type === 'list') {
       drawList(pg, p.rows, deps);
       frame(pg, { title: `${p.sec.d.name}　一覧表`, right: `${p.sec.its.length} 件`, ...meta });
