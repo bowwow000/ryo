@@ -481,3 +481,13 @@ body.nolog #bar { padding-bottom: 30px; }
 .pin:has(.bad) { z-index: 1; }
 .pin .bad { position: absolute; top: -9px; left: -9px; width: 19px; height: 19px; border-radius: 10px; background: #e5242b; color: #fff; font: 800 13px/15px -apple-system, sans-serif; font-style: normal; text-align: center; border: 2px solid #fff; }
 .r-logs { margin-top: 8px; font-size: 12px; line-height: 1.6; }
+
+/* 作業報告書（日報） */
+.day-chips { flex-wrap: wrap; }
+.day-list { display: flex; flex-direction: column; background: var(--bg); border-radius: 10px; padding: 4px 10px; }
+.day-e { padding: 4px 0; }
+.day-e + .day-e { border-top: 1px solid var(--line); }
+.day-e .check > span { color: var(--text); font-size: 15px; }
+.day-e small { color: var(--sub); font-size: 13px; }
+.day-e > input { width: 100%; margin: 0 0 6px; background: var(--card); }
+.day-none { padding: 12px 0; color: var(--sub); font-size: 14px; }
