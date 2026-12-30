@@ -1202,13 +1202,14 @@ function setTool(name, arg) {
 
 // ---------- 選択 ----------
 TOOLS.select = () => {
-  let st = null, onMark = null;   // onMark = カーソルを乗せた配線の印
+  let st = null, onMark = null, onIn = null;   // onMark・onIn = カーソルを乗せた配線の印・線の途中の記号
   const T = {
     hint: 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法: ダブルクリックで値を変更・右クリックで表示（端末・文字の向き・内側外側・角度）／線: 右クリックで矢印／右ボタンを押したままドラッグ: 画面を動かす・何もない所で短く押す: メニュー',
     edge(k, sx, sy) { return !k || (k[0] === 'e' && ['sym', 'wire'].includes(ENT(k.slice(2)).type)) ? window.ktEdgeHit?.(sx, sy) || null : null; },
     down(ev, sx, sy) {
       if (ev.button !== 0) return;
-      const add = ev.shiftKey || ev.ctrlKey || ev.metaKey, end = add ? null : ktEndHit(sx, sy);
+      const add = ev.shiftKey || ev.ctrlKey || ev.metaKey, inl = add ? null : ktInHit(sx, sy), end = add || inl ? null : ktEndHit(sx, sy); ktInSel = inl;
+      if (inl) { sel = new Set(['e:' + inl.id]); st = { mode: 'press', k: 'e:' + inl.id, in: inl, sx, sy, w: toW(sx, sy) }; setHint('線の途中の記号: ドラッグで線の上を動かす／Delete で消す／右クリックで施工区分'); redraw(); return; }   // 通電金具など
       if (end) { st = { mode: 'press', k: 'e:' + end.id, end: end.end, sx, sy, w: toW(sx, sy) }; redraw(); return; }   // 配線の端の ○
       let k = pick(sx, sy); const mark = add ? null : ktMarkHit(sx, sy, k), edge = add || mark ? null : T.edge(k, sx, sy); if (mark || edge) k = 'e:' + (mark || edge.id);   // 記号のふち → 線の端
       const g = k && keyGroup(k), ks = g ? groupKeys(g) : [k];   // グループは全体を選ぶ
@@ -1226,7 +1227,7 @@ TOOLS.select = () => {
       redraw();
     },
     move(sx, sy) {
-      if (!st) { const k = pick(sx, sy); onMark = window.ktMarkHit?.(sx, sy, k) || null; const edge = onMark ? null : T.edge(k, sx, sy); hoverKey = onMark ? 'e:' + onMark : edge ? 'e:' + edge.id : k; redraw(); return; }
+      if (!st) { onIn = ktInHit(sx, sy); if (onIn) { onMark = null; hoverKey = null; redraw(); return; } const k = pick(sx, sy); onMark = window.ktMarkHit?.(sx, sy, k) || null; const edge = onMark ? null : T.edge(k, sx, sy); hoverKey = onMark ? 'e:' + onMark : edge ? 'e:' + edge.id : k; redraw(); return; }
       if (st.mode === 'press' && Math.hypot(sx - st.sx, sy - st.sy) > 4) beginDrag(st);
       if (st.mode === 'drag') dragTo(st, sx, sy);
       if (st.mode === 'box') { const s0 = toS(st.w0); st.sx = s0.x; st.sy = s0.y; st.ex = sx; st.ey = sy; }
@@ -1255,7 +1256,7 @@ TOOLS.select = () => {
     esc() { if (st?.kind !== 'ktend') return false; st = null; hoverKey = snapNow = null; redraw(); return true; },   // つなぎ直しをやめる
     get grab() { return st?.kind === 'ktend' && st.moved ? st.eid : null; },   // つなぎ直している配線（元の線は描かない）
     draw() {
-      drawGroups(); if (st?.kind === 'ktend') ktEndDraw(st); else if (st?.kind === 'ktmark') ktMarkRing(st.mark, true); else if (!st || st.mode === 'press') window.ktEndMarks?.(st?.mark || onMark);
+      drawGroups(); const inl = ktInCur(); if (onIn && !st) ktInRing(onIn); if (inl) ktInRing(inl, true); if (st?.in) return; if (st?.kind === 'ktend') ktEndDraw(st); else if (st?.kind === 'ktmark') ktMarkRing(st.mark, true); else if (!st || st.mode === 'press') window.ktEndMarks?.(st?.mark || onMark);
       if (!st || st.mode !== 'box') return;
       const x0 = Math.min(st.sx, st.ex), y0 = Math.min(st.sy, st.ey);
       const w = Math.abs(st.ex - st.sx), h = Math.abs(st.ey - st.sy);
@@ -1331,6 +1332,7 @@ function dragTo(st, sx, sy) {
   if (st.kind === 'ktbend' || st.kind === 'move') ktJoinsBack(st);
   if (st.kind === 'ktbend') { ktBend(st, w); followAnno(); return; }
   if (st.kind === 'ktmark') { ktMarkMove(st, w); return; }
+  if (st.kind === 'ktin') { ktInMove(st, w); return; }
   if (st.kind === 'ktend') { ktEndMove(st, sx, sy); return; }
   const prev = savePositions();
   if (st.kind === 'radius') {
@@ -2621,7 +2623,7 @@ TOOLS.con = (type) => {
 // 編集コマンド
 // ============================================================
 function deleteSelection() {
-  if (!sel.size) return;
+  if (!sel.size) return; const inl = ktInCur(); if (inl) { ktInDelete(inl); sel.clear(); redraw(); return; }   // 線の途中の記号だけ
   const keys = [...sel].filter((k) => k !== 'p:O');
   commit(() => { deleteItems(keys); });
   sel.clear(); redraw();
