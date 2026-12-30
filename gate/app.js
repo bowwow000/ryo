@@ -37,7 +37,7 @@ const PH_STAGES = [{ v: 'survey', label: '現場調査' }, { v: 'before', label:
 const phStage = (ph) => (PH_STAGES.some((x) => x.v === ph.stage) ? ph.stage : 'survey');
 const phStageLabel = (ph) => PH_STAGES.find((x) => x.v === phStage(ph)).label;
 const sortPhotos = (l) => l.sort((a, b) => PH_STAGES.findIndex((x) => x.v === phStage(a)) - PH_STAGES.findIndex((x) => x.v === phStage(b)) || a.createdAt - b.createdAt);
-// 写真の元の画像。この端末になければ OneDrive から取ってくる。取れなければ見本（小さい画像）
+// 写真の元の画像。この端末になければ保存先（OneDrive など）から取ってくる。取れなければ見本（小さい画像）
 async function photoBlob(ph, quiet) {
   if (ph.blob) return ph.blob;
   try { return (await cloud.fetchFull(ph)) || ph.thumb; } catch (e) { if (!quiet) toast('元の写真を取れませんでした（電波を確認してください）。小さい画像で表示します', 4000); return ph.thumb; }
@@ -582,31 +582,35 @@ async function viewHome(stale) {
         return `<a class="card" href="#/p/${esc(p.id)}">
           <div class="card-main"><div class="card-title">${esc(p.name)}</div>
           <div class="card-sub">${p.cloud ? '☁ ' : ''}${esc(p.address || '')}</div>
-          ${!p.cloud && cloud.hasSession() ? `<button class="up-btn" data-up="${esc(p.id)}">☁ まだ OneDrive にありません。押すと保存して、スマホなどでも見られます</button>` : ''}</div>
+          ${!p.cloud && cloud.hasSession() ? `<button class="up-btn" data-up="${esc(p.id)}">☁ まだ${esc(cloudWord())}にありません。押すと保存して、スマホなどでも見られます</button>` : ''}</div>
           <div class="card-meta">${progressHtml(c)}</div></a>`;
       }).join('') : `<div class="empty">現場がまだありません。<br>右下の「＋ 新規現場」から作成してください。</div>`}
     </div>
     <div id="cloudNew"></div>
     <button class="fab" id="newProject">＋ 新規現場</button>`;
-  // まだ OneDrive にない現場を保存する
+  // まだクラウドにない現場を保存する
   app.querySelectorAll('[data-up]').forEach((b) => b.addEventListener('click', async (e) => {
     e.preventDefault(); e.stopPropagation();
     try {
-      b.disabled = true; toast('OneDrive に保存中…（写真が多いと時間がかかります）', 0);
-      await cloud.linkProject(b.dataset.up);
-      toast('OneDrive に保存しました。スマホなどでは ☁ →「OneDrive の現場を開く」で入れられます', 6000);
+      const x = await pickCloud('どこに保存しますか'); if (!x) return;
+      b.disabled = true; toast(`${x.name} に保存中…（写真が多いと時間がかかります）`, 0);
+      await cloud.linkProject(b.dataset.up, x.id);
+      toast(`${x.name} に保存しました。スマホなどでは ☁ →「${x.name} の現場を開く」で入れられます`, 6000);
       route();
     } catch (err) { b.disabled = false; toast(`保存できませんでした: ${err.message}`, 6000); }
   }));
-  // OneDrive にあって、この端末にまだない現場を知らせる
-  if (cloud.hasSession()) {
-    cloud.listCloudProjects().then((list) => {
+  // クラウドにあって、この端末にまだない現場を知らせる（保存先ごとに 1 つ）
+  for (const x of cloud.providers().filter((v) => v.hasSession())) {
+    cloud.listCloudProjects(x.id).then((list) => {
       if (stale()) return;
       const linked = new Set(projects.filter((p) => p.cloud).map((p) => p.cloud.folderId));
       const n = list.filter((e) => !linked.has(e.folderId)).length;
       const box = $('#cloudNew'); if (!box || !n) return;
-      box.innerHTML = `<button class="tip cloud-new">☁ OneDrive に、この端末にまだない現場が ${n} 件あります。押すと選んで入れられます</button>`;
-      box.querySelector('button').onclick = openCloudPicker;
+      const b = document.createElement('button');
+      b.className = 'tip cloud-new';
+      b.textContent = `☁ ${x.name} に、この端末にまだない現場が ${n} 件あります。押すと選んで入れられます`;
+      b.onclick = () => openCloudPicker(x);
+      box.append(b);
       app.querySelector('.list')?.before(box);
     }).catch(() => {});
   }
@@ -638,7 +642,7 @@ function openManual() {
 async function homeMenu() {
   const a = await actionSheet(null, [
     { label: '📖 説明書（図解 PDF）', value: 'manual' },
-    ...(cloud.isConfigured() ? [{ label: '☁ OneDrive 連携', value: 'cloud' }] : []),
+    ...(cloud.isConfigured() ? [{ label: cloud.providers().length > 1 ? '☁ クラウドに保存（連携）' : '☁ OneDrive 連携', value: 'cloud' }] : []),
     { label: '全データをバックアップ', value: 'backup' },
     { label: 'バックアップから復元', value: 'restore' },
     { label: '使用容量を確認', value: 'usage' },
@@ -676,7 +680,7 @@ async function viewProject(id, tab, stale) {
   photos.forEach((ph) => { photoCount[ph.itemId] = (photoCount[ph.itemId] || 0) + 1; });
 
   app.innerHTML = `
-    ${p.cloud ? cloudLineHtml() : ''}
+    ${p.cloud ? cloudLineHtml(p.cloud.provider) : ''}
     <div class="tabs">
       <button data-tab="drawings" class="${tab === 'drawings' ? 'active' : ''}">図面 <small>${drawings.length}</small></button>
       <button data-tab="list" class="${tab === 'list' ? 'active' : ''}">一覧 <small>${items.length}</small></button>
@@ -819,10 +823,11 @@ function logCard(l, logs, photos, head) {
 }
 
 async function projectMenu(p) {
+  const cl = p.cloud ? cloud.provider(p.cloud.provider) : null;   // この現場の保存先
   const a = await actionSheet(p.name, [
     ...(!cloud.isConfigured() ? [] : p.cloud
-      ? [{ label: '☁ OneDrive のフォルダを開く（共有設定）', value: 'odopen' }, { label: '☁ 今すぐ同期', value: 'sync' }, { label: '☁ この端末の写真の容量を空ける', value: 'free' }]
-      : [{ label: '☁ OneDrive に保存（チームで共有）', value: 'link' }]),
+      ? [{ label: `☁ ${cl?.name} のフォルダを開く${cl?.canShare ? '（共有設定）' : ''}`, value: 'odopen' }, { label: '☁ 今すぐ同期', value: 'sync' }, { label: '☁ この端末の写真の容量を空ける', value: 'free' }]
+      : [{ label: cloud.providers().length > 1 ? '☁ クラウドに保存' : '☁ OneDrive に保存（チームで共有）', value: 'link' }]),
     { label: '📄 報告書PDFを作成', value: 'pdf' },
     { label: '📝 作業報告書（日報）を作成', value: 'day' },
     { label: '写真付きレポートを画面で見る', value: 'report' },
@@ -833,20 +838,22 @@ async function projectMenu(p) {
   ]);
   if (a === 'odopen') {
     if (p.cloud.webUrl) window.open(p.cloud.webUrl, '_blank');
-    else toast('フォルダの場所を取得できませんでした。OneDrive アプリで「LOCKSMITH GATE」フォルダを開いてください', 5000);
+    else toast(`フォルダの場所を取得できませんでした。${cl?.name} のアプリで「LOCKSMITH GATE」フォルダを開いてください`, 5000);
   }
-  if (a === 'sync') syncNow();
+  if (a === 'sync') syncNow(cl);
   if (a === 'free') {
-    if (!confirm('OneDrive に送り終えた写真を、この端末からだけ消して容量を空けます。\n小さい見本は残り、写真を開いたときに OneDrive から取ってきます（電波が必要です）。よろしいですか？')) return;
+    if (!confirm(`${cl?.name} に送り終えた写真を、この端末からだけ消して容量を空けます。\n小さい見本は残り、写真を開いたときに ${cl?.name} から取ってきます（電波が必要です）。よろしいですか？`)) return;
     const n = await cloud.freePhotos(p.id);
     toast(n ? `${n} 枚分の容量を空けました` : '空けられる写真はありませんでした（まだ送っていない写真は残します）', 4000);
   }
   if (a === 'link') {
-    if (!cloud.hasSession()) return cloudMenu();
+    const x = await pickCloud('どこに保存しますか', true);
+    if (!x) return;
+    if (!x.hasSession()) return cloudMenu(x);
     try {
-      toast('OneDrive に保存中…（写真が多いと時間がかかります）', 0);
-      await cloud.linkProject(p.id);
-      toast('OneDrive に保存しました。共有するには「OneDrive のフォルダを開く」から共有してください', 6000);
+      toast(`${x.name} に保存中…（写真が多いと時間がかかります）`, 0);
+      await cloud.linkProject(p.id, x.id);
+      toast(x.canShare ? `${x.name} に保存しました。共有するには「${x.name} のフォルダを開く」から共有してください` : `${x.name} に保存しました。同じアカウントでログインしたほかの端末でも開けます`, 6000);
     } catch (e) {
       toast(`保存できませんでした: ${e.message}`, 6000);
     }
@@ -869,7 +876,7 @@ async function projectMenu(p) {
   }
   if (a === 'delete') {
     if (p.cloud) {
-      if (!(await confirmSheet(`「${p.name}」をこの端末から外します。OneDrive 上のデータは残ります（完全に消すときは OneDrive でフォルダを削除してください）。`, 'この端末から外す'))) return;
+      if (!(await confirmSheet(`「${p.name}」をこの端末から外します。${cl?.name} のデータは残ります（完全に消すときは ${cl?.name} でフォルダを削除してください）。`, 'この端末から外す'))) return;
       await deleteProject(p.id, { localOnly: true });
       toast('この端末から外しました');
       return location.replace('#/');
@@ -2315,9 +2322,10 @@ async function importBackup() {
 // ============================================================
 // 削除（関連データもまとめて）
 // ============================================================
-// OneDrive で共有している現場では、消すとほかの人の端末からも消えることを伝える
+// クラウドにつないだ現場では、消すとほかの人の端末からも消えることを伝える
 async function sharedNote(projectId) {
-  return (await db.get('projects', projectId))?.cloud ? ' OneDrive につないだ現場なので、ほかの端末・ほかの人の画面からも消えます。' : '';
+  const c = (await db.get('projects', projectId))?.cloud;
+  return c ? ` ${cloud.provider(c.provider)?.name} につないだ現場なので、ほかの端末・ほかの人の画面からも消えます。` : '';
 }
 async function logNote(it) {
   const n = logsOf(it.id, await db.by('items', 'projectId', it.projectId)).length;
@@ -2336,7 +2344,7 @@ async function deleteDrawing(id) {
 }
 async function deleteProject(id, { localOnly = false } = {}) {
   if (localOnly) {
-    // OneDrive 側は消さずに、この端末のデータだけ削除
+    // 保存先は消さずに、この端末のデータだけ削除
     for (const s of ['photos', 'items', 'drawings', 'tombstones']) {
       for (const r of await db.by(s, 'projectId', id)) await db.delRaw(s, r.id);
     }
@@ -2349,22 +2357,38 @@ async function deleteProject(id, { localOnly = false } = {}) {
 }
 
 // ============================================================
-// OneDrive 連携の画面
+// クラウド（OneDrive・Google ドライブ・Dropbox）の画面
 // ============================================================
 const hhmm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-// ログインしていない（期限切れも）ときは、どの画面でもヘッダーの下に帯を出す
+// ログインしていない（期限切れも）ときは、どの画面でもヘッダーの下に帯を出す。
+// どれか 1 つにログインしていれば、ほかの使っていない保存先のことは言わない
+const loggedOut = () => cloud.providers().find((x) => x.account() && (!x.hasSession() || cloud.status(x.id).state === 'login'));
 function updateLoginBanner() {
   const el = document.getElementById('nolog'); if (!el) return;
-  const out = cloud.isConfigured() && (!cloud.account() || !cloud.hasSession() || cloud.status.state === 'login');
-  el.textContent = cloud.account() ? '⚠ OneDrive のログイン切れ（同期していません）・押すとログイン' : '⚠ OneDrive 未ログイン（この端末だけに保存）・押すとログイン';
+  const cut = loggedOut();
+  const out = cloud.isConfigured() && (!cloud.account() || !!cut);
+  el.textContent = cut ? `⚠ ${cut.name} のログイン切れ（同期していません）・押すとログイン` : `⚠ ${cloud.providers().length > 1 ? 'クラウドに' : 'OneDrive '}未ログイン（この端末だけに保存）・押すとログイン`;
   el.hidden = !out; document.body.classList.toggle('nolog', out);
 }
-document.getElementById('nolog')?.addEventListener('click', () => cloudMenu());
-function cloudText() {
-  if (!cloud.isConfigured()) return '';
-  const acc = cloud.account();
-  if (!acc) return '☁ OneDrive にログインすると、チームで現場を共有できます';
-  const s = cloud.status;
+document.getElementById('nolog')?.addEventListener('click', () => {
+  const cut = loggedOut();
+  // Google は約 1 時間で切れるきまりなので、帯を押したらすぐつなぎ直す
+  if (cut?.id === 'google') return startLogin(cut);
+  cloudMenu(cut);
+});
+const startLogin = (x) => x.login().catch((e) => toast(e.message, 5000));
+// 「まだ ○○ にありません」の ○○
+const cloudWord = () => { const on = cloud.providers().filter((x) => x.hasSession()); return on.length === 1 ? ` ${on[0].name} ` : 'クラウド'; };
+// 保存先を選ぶ。1 つしかなければ聞かない。all: ログインしていない保存先も出す
+async function pickCloud(title, all = false) {
+  const list = cloud.providers().filter((x) => all || x.hasSession());
+  if (list.length < 2) return list[0] || null;
+  return actionSheet(title, list.map((x) => ({ label: `☁ ${x.name}${x.canShare ? '（ほかの人とも共有できる）' : '（自分の端末どうし）'}`, value: x })));
+}
+function cloudText(x) {
+  const acc = x.account();
+  if (!acc) return `⚠ ${x.name} にログインしていません（同期していません）`;
+  const s = cloud.status(x.id);
   const t = {
     syncing: '同期中…',
     ok: `同期済み ${s.at ? hhmm(s.at) : ''}`,
@@ -2373,41 +2397,56 @@ function cloudText() {
     login: '⚠ 再ログインが必要です（タップ）',
     error: '⚠ 同期エラー（タップで詳細）',
   }[s.state] || '';
-  return `☁ OneDrive: ${esc(acc.name || acc.mail || '')} ・ ${t}`;
+  return `☁ ${x.name}: ${esc(acc.name || acc.mail || '')} ・ ${t}`;
 }
-const cloudLineHtml = () => (cloud.isConfigured() && cloud.account() ? `<button class="cloud-line" id="cloudLine">${cloudText()}</button>` : '');
-document.addEventListener('click', (e) => { if (e.target.closest('#cloudLine')) cloudMenu(); });
+// 同期の様子の行。id を渡すとその保存先だけ、なければログインしたことのある保存先を全部
+const cloudLineHtml = (id) => cloud.providers().filter((x) => (id ? x.id === id : x.account()))
+  .map((x, i) => `<button class="cloud-line" ${i ? '' : 'id="cloudLine"'} data-cloud="${x.id}">${cloudText(x)}</button>`).join('');
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-cloud]'); if (b) cloudMenu(cloud.provider(b.dataset.cloud)); });
 
-async function syncNow() {
-  if (!cloud.hasSession()) return cloudMenu();
+async function syncNow(x) {
+  if (!x.hasSession()) return cloudMenu(x);
   toast('同期中…', 0);
   await cloud.syncAll();
-  const s = cloud.status;
+  const s = cloud.status(x.id);
   toast(s.state === 'ok' ? '同期しました' : s.msg || '同期できませんでした', s.state === 'ok' ? 2000 : 5000);
 }
 
-async function cloudMenu() {
-  if (!cloud.isConfigured()) return toast('OneDrive 連携は準備中です', 3000);
-  const acc = cloud.account();
-  if (!acc || !cloud.hasSession()) {
+// x: どの保存先か。なければ選んでもらう（1 つしかなければ、そのまま）
+async function cloudMenu(x) {
+  const list = cloud.providers();
+  if (!list.length) return toast('クラウドの連携は準備中です', 3000);
+  if (!list.includes(x)) {
+    x = list.length === 1 ? list[0] : await actionSheet('現場を保存するところを選んでください。ほかの人と共有できるのは OneDrive です。', list.map((v) => ({
+      label: `${v.name}${!v.account() ? '' : v.hasSession() ? '（ログイン中）' : '（ログイン切れ）'}`, value: v,
+    })));
+    if (!x) return;
+  }
+  const acc = x.account();
+  if (!acc || !x.hasSession()) {
     const a = await actionSheet(
-      acc ? 'ログインの有効期限が切れました。もう一度ログインしてください。' : 'OneDrive にログインすると、現場を OneDrive に保存してチームで共有できます。',
-      [{ label: 'Microsoft アカウントでログイン', value: 'login' }],
+      acc ? (x.id === 'google' ? 'Google のログインは約 1 時間で切れます。もう一度ログインすると、続きから同期します。' : 'ログインの有効期限が切れました。もう一度ログインしてください。')
+        : x.canShare ? `${x.name} にログインすると、現場を ${x.name} に保存してチームで共有できます。`
+          : `${x.name} にログインすると、現場を ${x.name} に保存して、同じアカウントのほかの端末でも使えます。このアプリが見られるのは、このアプリが作ったファイルだけです。`,
+      [{ label: x.loginLabel, value: 'login' }],
     );
-    if (a === 'login') cloud.login().catch((e) => toast(e.message, 5000));
+    if (a === 'login') startLogin(x);
     return;
   }
-  if (cloud.status.state === 'error' && cloud.status.msg) toast(cloud.status.msg, 6000);
-  const a = await actionSheet(`${acc.name || ''}${acc.mail ? `（${acc.mail}）` : ''}`, [
+  const st = cloud.status(x.id);
+  if (st.state === 'error' && st.msg) toast(st.msg, 6000);
+  const a = await actionSheet(`${list.length > 1 ? `${x.name}: ` : ''}${acc.name || ''}${acc.mail ? `（${acc.mail}）` : ''}`, [
     { label: '今すぐ同期', value: 'sync' },
-    { label: 'OneDrive の現場を開く', value: 'open' },
-    { label: '共有リンクから現場を追加', value: 'link' },
+    { label: `${x.name} の現場を開く`, value: 'open' },
+    ...(x.canShare ? [{ label: '共有リンクから現場を追加', value: 'link' }] : []),
+    ...(list.length > 1 ? [{ label: 'ほかの保存先', value: 'other' }] : []),
     { label: 'ログアウト', value: 'logout', danger: true },
   ]);
-  if (a === 'sync') syncNow();
-  if (a === 'open') openCloudPicker();
+  if (a === 'sync') syncNow(x);
+  if (a === 'open') openCloudPicker(x);
+  if (a === 'other') cloudMenu();
   if (a === 'link') {
-    const v = await formSheet('共有リンクから追加', [{ k: 'url', label: 'OneDrive の共有リンク（フォルダ）', ph: 'https://...' }], '追加');
+    const v = await formSheet('共有リンクから追加', [{ k: 'url', label: `${x.name} の共有リンク（フォルダ）`, ph: 'https://...' }], '追加');
     if (!v?.url?.trim()) return;
     try {
       toast('読み込み中…', 0);
@@ -2419,16 +2458,16 @@ async function cloudMenu() {
     }
   }
   if (a === 'logout') {
-    if (!(await confirmSheet('ログアウトします。OneDrive の現場はこの端末に残りますが、同期は止まります。', 'ログアウト'))) return;
-    cloud.logout();
+    if (!(await confirmSheet(`ログアウトします。${x.name} の現場はこの端末に残りますが、同期は止まります。`, 'ログアウト'))) return;
+    cloud.logout(x.id);
     route();
   }
 }
 
-async function openCloudPicker() {
-  toast('OneDrive を確認中…', 0);
+async function openCloudPicker(x) {
+  toast(`${x.name} を確認中…`, 0);
   let list;
-  try { list = await cloud.listCloudProjects(); } catch (e) { return toast(e.message, 5000); }
+  try { list = await cloud.listCloudProjects(x.id); } catch (e) { return toast(e.message, 5000); }
   const linked = new Set((await db.all('projects')).filter((p) => p.cloud).map((p) => p.cloud.folderId));
   const cands = list.filter((e) => !linked.has(e.folderId));
   if (!cands.length) return toast('追加できる現場はありません（すべてこの端末にあります）', 3500);
@@ -2454,7 +2493,7 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 window.addEventListener('hashchange', route);
 
 cloud.setThumbMaker(async (blob, max) => (await resizeToBlob(await loadImageFromBlob(blob), max, 'image/jpeg', 0.8)).blob);
-cloud.onStatus(() => { const el = document.getElementById('cloudLine'); if (el) el.innerHTML = cloudText(); updateLoginBanner(); });
+cloud.onStatus(() => { document.querySelectorAll('[data-cloud]').forEach((el) => { el.innerHTML = cloudText(cloud.provider(el.dataset.cloud)); }); updateLoginBanner(); });
 cloud.onRemoteChange(async () => {
   await migrateItems().catch(console.error);
   if (sheetRoot.children.length || document.querySelector('.photo-view')) return; // 操作中は画面を変えない
@@ -2497,7 +2536,8 @@ async function migrateItems() {
 (async () => {
   await migrateItems().catch((e) => console.error('移行', e));
   try {
-    if (await cloud.handleRedirect()) toast('OneDrive にログインしました', 3000);
+    const x = await cloud.handleRedirect();
+    if (x) toast(`${x.name} にログインしました`, 3000);
   } catch (e) {
     toast(`ログインできませんでした: ${e.message}`, 6000);
   }
