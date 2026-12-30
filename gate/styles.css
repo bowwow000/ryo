@@ -452,3 +452,32 @@ body.nolog #bar { padding-bottom: 30px; }
 .doorpick .chip.more { border-style: dashed; }
 .doorpick small { color: var(--sub); }
 @media (max-width: 420px) { .seg2 button { padding: 7px 10px; font-size: 13px; } }
+
+/* ---------- 不具合対応・交換の履歴 ---------- */
+.log-list { display: flex; flex-direction: column; gap: 8px; }
+[data-logs] .sec-head:has(+ .log-list:empty) { margin-bottom: 0; }
+.log { display: block; width: 100%; text-align: left; padding: 9px 12px; border-radius: 10px; background: var(--bg); border-left: 5px solid var(--c); font-size: 14px; line-height: 1.5; }
+.item-page .log { background: var(--bg); }
+#rows .log { background: var(--card); }
+.log-top { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
+.log-top small { color: var(--sub); }
+.log-head { font-weight: 700; color: var(--accent); }
+.log-n { font-size: 12px; font-weight: 700; color: var(--danger); }
+.log-t, .log-a { display: block; margin-top: 2px; overflow-wrap: anywhere; white-space: pre-line; }
+.log-a { color: var(--sub); }
+.log-a b { color: var(--text); }
+.log-group { margin: 18px 4px 8px; font-size: 16px; }
+.log-group small { color: var(--sub); font-weight: 400; margin-left: 4px; }
+.log-open-n { color: var(--danger); font-weight: 700; }
+.item-page.log-open > :not(.log-edit) { display: none !important; }
+.item-page:not(.dpanel) .log-edit .pane-head { position: static; }
+.log-edit .chip { min-height: 40px; padding: 6px 13px; font-size: 14px; color: var(--text); }
+.log-edit .chip.on { color: #fff; }
+.log-edit .bottom-actions .btn.primary { background: var(--accent); }
+.log-ex { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.log-ex .btn { white-space: normal; border: 1px solid var(--accent); color: var(--accent); }
+.log-ex .btn:disabled { border-color: transparent; color: var(--sub); }
+.seg.seg-3 { grid-template-columns: repeat(3, 1fr); }
+.pin:has(.bad) { z-index: 1; }
+.pin .bad { position: absolute; top: -9px; left: -9px; width: 19px; height: 19px; border-radius: 10px; background: #e5242b; color: #fff; font: 800 13px/15px -apple-system, sans-serif; font-style: normal; text-align: center; border: 2px solid #fff; }
+.r-logs { margin-top: 8px; font-size: 12px; line-height: 1.6; }

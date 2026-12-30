@@ -16,6 +16,7 @@ App Store や Mac は不要で、Safari で開いて「ホーム画面に追加�
 | ピン配置 | 「＋ピン」→ 図面をタップで扉などを登録。符号は前回の続き番号を自動入力（SD-1 → SD-2） |
 | 項目情報 | 符号・種別・室名・開き方・防火・W/H・錠／金物・メーカー品番・状態・メモ（自動保存） |
 | 機器 | 制御盤・リーダー・テンキーなどを「＋追加」→「機器」で図面に置く。種類・メーカー・型番（一覧から選ぶ／入力）・場所・どの扉の機器か・状態・写真・メモ。扉と見分けられる白い四角の印。一覧・報告書PDF・CSV にも出る。データは `type: 'memo'` に `dev: 1` を付けた項目（前の版のアプリではメモとして見え、中身は消えない） |
+| 不具合・交換の履歴 | 扉・機器ごとに、いつ・どんな不具合で・何をしたか（交換なら前の品と新しい品）を写真つきで残す。扉の枠と、現場の「履歴」（新しい順／扉・機器ごと）で見返す。対応中のものは図面の印に「!」が付く。報告書PDF・CSV にも出る。データは `type: 'memo'` に `log: 1` を付け、`drawingId` を `'log'` にした項目（`of` が扉・機器の id）。前の版のアプリでは画面に出ず、同期・バックアップでは消えない |
 | 状態管理 | 現場調査／施工中／完了／要是正 を GATE の色で表示。状態ごとの表示切替 |
 | 写真 | その場で撮影、またはライブラリから複数選択。キャプション付け、拡大表示、共有。黒板（工事名・場所・符号・区分・日付・備考）を重ねられる。元の写真は変わらない |
 | 一覧 | 符号・室名・メモで検索、状態で絞り込み |
@@ -54,10 +55,28 @@ App Store や Mac は不要で、Safari で開いて「ホーム画面に追加�
 1. Microsoft Entra 管理センターで「アプリの登録」→ 新規登録
    - アカウントの種類: マルチテナント + 個人用 Microsoft アカウント
    - リダイレクト URI: シングルページ アプリケーション (SPA) / `https://bowwow000.github.io/ryo/`（ログイン後はアプリ一覧のページが gate/ へ渡す）
-2. 「アプリケーション (クライアント) ID」を `cloud.js` の `CLIENT_ID` に設定
+2. 「アプリケーション (クライアント) ID」を `cloud-onedrive.js` の `CLIENT_ID` に設定
 3. 権限（Files.ReadWrite.All, User.Read, offline_access）はログイン時に利用者の同意を求めます
 
 `CLIENT_ID` が空だと、OneDrive 関連のボタンは表示されません（今は設定済みで、表示されます）。
+
+## Google ドライブ・Dropbox に保存
+
+OneDrive と同じ形・同じ合わせ方で、現場ごとに保存先を 1 つ選べます。番号（下の `CLIENT_ID`・`APP_KEY`）が空の間は、画面に出ません。
+
+| | OneDrive | Google ドライブ | Dropbox |
+|---|---|---|---|
+| ほかの人との共有 | できる | できない（同じアカウントの端末どうし） | できない（同じアカウントの端末どうし） |
+| アプリが見られる範囲 | ファイル全体 | このアプリが作ったファイルだけ（`drive.file`） | アプリのフォルダだけ（App folder） |
+| ログイン | 切れにくい | 約 1 時間で切れる（帯を押すとつなぎ直す） | 切れにくい |
+
+- 現場のフォルダが見えないとき（消した・別のアカウントでログインした）は同期を止め、端末のデータは消しません
+- Box は、つなぐのに秘密の鍵（Client Secret）が必ず要り、サーバーのないこのアプリでは使えません
+
+### 設定（管理者が最初に1回）
+- Google: Google Cloud で Drive API を有効にし、OAuth クライアント（ウェブ アプリケーション）を作る。リダイレクト URI は `https://bowwow000.github.io/ryo/gate/`。クライアント ID を `gate/cloud-google.js` の `CLIENT_ID` に入れる
+- Dropbox: App Console で Scoped access・App folder のアプリを作る。Redirect URI は同じ。権限は `account_info.read`・`files.metadata.read`・`files.content.read`・`files.content.write`。App key を `gate/cloud-dropbox.js` の `APP_KEY` に入れる
+- どちらも、秘密の鍵（クライアント シークレット・App secret）は使いません。リポジトリに入れないでください
 
 ## 公開方法（GitHub Pages）
 
@@ -85,7 +104,8 @@ sw.js                      旧版の後始末（直下で動いていた古い�
 gate/index.html            画面の土台
 gate/app.js                画面・機能（ルーティング、図面ビューア、入力、出力）
 gate/db.js                 端末内データベース（IndexedDB）
-gate/cloud.js              OneDrive 連携（サインイン・同期）
+gate/cloud.js              クラウドとの同期（どの保存先でも同じ）
+gate/cloud-onedrive.js     OneDrive との通信（cloud-google.js・cloud-dropbox.js も同じ役目。共通の部品は cloud-common.js）
 gate/report-pdf.js         報告書PDFの作成
 gate/manual.pdf            図解の説明書（現場一覧の「説明書」で開く）
 gate/logo.png              ロゴ（扉・南京錠・鍵・寸法線のマーク）
@@ -104,7 +124,6 @@ gate/vendor/pdfjs/         PDF 読み込み（pdf.js 3.11.174, Apache-2.0）
 
 ## 今後の拡張候補
 
-- Google ドライブ連携（OneDrive と同じ仕組みで追加予定）
 - 写真への手書き・矢印の書き込み
 - 図面上へのメモ・寸法の書き込み
 - 是正指示の担当者・期限管理
