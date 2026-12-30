@@ -54,8 +54,8 @@ button { font: inherit; color: inherit; }
 #tabs .tab-add:hover { background: #dde3e9; }
 #tabs .tab-links { position: sticky; right: 0; display: flex; gap: 5px; margin: 0 0 3px auto; padding-left: 6px; background: #eef1f4; flex: none; }
 #tabs .tab-links a, #tabs .tab-links button { padding: 2px 9px; border: 1px solid #c8d1da; border-radius: 12px; background: #fff; color: #1d5fbf; font-size: 12px; line-height: 1.5; text-decoration: none; white-space: nowrap; } #tabs .tab-links button { font-family: inherit; cursor: pointer; } #tabs .tab-links :is(a, button):hover { background: #e8f0fc; }
-#tabs .tab-help span { margin-left: 3px; } #tabs .tab-notes .s { display: none; }
-@media (max-width: 640px) { #tabs .tab-help span { display: none; } #tabs .tab-notes .l { display: none; } #tabs .tab-notes .s { display: inline; } }
+#tabs .tab-notes .s { display: none; }
+@media (max-width: 640px) { #tabs .tab-notes .l { display: none; } #tabs .tab-notes .s { display: inline; } }
 #palette .manual { display: block; margin: 6px 0; padding: 5px 8px; border: 1px solid #c8d1da; border-radius: 5px; text-align: center; color: #1d5fbf; text-decoration: none; } #palette .manual:hover { background: #e8f0fc; }
 #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 #cv { display: block; outline: none; cursor: crosshair; touch-action: none; }

@@ -86,11 +86,11 @@ dialog { border: 1px solid var(--line); border-radius: 9px; padding: 14px; width
 @media (max-width: 560px) { .pl2d { grid-template-columns: repeat(2, 1fr); } .g2d { max-height: 26vh; } }
 dialog table { border-collapse: collapse; width: 100%; } dialog td { padding: 4px 8px; border-bottom: 1px solid #edf0f3; }
 
-#links { position: sticky; right: 0; z-index: 2; display: flex; gap: 5px; padding-left: 6px; background: var(--bar); flex: none; } #links a { padding: 2px 9px; border: 1px solid #c8d1da; border-radius: 12px; background: #fff; color: #1d5fbf; font-size: 12px; line-height: 1.6; text-decoration: none; white-space: nowrap; } #links a:hover { background: #e8f0fc; } #b-help span { margin-left: 3px; } .b-notes .s { display: none; }
+#links { position: sticky; right: 0; z-index: 2; display: flex; gap: 5px; padding-left: 6px; background: var(--bar); flex: none; } #links a { padding: 2px 9px; border: 1px solid #c8d1da; border-radius: 12px; background: #fff; color: #1d5fbf; font-size: 12px; line-height: 1.6; text-decoration: none; white-space: nowrap; } #links a:hover { background: #e8f0fc; } .b-notes .s { display: none; }
 @media (max-width: 760px) {
   #browser { width: 170px; max-height: 45%; } #browser.fold { width: auto; } #cmd { left: 6px; right: 6px; top: auto; bottom: 6px; width: auto; max-height: 48%; } #viewcube { right: 14px; top: 16px; }
   .row { min-height: 38px; } button { padding: 7px 10px; } #dname { width: 120px; } #dimbox { display: none; } #hint { bottom: auto; top: 6px; display: none; } #toast { bottom: auto; top: 118px; width: max-content; }
   .ur { font-size: 0; gap: 0; padding: 3px 9px; } body.sketching .ur, body.sketching #links { display: none; }   /* スケッチ中の「元に戻す」は、スケッチのメニューにある */
-  body.sketching #b-file, body.sketching #dname, #ver { display: none; } #links { margin-left: auto; } #b-help span { display: none; } .b-notes .l { display: none; } .b-notes .s { display: inline; } .app-title .wm { display: none; } .finish { margin-left: auto; } .finish:not([hidden]) ~ #links { margin-left: 0; }
+  body.sketching #b-file, body.sketching #dname, #ver { display: none; } #links { margin-left: auto; gap: 3px; padding-left: 4px; } #links a { padding: 2px 5px; } .b-notes .l { display: none; } .b-notes .s { display: inline; } .app-title .wm { display: none; } .finish { margin-left: auto; } .finish:not([hidden]) ~ #links { margin-left: 0; }
 }
 .pivot { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; border-radius: 50%; background: #1d6ad6; border: 1.5px solid #fff; box-shadow: 0 0 3px rgba(0,0,0,.4); pointer-events: none; }   /* 回しているときの支点 */
