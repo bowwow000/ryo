@@ -38,7 +38,15 @@ bash tools/test/run.sh r6j      # 名前で絞る
 5. 3D は `node build3.js` → `python3 join3.py`（公開中の PDF のページを差し替える。ページ番号は中に書いてある）
 6. `python3 n.py 列数 画像…` で見比べ用の一覧画像を作る
 
-### `gate/` — GATE に「写真に黒板を入れる」を足したときの道具
+### `gate/` — LOCKSMITH GATE（全部を最初から作る）
 
-元の PDF（`old.pdf`）に、撮り直したページと新しいページを差し込む。`shot.js` → `mk.js` → `join.py` の順。
-GATE の説明書の全体を作った道具は、別のチャット（現場管理アプリ開発）にある。
+```
+bash tools/manual/gate/run.sh /tmp/gate-manual    # → /tmp/gate-manual/manual.pdf（19 ページ、1〜2 分）
+```
+
+- `run.sh` が順に動かす: アプリを `localhost:8123` で動かす（もう動いていればそのまま）→ `assets.py`（見本の図面 2 枚と扉の写真 4 枚。すべて絵で描いた架空のもの）→ `shoot.js`（タブレット横向き 1180×820 で画面の写真を撮り、番号の印の位置を `marks.json` に書く。報告書 PDF も作る）→ 報告書の 4 ページを画像に → `build.js`（A4 横の PDF）
+- 作業フォルダ（引数か `WORK`）に画像などがたくさんできる。リポジトリには何も残らない（見本の写真を `gate/_manual_ph*.jpg` に一時的に写し、終わったら消す）
+- OneDrive は通信のふりをして、ログイン済みの画面を撮る。名前は「（サンプル）」、メールは `example.com`
+- 画面を変えたら: `shoot.js` の操作と印の場所（`[セレクター, 番号, 置き方]`、置き方は `l` 左の外・`r` 右の外・`b` 下・`a` 上・`in` 中の左・`t` 左上・`tr` 右上）と、`build.js` のページの文章を直す。`build.js` の `tab(画面, 説明, 幅, [[元の番号, 出す番号]…])` で、印の番号を付け替えられる
+- できたら、ページの見た目を画像にして確かめる（`pdftoppm -r 45 -png manual.pdf m`）。印が文字に重なっていないか、ページからはみ出していないか
+- できた PDF は `gate/manual.pdf` に置き、Google ドライブ・Notion も新しくする（CLAUDE.md）

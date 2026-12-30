@@ -1,0 +1,197 @@
+// LOCKSMITH GATE 図解説明書用の画面写真（タブレット横向き 1180×820）
+// 使い方: WORK=作業フォルダ node shoot.js（アプリを localhost:8123 で動かしておく）
+// 番号の印の位置は、画面の部品の位置から自動で求めて marks.json に書く
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+// 作業フォルダ（assets.py で作った画像を置き、画面の写真などもここに出す）
+const WORK = process.env.WORK || path.join(os.tmpdir(), 'gate-manual');
+const REPO = path.resolve(__dirname, '../../..');
+const A = (f) => path.join(WORK, f);
+const S = (n) => A('shots/' + n + '.png');
+// 見本の写真は、アプリから読めるように gate/ に一時的に写す（終わったら消す）
+const TMP_PH = [1, 2, 3, 4].map((k) => [A(`ph${k}.jpg`), path.join(REPO, 'gate', `_manual_ph${k}.jpg`)]);
+TMP_PH.forEach(([a, b]) => fs.copyFileSync(a, b));
+const cleanTmp = () => TMP_PH.forEach(([, b]) => { try { fs.unlinkSync(b); } catch { /* noop */ } });
+process.on('exit', cleanTmp);
+const W = 1180, H = 820, BASE = 'http://localhost:8123/gate/';
+const marks = {};
+fs.mkdirSync(A('shots'), { recursive: true });
+
+// Microsoft の通信は、つながっているふりの空の答えを返す（ログイン済みの画面を撮るため）
+async function mockGraph(ctx) {
+  await ctx.route(/login\.microsoftonline/, (r) => r.abort());
+  await ctx.route(/graph\.microsoft\.com/, (r) => {
+    const u = r.request().url(), m = r.request().method();
+    if (/\/me\?/.test(u)) return r.fulfill({ json: { displayName: '高見興業（サンプル）', mail: 'sample@example.com' } });
+    if (m === 'GET') return r.fulfill({ json: { id: 'x', value: [] } });
+    return r.fulfill({ json: { id: 'f' + Math.random().toString(36).slice(2), eTag: 'e', webUrl: '' } });
+  });
+}
+
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1.5, serviceWorkers: 'block', hasTouch: true, acceptDownloads: true, locale: 'ja-JP' });
+  await mockGraph(ctx);
+  const pg = await ctx.newPage();
+  pg.on('pageerror', (e) => console.log('ERR', e.message));
+  // spec: [セレクター, 番号, 置き方]  置き方 l=左の外 r=右の外 c=真ん中 in=中の左 t=左上
+  const shot = async (n, spec = [], wait = 450, page = pg) => {
+    await page.waitForTimeout(wait);
+    await page.screenshot({ path: S(n) });
+    const out = [];
+    for (const [sel, k, how = 'l'] of spec) {
+      const bx = await page.locator(sel).first().boundingBox().catch(() => null);
+      if (!bx) { console.log('  no mark', n, sel); continue; }
+      let x = bx.x + bx.width / 2, y = bx.y + bx.height / 2;
+      if (how === 'l') x = bx.x - 16; if (how === 'r') x = bx.x + bx.width + 16; if (how === 'in') x = bx.x + 18; if (how === 't') { x = bx.x + 6; y = bx.y + 6; }
+      if (how === 'b') { y = bx.y + bx.height + 14; }
+      if (how === 'a') { y = bx.y - 13; }
+      if (how === 'tr') { x = bx.x + bx.width - 14; y = bx.y - 11; }
+      x = Math.min(W - 14, Math.max(14, x)); y = Math.min(H - 14, Math.max(14, y));
+      out.push([+(x / W * 100).toFixed(2), +(y / H * 100).toFixed(2), k]);
+    }
+    marks[n] = out;
+    console.log('shot', n);
+  };
+
+  await pg.goto(BASE); await pg.waitForSelector('#newProject');
+  await pg.evaluate(() => {
+    localStorage.setItem('genba.od.token', JSON.stringify({ access: 'x', exp: Date.now() + 864e5, refresh: 'r' }));
+    localStorage.setItem('genba.od.me', JSON.stringify({ name: '高見興業（サンプル）', mail: 'sample@example.com' }));
+  });
+  await pg.evaluate(async () => {
+    const db = await import('./db.js');
+    const now = Date.now();
+    await db.put('projects', { id: 'p_other', name: '△△マンション改修工事', address: '大阪市北区（サンプル）', createdAt: now - 9e7, updatedAt: now - 9e7 });
+  });
+  await pg.reload(); await pg.waitForSelector('#newProject');
+  await pg.click('#newProject'); await pg.waitForSelector('.sheet input');
+  const ins = await pg.$$('.sheet input');
+  await ins[0].fill('○○ビル 建具改修工事'); await ins[1].fill('大阪市中央区（サンプル）');
+  await shot('02_newproject', [['.sheet input >> nth=0', 1, 'l'], ['.sheet .btn.primary', 2, 'r']]);
+  await pg.click('.sheet .btn.primary');
+  await pg.waitForSelector('#importBtn');
+  await shot('03_project_empty', [['#importBtn', 3, 'l']]);
+  const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('#importBtn')]);
+  await fc.setFiles([A('1F.png'), A('2F.png')]);
+  await pg.waitForSelector('.dcard >> nth=1', { timeout: 20000 });
+  await pg.waitForTimeout(800);
+  const pid = await pg.evaluate(() => location.hash.split('/')[2]);
+  await pg.evaluate(async (pid) => {
+    const db = await import('./db.js');
+    const ds = (await db.by('drawings', 'projectId', pid)).sort((a, b) => a.createdAt - b.createdAt);
+    const blob = async (u) => (await fetch(u)).blob();
+    const now = Date.now();
+    const mk = (d, code, x, y, o) => ({ id: 'i_' + code, projectId: pid, drawingId: d.id, code, x, y, kind: '扉', openType: '片開き', fire: 'なし', status: 'todo', createdAt: now, updatedAt: now, _hw2: 1, ...o });
+    const [d1, d2] = ds; d1.name = '1F 平面図'; d2.name = '2F 平面図'; await db.put('drawings', d1); await db.put('drawings', d2);
+    await db.putMany('items', [
+      mk(d1, '1F-1', 0.19, 0.465, { room: '事務室', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', otherHw: 'レバーハンドル', bs: '64', newLock: 'MIWA LA', newBs: '64', newNote: 'U9LA-1 シルバー', status: 'done', note: '既存錠前を交換済み' }),
+      mk(d1, '1F-2', 0.45, 0.465, { room: '会議室', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', bs: '64', status: 'done' }),
+      mk(d1, '1F-3', 0.69, 0.465, { room: '応接室', w: '850', h: '2000', t: '36', maker: 'GOAL', model: 'LX', bs: '51', newLock: 'MIWA LA', newBs: '51', status: 'wip', note: 'ストライク調整中' }),
+      mk(d1, '1F-4', 0.87, 0.465, { room: '倉庫', w: '800', h: '2000', t: '40', fire: '防火設備', maker: 'MIWA', model: 'DA', status: 'ng', note: 'ドアクローザー油漏れ\n交換が必要', showNote: '1' }),
+      mk(d1, '1F-5', 0.14, 0.6, { room: '階段', fire: '特定防火設備', w: '900', h: '2000', t: '45', maker: 'MIWA', model: 'LH', otherHw: 'ドアクローザー' }),
+      mk(d1, '1F-6', 0.66, 0.6, { room: 'WC(男)', w: '750', h: '2000', t: '36', otherHw: '表示錠' }),
+      mk(d1, '1F-7', 0.82, 0.6, { lx: 0.93, ly: 0.75, room: 'WC(女)', w: '750', h: '2000', t: '36', otherHw: '表示錠', status: 'ng', note: '表示錠のガタつき' }),
+      { id: 'm_1', type: 'memo', code: '1', note: '搬入場所\n台車は廊下側から', projectId: pid, drawingId: d1.id, x: 0.45, y: 0.72, createdAt: now, updatedAt: now },
+      { id: 't_1', type: 'text', note: '※シリンダーは\n同一キーで手配', projectId: pid, drawingId: d1.id, x: 0.36, y: 0.3, lx: 0.24, ly: 0.2, createdAt: now, updatedAt: now },
+      mk(d2, '2F-1', 0.25, 0.465, { room: '執務室A', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', bs: '64', status: 'done' }),
+      mk(d2, '2F-2', 0.55, 0.465, { room: '執務室B', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', bs: '64', status: 'wip' }),
+      mk(d2, '2F-3', 0.83, 0.465, { room: 'サーバー室', w: '900', h: '2000', t: '45', fire: '防火設備', maker: 'MIWA', model: 'AL4M（電気錠）' }),
+    ]);
+    const ph = async (id, item, u, caption, stage = 'survey') => { const b = await blob(u); await db.put('photos', { id, itemId: item, projectId: pid, blob: b, thumb: b, width: 1200, height: 1600, caption, stage, createdAt: now }); };
+    await ph('ph_a', 'i_1F-1', '_manual_ph1.jpg', '正面');
+    await ph('ph_b', 'i_1F-1', '_manual_ph4.jpg', '錠・レバー', 'before');
+    await ph('ph_e', 'i_1F-1', '_manual_ph3.jpg', '交換後', 'after');
+    await ph('ph_c', 'i_1F-4', '_manual_ph2.jpg', '正面');
+    await ph('ph_d', 'i_1F-3', '_manual_ph3.jpg', '正面');
+    // △△マンションは OneDrive に保存済みにしておく
+    const o = await db.get('projects', 'p_other'); o.cloud = { provider: 'onedrive', driveId: 'x', folderId: 'fo', sub: {}, webUrl: '' }; await db.putRaw('projects', o);
+  }, pid);
+  await pg.reload(); await pg.waitForSelector('.dcard');
+  await shot('04_project_drawings', [['.tabs [data-tab=drawings]', 1, 'l'], ['.tabs [data-tab=list]', 2, 'r'], ['.dcard >> nth=0', 3, 't'], ['.dmenu >> nth=0', 4, 'l'], ['#actions button:last-child', 5, 'l'], ['#importBtn', 6, 'l']], 800);
+
+  // 現場一覧
+  await pg.goto(BASE + '#/'); await pg.waitForSelector('.card');
+  await shot('01_home', [['#actions .pill', 1, 'l'], ['#actions button:has-text("☁")', 2, 'b'], ['#actions button:last-child', 3, 'b'], ['#cloudLine', 4, 'l'], ['.card >> nth=0', 5, 't'], ['.up-btn', 6, 'r'], ['#newProject', 7, 'l']], 900);
+  await pg.click('#actions button:last-child'); await shot('20_homemenu', [['.sheet-btn:has-text("全データをバックアップ")', 1, 'in'], ['.sheet-btn:has-text("バックアップから復元")', 2, 'in'], ['.sheet-btn:has-text("使用容量")', 3, 'in']]);
+  await pg.click('.sheet-btn.cancel');
+  const btns = await pg.$$('#actions button');
+  for (const x of btns) if ((await x.textContent()) === '☁') { await x.click(); break; }
+  await shot('21_cloudmenu', [['.sheet-btn:has-text("今すぐ同期")', 1, 'in'], ['.sheet-btn:has-text("OneDrive の現場を開く")', 2, 'in'], ['.sheet-btn:has-text("共有リンク")', 3, 'in'], ['.sheet-btn:has-text("ログアウト")', 4, 'in']]);
+  await pg.click('.sheet-btn.cancel');
+
+  // 現場の ⋯
+  await pg.goto(`${BASE}#/p/${pid}/drawings`); await pg.reload(); await pg.waitForSelector('.dcard');
+  await pg.click('.dmenu >> nth=0');
+  await shot('11_drawingmenu', [['.sheet-btn:has-text("名前を変更")', 1, 'in'], ['.sheet-btn:has-text("前へ移動")', 2, 'in'], ['.sheet-btn:has-text("後ろへ移動")', 3, 'in'], ['.sheet-btn:has-text("図面を削除")', 4, 'in']]);
+  await pg.reload(); await pg.waitForSelector('.dcard');
+  await pg.click('#actions button:last-child');
+  await shot('12_projectmenu', [['.sheet-btn:has-text("OneDrive に保存")', 1, 'in'], ['.sheet-btn:has-text("報告書PDF")', 2, 'in'], ['.sheet-btn:has-text("写真付きレポート")', 3, 'in'], ['.sheet-btn:has-text("CSV")', 4, 'in'], ['.sheet-btn:has-text("この現場をバックアップ")', 5, 'in']]);
+  await pg.reload(); await pg.waitForSelector('.dcard');
+
+  // 図面
+  await pg.click('.dcard >> nth=0'); await pg.waitForSelector('.pin');
+  await shot('05_drawing', [['#addBtn', 1, 'b'], ['.pin[data-id="i_1F-3"] span', 2, 'b'], ['.pin[data-id="i_1F-7"]', 3, 'r'], ['.gdot', 4, 'l'], ['#chips .chip >> nth=0', 5, 't'], ['.zoom', 6, 'l'], ['.pin[data-id="i_1F-1"] .pc', 7, 'r'], ['.pin[data-id="i_1F-4"] .cmt', 8, 'b'], ['.pin.t-memo', 9, 'l'], ['.pin.t-text', 10, 'l']], 900);
+  await pg.click('#addBtn'); await shot('06_addmode', [['#addbar [data-k=door]', 1, 'l'], ['#addbar [data-k=memo]', 2, 'a'], ['#addbar [data-k=text]', 3, 'r'], ['#addhint', 4, 'r']]);
+  await pg.click('#addBtn');
+  await pg.click('.pin.t-text'); await shot('06b_textmenu', [['.sheet-btn:has-text("文字を直す")', 1, 'in'], ['.sheet-btn:has-text("矢印をやめる")', 2, 'in'], ['.sheet-btn.danger', 3, 'in']]);
+  await pg.click('.sheet-btn.cancel'); await pg.waitForTimeout(300);
+  await pg.click('.pin[data-id="i_1F-1"] span'); await pg.waitForSelector('#dpanel .form');
+  await shot('05c_panel', [['.pin.sel span', 1, 'l'], ['#dpanel [data-a=full]', 2, 'b'], ['#dpanel [data-a=menu]', 3, 'b'], ['#dpanel [data-a=close]', 4, 'b'], ['#dpanel [name=code]', 5, 'l']], 700);
+  await pg.evaluate(() => { const p = document.querySelector('#dpanel'); p.scrollTop = p.scrollHeight; });
+  await shot('05d_panel_bottom', [['#dpanel .ph-group >> nth=1', 1, 'l'], ['#dpanel [data-a=move]', 2, 'l'], ['#dpanel [data-a=del]', 3, 'l']], 500);
+  await pg.click('#dpanel [data-a=close]');
+
+  // 扉の画面
+  await pg.goto(BASE + '#/i/i_1F-1'); await pg.waitForSelector('.item-page .form');
+  await shot('07_item', [['[data-loc]', 1, 't'], ['.ph-group >> nth=0', 2, 't'], ['[data-cam=survey]', 3, 'b'], ['[data-lib=survey]', 4, 'b'], ['.ph-group >> nth=1', 5, 't'], ['.ph-group >> nth=2', 6, 't'], ['.ph-group >> nth=3', 7, 't']], 900);
+  await pg.evaluate(() => document.querySelector('[name=code]').scrollIntoView({ block: 'start' })); await pg.evaluate(() => window.scrollBy(0, -80));
+  await shot('07b_form', [['[name=code]', 1, 'l'], ['[name=room]', 2, 'l'], ['[name=t]', 3, 'r'], ['[name=maker]', 4, 'l'], ['[name=model]', 5, 'tr'], ['[name=bs]', 6, 'r'], ['[name=newLock]', 7, 'l'], ['[name=newBs]', 8, 'r'], ['[name=newNote]', 9, 'l']]);
+  await pg.evaluate(() => window.scrollTo(0, 99999));
+  await shot('08_item_bottom', [['[name=otherHw]', 1, 'l'], ['.seg', 2, 'l'], ['[name=note]', 3, 'l'], ['[name=showNote]', 4, 'l'], ['[data-a=back]', 5, 'l'], ['[data-a=move]', 6, 'l'], ['[data-a=del]', 7, 'l']]);
+  await pg.evaluate(() => window.scrollTo(0, 0));
+  await pg.click('#actions button:last-child'); await shot('09_itemmenu', [['.sheet-btn:has-text("複製")', 1, 'in']]);
+  await pg.goto(BASE + '#/i/i_1F-1'); await pg.reload(); await pg.waitForSelector('.photos .ph');
+  await pg.click('.photos .ph >> nth=0');
+  await shot('10_photo', [['[data-a=close]', 1, 'b'], ['[data-a=board]', 2, 'b'], ['[data-a=share]', 3, 'b'], ['[data-a=del]', 4, 'b'], ['.pv-stage-seg', 5, 'l'], ['.pv-cap input:not([type=radio])', 6, 'r']], 700);
+  // 写真に黒板を入れる
+  await pg.click('[data-a=board]');
+  await shot('10b_board', [['[data-a=board]', 1, 'b'], ['[data-b=on]', 2, 'l'], ['[data-pos=br]', 3, 'r'], ['[data-style=green]', 4, 'r'], ['[data-size=l]', 5, 'r'], ['[data-b=all]', 6, 'a'], ['.pv-sw.sm', 7, 'l']], 700);
+  await pg.click('[data-style=green]'); await pg.click('[data-pos=br]'); await pg.waitForTimeout(300);
+  await pg.click('[data-a=share]');
+  await shot('10c_share', [['.sheet-btn:has-text("黒板入り")', 8, 'in'], ['.sheet-btn:has-text("元の写真")', 9, 'in']], 500);
+  await pg.click('.sheet-btn.cancel'); await pg.waitForTimeout(300);
+  await pg.click('[data-a=close]'); await pg.waitForTimeout(300);
+
+  // 一覧
+  await pg.goto(`${BASE}#/p/${pid}/list`); await pg.reload(); await pg.waitForSelector('#rows');
+  await shot('13_list', [['#q', 1, 'l'], ['.filter .chip >> nth=4', 2, 'b'], ['.row-item >> nth=0', 3, 'l']], 600);
+  await pg.fill('#q', 'WC'); await shot('14_list_search', [['#q', 1, 'l']]);
+
+  // 報告書
+  await pg.goto(`${BASE}#/p/${pid}`); await pg.reload(); await pg.waitForSelector('.dcard');
+  await pg.click('#actions button:last-child'); await pg.waitForTimeout(300);
+  await pg.click('text=📄 報告書PDFを作成'); await pg.waitForSelector('.report-form');
+  await pg.fill('.report-form input[name=author]', '高見興業（サンプル）');
+  await pg.evaluate(() => { const s = document.querySelector('.report-form').closest('.sheet'); if (s) s.scrollTop = 0; });
+  await shot('15_report_dialog', [['.report-form [name=title]', 1, 'l'], ['.report-form .checks >> nth=0', 2, 'l'], ['.report-form [name=perPage]', 3, 'l'], ['.report-form [name=filter]', 4, 'r'], ['.report-form .checks >> nth=1', 5, 'l'], ['.report-form .btn.primary', 6, 'r']], 600);
+  await pg.click('.report-form .btn.primary');
+  await pg.waitForSelector('text=保存・共有', { timeout: 60000 });
+  await shot('17_report_done', [['.sheet-btn:has-text("プレビュー")', 1, 'in'], ['.sheet-btn:has-text("保存・共有")', 2, 'in']]);
+  const [dl] = await Promise.all([pg.waitForEvent('download', { timeout: 30000 }), pg.click('text=保存・共有')]);
+  await dl.saveAs(A('report.pdf'));
+
+  // ログインしていないとき（別の入れ物で）
+  const ctx2 = await b.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1.5, serviceWorkers: 'block', locale: 'ja-JP' });
+  await ctx2.route(/graph\.microsoft\.com|login\.microsoftonline/, (r) => r.abort());
+  const p2 = await ctx2.newPage();
+  await p2.goto(BASE); await p2.waitForSelector('#newProject');
+  await p2.evaluate(async () => { const db = await import('./db.js'); await db.put('projects', { id: 'p1', name: '○○ビル 建具改修工事', address: '大阪市中央区（サンプル）', createdAt: 1, updatedAt: Date.now() }); });
+  await p2.reload(); await p2.waitForSelector('.card');
+  await shot('22_nolog', [['#nolog', 1, 'in']], 600, p2);
+
+  fs.writeFileSync(A('marks.json'), JSON.stringify(marks, null, 1));
+  await b.close();
+})();
