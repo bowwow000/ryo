@@ -222,19 +222,19 @@ function ktTableAct(type) {
   setTool(type === 'work' ? 'ktwork' : 'ktleg');
 }
 const ktTableTool = (type) => () => {
-  let cur = null; const S = doc.sheet?.size && SHEET_SIZES[doc.sheet.size], w = S ? S.w - SHEET_MARGIN * 2 - 10 : 0, wd = type === 'work' ? Math.min(KT_WORK_W, w || KT_WORK_W) : w ? Math.min(400, w) : KT_LEG_W;
+  let cur = null; const S = doc.sheet?.size && SHEET_SIZES[doc.sheet.size], w = S ? S.w - SHEET_MARGIN * 2 - 10 : 0, wd = type === 'work' ? Math.min(KT_WORK_W, w || KT_WORK_W) : 0, o = wd ? { type, wd } : { type };
   return {
     hint: `${KT_TBL[type][0]}の左上の位置をクリック／中身は、${KT_TBL[type][1]}／Esc でやめる`,
     move(sx, sy) { cur = ktAlign(toW(sx, sy)); redraw(); },
-    down(ev, sx, sy) { if (ev.button !== 0) return; const q = ktAlign(toW(sx, sy)); let id; if (commit(() => { id = nid('e'); doc.ents[id] = { id, type, p: addPt(q.x, q.y, { anno: true }), wd, layer: ktPlain() || doc.curLayer }; })) { setTool('select'); sel = new Set(['e:' + id]); redraw(); } },
-    draw() { if (cur && mouse.inside) ktDraw({ type, wd }, COL.preview, false, cur); },
+    down(ev, sx, sy) { if (ev.button !== 0) return; const q = ktAlign(toW(sx, sy)); let id; if (commit(() => { id = nid('e'); doc.ents[id] = { id, ...o, p: addPt(q.x, q.y, { anno: true }), layer: ktPlain() || doc.curLayer }; })) { setTool('select'); sel = new Set(['e:' + id]); redraw(); } },
+    draw() { if (cur && mouse.inside) ktDraw(o, COL.preview, false, cur); },
   };
 };
 TOOLS.ktleg = ktTableTool('legend'); TOOLS.ktwork = ktTableTool('work');
 function ktLegendDialog(id) {
   const e = ENT(id);
-  ktForm(`<h3>凡例</h3><div class="grid"><label>幅（紙の mm）</label><input name="wd" inputmode="decimal" value="${fmtNum(e.wd || KT_LEG_W, 1)}"></div><p class="note">幅に入りきらない分は、次の段に送ります。中身は、置いた記号と配線から自動で変わります。名前を直すときは、図の記号をダブルクリックしてください。</p>`, (f) => {
-    const v = evalExpr(f.wd.value); if (!(v >= 40)) { toast('幅は 40 以上の数字を入れてください'); return false; } return commit(() => { ENT(id).wd = v; });
+  ktForm(`<h3>凡例</h3><div class="grid"><label>いちばん広い幅（紙の mm）</label><input name="wd" inputmode="decimal" placeholder="自動（図枠に収まるまで）" value="${e.wd > 0 && (e.wf || e.wd !== KT_LEG_W) ? fmtNum(e.wd, 1) : ''}"></div><p class="note">上の線は、中身に合わせて伸び縮みします。この幅か図枠に入りきらない分は、次の段に送ります。空にすると自動です。中身は、置いた記号と配線から自動で変わります。名前を直すときは、図の記号をダブルクリックしてください。</p>`, (f) => {
+    const s = f.wd.value.trim(), v = s && evalExpr(s); if (s && !(v >= 40)) { toast('幅は 40 以上の数字を入れるか、空にしてください'); return false; } return commit(() => { const x = ENT(id); delete x.wd; delete x.wf; if (s) { x.wd = v; x.wf = true; } });
   });
 }
 

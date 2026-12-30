@@ -4,7 +4,7 @@
 //   図形として doc.ents に入れる。どれも点だけを持ち、線や文字は描くたびに作る（記号を動かすと配線も付いてくる）
 //     sym   : { p, k(形), t(記号の文字), n(名前), m(品番など), lb(図に出す文字), at(文字の位置 u/d/l/r), old(点線), nl(凡例に出さない) }  p = 中心
 //     wire  : { a, b, sa, sb(記号につないだ端), w(配線種の id), rt(通り方 hh/vv/hv/vh。なし = 自動), m(折れる位置。a からの mm), to(行き先の文字), arw(先の矢印), mk(印の位置。道のりの割合 0〜1。なし = いちばん長い所の真ん中), in(線の途中に入れる小さい記号。keito-in.js) }
-//     legend: { p(左上), wd(幅。紙の mm) }  中身は、図にある記号と配線種から自動で作る
+//     legend: { p(左上), wd(いちばん広い幅。紙の mm。なし = 図枠に収まるまで), wf(幅を手で決めた) }  線の長さは中身に合わせる。中身は、図にある記号と配線種から自動で作る
 //     room  : 部屋・階の囲み { ps(中の記号の点), n(名前), fr(枠で囲む) }  大きさは中の記号に合わせて毎回決める
 //     work  : 施工区分の表 { p(左上), wd(幅), rows: [{ src(図から作る行の名前), s(直した文字), off(出さない) } | { s, k: [区分の id] }] }
 //     sym・wire・文字の kb = 施工区分の id。レイヤーの色より優先して、その区分の色で描く
@@ -277,8 +277,13 @@ function ktUsed(leg) {
   return { syms: [...s.values()], cables: ktCables().filter((c) => w.has(c.id)) };
 }
 const KT_LEG_W = 180;
+// 凡例を折り返す幅（紙の mm）。図枠があれば、その右の枠線までに収める。前の版の 180 は、手で決めた幅ではないので「自動」とみなす
+function ktLegMax(e, p, z) {
+  const S = doc.sheet?.size && SHEET_SIZES[doc.sheet.size], w = S ? S.w - SHEET_MARGIN * 2 : 0, x = p.x / z, room = x >= 0 && x < w - 45 ? w - x - 5 : Infinity, own = e.wd > 0 && (e.wf || e.wd !== KT_LEG_W) ? e.wd : 0;
+  return Math.min(own || (room < Infinity ? room : KT_LEG_W), room);
+}
 function ktLegendParts(e, p, z) {
-  const o = ktEmpty(), W = e.wd > 0 ? e.wd : KT_LEG_W, P = (x, y) => ({ x: p.x + x * z, y: p.y - y * z }), T = 2.6, R = 3.8, { syms, cables } = ktUsed(true); let y = 0;
+  const o = ktEmpty(), W = ktLegMax(e, p, z), P = (x, y) => ({ x: p.x + x * z, y: p.y - y * z }), T = 2.6, R = 3.8, { syms, cables } = ktUsed(true); let y = 0;
   const row = (title, cells) => {
     if (!cells.length) return;
     o.texts.push({ ...P(1, y + 5), s: title, h: 3 * z, al: 'l' }); let x = 6, n = 0; y += 7;
@@ -296,18 +301,18 @@ function ktLegendParts(e, p, z) {
   const kinds = ktKinds().filter((k) => Object.values(doc.ents).some((x) => entVisible(x) && (x.kb === k.id || ktIns(x).some((v) => v.kb === k.id))));
   o.sub = kinds.map((k) => ({ ...ktEmpty(), aci: k.aci }));
   row('【施工区分】', kinds.map((k, i) => ({ w: 14, h: 4, l: [], put: (c) => { const q = o.sub[i]; q.lines.push([{ x: c.x - 7 * z, y: c.y }, { x: c.x + 7 * z, y: c.y }]); q.texts.push({ x: c.x, y: c.y - 4.6 * z, s: k.n, h: T * z, al: 'c' }); }, min: textWidth(k.n) * T })));
-  if (!y) { o.texts.push({ ...P(2, 7), s: '凡例（記号や配線を置くと、ここに出ます）', h: 3 * z, al: 'l' }); y = 11; }
-  o.lines.push([P(0, 0), P(Math.max(W, o.wide || 0), 0)]); o.dashed = dashed; o.box = { x0: p.x, x1: p.x + Math.max(W, o.wide || 0) * z, y1: p.y, y0: p.y - y * z };
+  if (!y) { const s = '凡例（記号や配線を置くと、ここに出ます）'; o.texts.push({ ...P(2, 7), s, h: 3 * z, al: 'l' }); o.wide = textWidth(s) * 3 + 4; y = 11; }
+  o.lines.push([P(0, 0), P(o.wide, 0)]); o.dashed = dashed; o.box = { x0: p.x, x1: p.x + o.wide * z, y1: p.y, y0: p.y - y * z };
   return o;
 }
 // ---------- 施工区分の表 ----------
 const KT_WORK_W = 170, KT_JOB = '　手配・取付・結線・調整';
 // 図の色分けから作る行 { 行の名前: { s, k: 区分の id の集まり } }
 function ktWorkAuto() {
-  const m = new Map(), put = (src, s, kb) => { if (!m.has(src)) m.set(src, { s, k: new Set() }); m.get(src).k.add(kb); }, l = Object.values(doc.ents).filter((e) => entVisible(e) && ktKind(e.kb));
-  for (const e of l) if (e.type === 'sym') { const n = ktLines(e.n)[0] || e.t; if (n) put(n, n + KT_JOB, e.kb); }
-  for (const { e, x } of ktInAll()) if (entVisible(e) && ktKind(x.kb)) { const n = KT_SHAPES[x.k].label; put(n, n + KT_JOB, x.kb); }
-  for (const e of l) if (e.type === 'wire') { if (/^AC/i.test(e.to || '')) put('#ac', `電源（${ktLines(e.to)[0]}）　手配・設置`, e.kb); else put('#wire', '各種配管・配線工事', e.kb); }
+  const m = new Map(), put = (src, s, kb, id, i) => { if (!m.has(src)) m.set(src, { s, k: new Set(), ids: [], qs: [] }); const r = m.get(src); r.k.add(kb); if (i === undefined) r.ids.push(id); else r.qs.push({ id, i }); }, l = Object.values(doc.ents).filter((e) => entVisible(e) && ktKind(e.kb));
+  for (const e of l) if (e.type === 'sym') { const n = ktLines(e.n)[0] || e.t; if (n) put(n, n + KT_JOB, e.kb, e.id); }
+  for (const { e, x } of ktInAll()) if (entVisible(e) && ktKind(x.kb)) { const n = KT_SHAPES[x.k].label; put(n, n + KT_JOB, x.kb, e.id, ktIns(e).indexOf(x)); }
+  for (const e of l) if (e.type === 'wire') { if (/^AC/i.test(e.to || '')) put('#ac', `電源（${ktLines(e.to)[0]}）　手配・設置`, e.kb, e.id); else put('#wire', '各種配管・配線工事', e.kb, e.id); }
   return m;
 }
 // 表の行。auto = 図から作った行（印は図の色分けで決まる）
