@@ -122,12 +122,14 @@ export function templateThickness(t) { const m = /t\s*(\d+(?:\.\d+)?)/.exec(t.ma
 
 // ---------- 2D 版の図面（スケッチ）・DXF の図形から ----------
 // 図面データ → {type:'line'|'arc'|'circle'} の並び。作図線・文字・隠したレイヤーは除く。layer = レイヤー id（省略で全部）
+// 2D 版のテンプレートのトロヨケ（裏の形の破線）は、錠の図と一緒のときは形に数えない（ストライクの面が分かれてしまう）
+const refLayer = (d, l) => !!l?.ref && Object.values(d.ents).some((e) => e.layer === l.of);
 export function docShapes(d, layer) {
   const lay = new Map((d.layers || []).map((l) => [l.id, l])), base = d.layers && d.layers[0], out = [];
   for (const id in d.ents) {
     const e = d.ents[id], l = lay.get(e.layer) || base;
     if (e.cons || !['line', 'circle', 'arc'].includes(e.type)) continue;
-    if (layer ? !l || l.id !== layer : l && l.visible === false) continue;
+    if (layer ? !l || l.id !== layer : l && (l.visible === false || refLayer(d, l))) continue;
     const P = (k) => { const p = d.pts[e[k]]; return p && { x: p.x, y: p.y }; };
     if (e.type === 'line') { if (P('a') && P('b')) out.push({ type: 'line', a: P('a'), b: P('b') }); }
     else if (e.type === 'circle') { if (P('c')) out.push({ type: 'circle', c: P('c'), r: e.r }); }

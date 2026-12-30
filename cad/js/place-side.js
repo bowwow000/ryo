@@ -25,6 +25,11 @@ function lockSplit(l) {
   const side = new Set(Object.values(doc.ents).filter((e) => mine(e.id) && isCirc(e) && Math.abs(PT(e.c).x - l.x) < 0.05).map((e) => root(e.c))), name = new Map(), at = {}, q = l.q, k = q.strike;
   for (const [n, s] of [['front', q.screw && placeScrews(l, q.front.H - 2 * q.screw[0], q.screw[1] / 2)], ['strike', k?.screw && placeScrews(l, k.H - 2 * k.screw[0], k.screw[1] / 2)]]) if (s && !side.has(root(s.c)) && !name.has(root(s.c))) { name.set(root(s.c), n); at[n] = s.x; }
   lockViews(l, root, side, name, at);
+  // ストライクより外側の図（トロヨケを横から見た形など）は、ストライクと一緒に動かす
+  if (at.strike !== undefined) {
+    const dir = Math.sign(l.x - l.tip) || 1, far = new Map(); for (const id in doc.ents) if (mine(id) && isGeo(doc.ents[id])) { const b = tidyBox(doc.ents[id]), r = root(entPts(doc.ents[id])[0]), d = dir > 0 ? at.strike - b.x1 : b.x0 - at.strike; far.set(r, Math.min(far.get(r) ?? Infinity, d)); }
+    for (const [r, d] of far) if (d > 0 && !name.has(r) && !side.has(r)) name.set(r, 'strike');
+  }
   at.case = l.tip;
   const part = (p) => name.get(root(p)) || 'case', box = {};
   const grow = (n, x) => { const b = box[n] || (box[n] = [x, x]); b[0] = Math.min(b[0], x); b[1] = Math.max(b[1], x); };
@@ -60,6 +65,7 @@ function sideNotes(old, neu, A, B) {
   const all = [...B.pts].map(PT), geo = { x0: Math.min(...all.map((p) => p.x)), x1: Math.max(...all.map((p) => p.x)), y0: Math.min(...all.map((p) => p.y)), y1: Math.max(...all.map((p) => p.y)) }, low = [geo, ...texts(neu).map(box)];
   let y = Math.min(old.y, ...low.map((b) => b.y0)) - 24;
   for (const e of texts(old)) {
+    if (/^トロヨケ/.test(e.str)) continue;   // 図の見出しは、ストライクの図から離さない
     const b = box(e); if (!low.some((o) => b.x0 < o.x1 && o.x0 < b.x1 && b.y0 < o.y1 && o.y0 < b.y1)) continue;
     const p = PT(e.p), d = y - b.y1; p.y += d; if (p.follow) p.fy += d; y = b.y0 + d - 6;
   }

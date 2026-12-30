@@ -23,11 +23,13 @@ export function inPoly(x, y, p) {
 }
 export const inRegion = (r, x, y) => inPoly(x, y, r.poly) && !r.holePolys.some((h) => inPoly(x, y, h));
 
+// 2D 版のテンプレートのトロヨケ（裏の形の破線）は、錠の図と一緒のときは形に数えない（profile.js にも同じもの）
+const refLayer = (d, l) => !!l?.ref && Object.values(d.ents).some((e) => e.layer === l.of);
 function curves(d) {
-  const lay = new Map((d.layers || []).map((l) => [l.id, l])), base = d.layers?.[0], out = [];
+  const lay = new Map((d.layers || []).map((l) => [l.id, l])), base = d.layers?.[0], out = [], ref = new Set((d.layers || []).filter((l) => refLayer(d, l)));
   for (const id in d.ents) {
     const e = d.ents[id], l = lay.get(e.layer) || base;
-    if (e.cons || !['line', 'circle', 'arc'].includes(e.type) || l?.visible === false || l?.frame) continue;
+    if (e.cons || !['line', 'circle', 'arc'].includes(e.type) || l?.visible === false || l?.frame || ref.has(l)) continue;
     const P = (k) => { const p = d.pts[e[k]]; return { x: p.x, y: p.y }; };
     if (e.type === 'line') { const a = P('a'), b = P('b'), len = G.dist(a, b); if (len > TOL) out.push({ id, a, b, len }); continue; }
     const c = P('c');
