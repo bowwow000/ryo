@@ -4,7 +4,7 @@
 //   カスタムはブラウザに保存する [{ id, name, W, H, clip }]。clip = コピーと同じ中身（左下が 0,0。レイヤーつき）
 // ============================================================
 const TPL_CLS = [['', 'すべて'], ['part', '部材'], ['prod', '製品'], ['my', 'カスタム']];
-const tplClsOf = (t) => (t.my ? 'my' : t.kind === '錠ケース' ? 'prod' : 'part');
+const tplClsOf = (t) => (t.my ? 'my' : t.kind === '錠ケース' || t.dev ? 'prod' : 'part');
 let tplCls = '';   // 今の分け方（画面を開いている間おぼえる）
 const MY_KEY = location.pathname.includes('/preview/') ? 'sketchcad.preview.mytpl' : 'sketchcad.mytpl';
 const myLoad = () => { const v = safeJSON(localStorage.getItem(MY_KEY)); return Array.isArray(v) ? v.filter((x) => x && x.id && x.clip?.ents && x.clip.pts) : []; };

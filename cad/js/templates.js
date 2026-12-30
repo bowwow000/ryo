@@ -9,7 +9,7 @@ const ESC_RULE = { cornerR: 5, screwEdge: 10, screwD: 4, screwCsk: 6, screwNote:
 //   ほかに curved・stadium・oval・disc（geom.js）。rim: { w, h } = 縁の幅と高さ（circle・curved）
 // features: cross・diamond・quad・pair・lever（geom.js）/ { type: 'circle', d, x, y } / { type: 'rect', w, h, x, y, r }（x,y は中心）/ { type: 'slot', w, h, x, y }
 // screws: false で四隅のビス穴なし
-const TEMPLATES = [...(typeof ESC_DATA !== 'undefined' ? ESC_DATA : []), ...(typeof STRIKE_DATA !== 'undefined' ? STRIKE_DATA : []), ...(typeof CASE_TPL !== 'undefined' ? CASE_TPL : [])];
+const TEMPLATES = [...(typeof ESC_DATA !== 'undefined' ? ESC_DATA : []), ...(typeof STRIKE_DATA !== 'undefined' ? STRIKE_DATA : []), ...(typeof CASE_TPL !== 'undefined' ? CASE_TPL : []), ...(typeof DEVICE_DATA !== 'undefined' ? DEVICE_DATA : [])];
 
 // 「caseLA@38」= LA のバックセット 38
 function templateById(id) { const [k, bs] = String(id).split('@'), t = allTpls().find((x) => x.id === k); return bs ? caseVariant(t, bs) : t; }
@@ -56,6 +56,7 @@ function buildTemplate(t, opt = {}) {
 
   const o = t.outline;
   if (t.cyl) { buildCylinder(t, { P, L, C, dim, made, O: opt.at ? null : 'O' }, opt.part); return made; }
+  if (t.dev) { buildDevice(t, { P, L, C, dim, made, box, roundBox, O: opt.at ? null : 'O' }); return made; }
   if (t.trim) { buildTrim(t, { P, L, C, W0, dim, made, box, roundBox }, opt.on); return made; }
   if (t.lock) { buildCase(t, { P, L, C, dim, made, box, roundBox, O: opt.at ? null : 'O' }); return made; }
   if (o.type === 'circle') {
@@ -175,6 +176,55 @@ function buildTemplate(t, opt = {}) {
   if (off) dim({ type: 'hdist', p: p00, q: pW0 }, { x: W / 2, y: -STEP }, true);   // 台形: 下の幅も参考寸法で
   if (t.note !== false) made.push(addText(P(W + 20, 0, { anno: true, follow: p00, fx: W + 20, fy: 0 }), templateNote(t), 3.5));   // 図形を動かすと一緒に付いてくる
   return made;
+}
+// 機器（device-data.js）: 左から 正面図・側面図・背面図。高さは正面図にそろえ、図どうしの間だけ寸法でつなぐ
+function buildDevice(t, K) {
+  const { P, L, C, dim, made, box, roundBox } = K, q = t.dev, { W, H } = q, con = (type, x) => addCon({ type, ...x }), O = K.O || P(0, 0), o = { x: PT(O).x, y: PT(O).y };
+  const S = Math.max(7, Math.round(H / 40)), gap = S * 6 + 10, th = 3.5 * Math.max(1, Math.round(H / 100) / 2), soft = (c, est) => { if (est) c.noPrint = true; return c; };
+  const hd = (p, a, y, est, ref) => soft(dim({ type: 'hdist', p, q: a }, { x: (PT(p).x + PT(a).x) / 2 - o.x, y }, ref), est), vd = (p, a, x, est, ref) => soft(dim({ type: 'vdist', p, q: a }, { x, y: (PT(p).y + PT(a).y) / 2 - o.y }, ref), est);
+  // 1 つの図。w 幅、items 並べるもの、r 角。2 つ目からは高さを正面図の角にそろえる
+  let first = null;
+  const view = (x0, w, items, r, title) => {
+    const b = box(x0, 0, x0 + w, H, first ? null : O), [p0, p1, , p3] = b.pts, xs = new Map([[0, [p0]]]), ys = new Map([[0, [p0]]]), dia = new Map(), pill = {};
+    if (first) { con('hor', { p: first.pts[1], q: p0 }); con('hor', { p: first.pts[2], q: p3 }); } else vd(p0, p3, -S * 2);
+    hd(p0, p1, H + S * 1.4);
+    // 位置: 同じ x・y の点はそろえ、違うものは端から順の寸法でつなぐ（最後に）
+    const put = (m, v, p, est, type) => { const k = [...m.keys()].find((u) => Math.abs(u - v) < 0.005); if (k === undefined) m.set(v, [p, est]); else { con(type, { p: m.get(k)[0], q: p }); if (!est) m.get(k)[1] = false; } };
+    const at = (x, y, est) => { const p = P(x0 + x, y, { user: true }); put(xs, x, p, est, 'ver'); put(ys, y, p, est, 'hor'); return p; };
+    const hole = (d, x, y, est, dEst) => { const e = C(at(x, y, est), d / 2); if (dia.has(d)) con('equal', { e: dia.get(d), f: e }); else { dia.set(d, e); soft(dim({ type: 'dia', e }, { x: x0 + x + d * 0.4 + S, y: y + d * 0.4 + S * 0.7 }), dEst); } };
+    for (const f of items) {
+      const est = f[f.length - 1] === '~', dEst = est || f[f.length - 1] === '~d', [k, a, c, d, e, g, h] = f;
+      if (k === 'c') hole(a, c, d, est, dEst);
+      else if (k === 'm') hole(4, a, c, est, true);
+      else if (k === 'k') { hole(a, d, e, est, est); hole(c, d, e - g, est, est); }
+      else if (k === 'p') { const m = at(d, e, est), n = new Set(Object.keys(doc.cons)); drawAround({ type: 'pill', x: x0 + d, y: e, w: a, h: c }, m, { ...K, pills: pill.s || (pill.s = new Map()) }); if (dEst) for (const i in doc.cons) if (!n.has(i) && isDim(doc.cons[i])) doc.cons[i].noPrint = true; }
+      else if (k === 'r') {
+        const bx = box(x0 + d - a / 2, e - c / 2, x0 + d + a / 2, e + c / 2);
+        if (!first) { put(xs, d - a / 2, bx.pts[3], est, 'ver'); put(ys, e + c / 2, bx.pts[3], est, 'hor'); }   // 正面図は左上の角から、背面図（配線の穴）は中心から
+        else con('mid', { p: at(d, e, est), e: L(bx.pts[0], bx.pts[2], true) });
+        hd(bx.pts[3], bx.pts[2], e + c / 2 + S * 0.7, est); vd(bx.pts[1], bx.pts[2], x0 + d + a / 2 + S * 0.7, est);
+        if (g > 0) { const n = new Set(Object.keys(doc.cons)); roundBox(bx, g, (arc) => { const v = PT(ENT(arc).c); return { x: v.x - o.x + S, y: v.y - o.y + S }; }, Array.isArray(h) ? h : undefined); for (const i in doc.cons) if (!n.has(i) && isDim(doc.cons[i])) doc.cons[i].noPrint = true; }
+      } else if (k === 'h') { const u = P(x0, a), v = P(x0 + w, a); con('hor', { e: L(u, v) }); con('on', { p: u, e: b.lines[3] }); con('on', { p: v, e: b.lines[1] }); put(ys, a, u, est, 'hor'); }
+      else if (k === 'v') { const u = P(x0 + a, 0), v = P(x0 + a, H); con('ver', { e: L(u, v) }); con('on', { p: u, e: b.lines[0] }); con('on', { p: v, e: b.lines[2] }); put(xs, a, u, est, 'ver'); }
+    }
+    const chain = (m, end, last, fn, pos) => { const l = [...m].sort((a, c) => a[0] - c[0]); for (let i = 1; i < l.length; i++) fn(l[i - 1][1][0], l[i][1][0], pos, l[i - 1][1][1] || l[i][1][1]); if (l.length > 1) fn(l[l.length - 1][1][0], last, pos, l[l.length - 1][1][1], true); };
+    chain(xs, w, p1, hd, -S); chain(ys, H, p3, vd, x0 - S);
+    const rs = Array.isArray(r) ? r : [r, r, r, r], n = new Set(Object.keys(doc.cons));
+    for (const v of new Set(rs)) if (v > 0) roundBox(b, v, (arc) => { const c = PT(ENT(arc).c); return { x: c.x - o.x + (c.x - o.x < x0 + w / 2 ? -1 : 1) * (v + S), y: c.y - o.y + (c.y - o.y < H / 2 ? -1 : 1) * (v + S * 0.6) }; }, [0, 1, 2, 3].filter((i) => rs[i] === v));
+    for (const i in doc.cons) if (!n.has(i) && isDim(doc.cons[i])) doc.cons[i].noPrint = true;
+    if (t.note !== false) { const y = -S * 2 - 2 - th; made.push(addText(P(x0, y, { anno: true, follow: p0, fx: 0, fy: y }), title, th)); }
+    first = first || b; return b;
+  };
+  const f = view(0, W, q.front || [], q.r, '正面図'), xS = W + gap;
+  let side;
+  if (q.sub) {   // 埋め込みの箱がある品: 左 = 表に出る所、右 = 壁の中
+    const u = q.sub, x1 = xS + q.D; side = view(xS, u.t, [], 0, '側面図（左が正面）');
+    const a = P(xS + u.t, u.y), b = P(x1, u.y), c = P(x1, u.y + u.h), d = P(xS + u.t, u.y + u.h); con('hor', { e: L(a, b) }); con('ver', { e: L(b, c) }); con('hor', { e: L(c, d) }); con('on', { p: a, e: side.lines[1] }); con('on', { p: d, e: side.lines[1] });
+    hd(a, b, -S); vd(b, c, x1 + S); vd(side.pts[1], a, xS + u.t + S * 0.8, true);
+  } else side = view(xS, q.D, [], 0, '側面図（左が正面）');
+  hd(f.pts[1], side.pts[0], -S * 3, true);
+  if (q.back) { const xB = xS + q.D + gap, b = view(xB, W, q.back, Array.isArray(q.r) ? [q.r[3], q.r[2], q.r[1], q.r[0]] : q.r, '背面図（裏から見た図）'); hd(side.pts[1], b.pts[0], -S * 3, true); }
+  if (t.note !== false) { const y = -S * 3 - 6 - th * 2; made.push(addText(P(0, y, { anno: true, follow: f.pts[0], fx: 0, fy: y }), templateNote(t), th)); }
 }
 // 錠ケース（case-tpl.js）: 右 = 扉の面から見たケースと扉の穴、左 = フロントの正面。原点 = フロントの前面の下端（扉の先端）
 function buildCase(t, K) {
@@ -568,7 +618,7 @@ function templateDialog() {
     ${tplTabsHtml()}${tplMakerSelect(all)}${myBarHtml()}
     <input name="q" placeholder="絞り込み（例: AU、LA、BS38、90×250、φ55）" autocomplete="off">
     <div class="tpl-body"><div class="tpl-list"></div><div class="tpl-prev"><canvas></canvas><p class="tpl-prev-name">カーソルを乗せると形を表示</p><label class="tpl-bs" hidden>バックセット <select name="bs"></select></label><label class="tpl-bs tpl-trim" hidden>外装 <select name="trim"></select></label></div></div>
-    <p class="note tpl-rule">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL の品と錠ケースは図面どおり）。寸法はあとから変えられます。</p>
+    <p class="note tpl-rule">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL の品・錠ケース・ART の機器は図面どおり）。寸法はあとから変えられます。</p>
     <div class="btns"><button type="button" class="cancel">閉じる</button><button type="button" class="new">新しい図面で開く</button><button type="submit" class="ok">今の図面に追加</button></div>
   </form>`;
   document.body.appendChild(dlg);
