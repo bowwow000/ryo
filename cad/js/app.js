@@ -3340,10 +3340,13 @@ const KEYS = {
   h: () => setTool('con', 'hv'), s: () => setTool('select'), T: () => setTool('text'), H: () => { if (!EMBED) setTool('hatch'); },
   w: () => setTool('move'), M: () => setTool('measure'),
 };
+let escField = null;   // 入力の印がある欄と、その元の値
+for (const t of ['focusin', 'change']) window.addEventListener(t, (ev) => { if (ev.target.matches?.('input, select')) escField = { el: ev.target, v: ev.target.value }; });
 window.addEventListener('keydown', (ev) => {
   if ($('#new-dlg')) { if (ev.key === 'Escape') closeNewDialog(); return; }   // ダイアログ中はショートカット無効
   const tg = ev.target;
-  if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'SELECT' || tg.tagName === 'TEXTAREA') && (!/^(checkbox|radio)$/.test(tg.type) || ' TabEnter'.includes(ev.key))) return;   // チェックを押した直後も、Ctrl+V などは効かせる
+  if (ev.key === 'Escape' && tg?.matches?.('input, select') && !ev.isComposing) { if (escField && escField.el === tg && escField.v !== tg.value) { tg.value = escField.v; cv.focus(); return; } cv.focus(); }   // 右の欄などに入力の印があっても、Esc は効く。打ちかけなら、まず元の値に戻す
+  else if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'SELECT' || tg.tagName === 'TEXTAREA') && (!/^(checkbox|radio)$/.test(tg.type) || ' TabEnter'.includes(ev.key))) return;   // チェックを押した直後も、Ctrl+V などは効かせる
   const mod = ev.ctrlKey || ev.metaKey;
   const k = ev.key;
   // 文字の入力中はショートカットにせず入力欄へ
