@@ -1673,6 +1673,7 @@ TOOLS.arc = () => {
   let s1 = null, s2 = null, pv = null;
   const T = {
     hint: '始点をクリック → 終点をクリック → 通過点（ふくらみ）をクリック',
+    get n() { return s2 ? 2 : s1 ? 1 : 0; },
     reset() { s1 = s2 = pv = null; },
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
@@ -2188,6 +2189,7 @@ TOOLS.offset = () => {
       const ents = [...sel].filter((k) => k[0] === 'e').map((k) => k.slice(2)).filter((id) => isGeo(ENT(id)));
       if (ents.length) { chains = orderChains(ents); hud.open([{ k: 'd', label: '距離' }]); }
     },
+    get n() { return chains ? 1 : 0; },
     reset() { chains = null; pv = null; hud.close(); },
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
@@ -2583,6 +2585,7 @@ TOOLS.con = (type) => {
       }
       sel.clear();
     },
+    get n() { return picks.length; },
     reset() { picks = []; trial = {}; sel.clear(); },
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
@@ -3162,12 +3165,13 @@ function touchDown(ev) {
   touches.set(ev.pointerId, touchPos(ev));
   try { cv.setPointerCapture(ev.pointerId); } catch {}
   if (touches.size === 1 && !touchGesture && !touchRest) {
-    // 2 本目が来るかもしれないので少しだけ待つ（来なければふつうのタップ・ドラッグ）
-    touchPending = { ev, x: touches.get(ev.pointerId).x, y: touches.get(ev.pointerId).y, timer: setTimeout(flushTouch, 90) };
+    // 2 本目が来るかもしれないので少しだけ待つ（来なければふつうのタップ・ドラッグ）。長押しでメニューを出せるときは、離す・動かす・長押しになるまで待つ（ctx-menu.js）
+    const { x, y } = touches.get(ev.pointerId), hold = touchHoldOk();
+    touchPending = { ev, x, y, hold, timer: setTimeout(hold ? touchHoldWait : flushTouch, 90) };
     return true;
   }
   if (touches.size >= 2) {
-    if (touchPending) { clearTimeout(touchPending.timer); touchPending = null; }
+    if (touchPending) { clearTimeout(touchPending.timer); touchPending = null; hoverKey = snapNow = null; }
     else if (!touchGesture && tool && tool.abort) tool.abort();   // 1 本目で始めたドラッグは取り消す
     stopEdgeScroll(); startGesture();
     return true;
@@ -3188,7 +3192,7 @@ function touchMove(ev) {
   }
   if (touchRest) return true;
   if (touchPending) {
-    if (Math.hypot(q.x - touchPending.x, q.y - touchPending.y) < 6) return true;
+    if (Math.hypot(q.x - touchPending.x, q.y - touchPending.y) < (touchPending.hold ? HOLD_MOVE : 6)) return true;
     flushTouch();
   }
   return false;
@@ -3304,14 +3308,15 @@ addEventListener('keydown', (ev) => { if (ev.key === 'Shift') setShift(true); },
 addEventListener('keyup', (ev) => { if (ev.key === 'Shift') setShift(false); }, true);
 addEventListener('blur', () => setShift(false));
 cv.addEventListener('pointerleave', (ev) => { mouse.inside = false; mouse.onEdit = !!(dimEdit && ev.relatedTarget === dimEdit.inp); });   // onEdit = 寸法の入力欄の上へ出ただけ
-cv.addEventListener('dblclick', (ev) => { if (dimEdit) return; const { sx, sy } = evPos(ev); if (tool && tool.dbl) tool.dbl(sx, sy); });
-// 右ボタンは押した時間で動きが変わるので、離したときに処理する（ctx-menu.js）。ここに来るのは Mac の Ctrl+クリック・メニューキー・指の長押し
+cv.addEventListener('dblclick', (ev) => { if (dimEdit || performance.now() - holdEnd < 700) return; const { sx, sy } = evPos(ev); if (tool && tool.dbl) tool.dbl(sx, sy); });
+// 右ボタンは押した時間で動きが変わるので、離したときに処理する（ctx-menu.js）。ここに来るのは Mac の Ctrl+クリック・メニューキー・ペンの長押し。指の長押しは touchHold が受け持つ
 cv.addEventListener('contextmenu', (ev) => {
   ev.preventDefault();
+  if (touches.size || (ev.pointerType ?? lastPointerType) === 'touch') return;   // Android・Windows は、指の長押しでもここに来る
   if (rightSeen) { rightSeen = false; return; }
   if (!tool || tool.name !== 'select' || textDraft) return;
   const { sx, sy } = evPos(ev);
-  if (!shapeMenu(sx, sy, ev.clientX, ev.clientY) && lastPointerType !== 'touch') { if (tool.abort) tool.abort(); quickMenu(ev.clientX, ev.clientY); }
+  if (!shapeMenu(sx, sy, ev.clientX, ev.clientY)) { if (tool.abort) tool.abort(); quickMenu(ev.clientX, ev.clientY); }
 });
 $('#wheel-set').innerHTML = wheelSelect();
 cv.addEventListener('wheel', (ev) => {
