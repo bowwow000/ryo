@@ -1,0 +1,16 @@
+const { chromium } = require('playwright');
+(async () => { const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1366, height: 900 } });
+  p.on('pageerror', e => console.log('PAGEERR ' + e.message));
+  await p.goto('http://localhost:8123/cad/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
+  await p.evaluate(() => { closeNewDialog(); $('#palette').classList.add('collapsed');
+    const a = addPt(0,0), bb = addPt(10,0); addLine(a, bb); const c = addPt(0,20), d = addPt(10,20); addLine(c, d);
+    sel = new Set(['e:' + Object.keys(doc.ents)[1]]); view.cx = 5; view.cy = 10; view.s = 10; redraw(); });
+  const box = await p.locator('#cv').boundingBox();
+  const S = (x, y) => p.evaluate(([x, y]) => toS({x, y}), [x, y]);
+  await p.keyboard.press('w');
+  let s = await S(0, 20); await p.mouse.move(box.x + s.x, box.y + s.y); await p.mouse.down(); await p.mouse.up();
+  await p.keyboard.down('Shift');
+  s = await S(30, 23); await p.mouse.move(box.x + s.x, box.y + s.y, { steps: 3 }); await p.mouse.down(); await p.mouse.up();
+  await p.keyboard.up('Shift');
+  console.log(await p.evaluate(() => { const e = Object.values(doc.ents)[1]; return [PT(e.a).x, PT(e.a).y, PT(e.b).x, PT(e.b).y].join(','); }), await p.locator('#toast').textContent());
+  await b.close(); })();

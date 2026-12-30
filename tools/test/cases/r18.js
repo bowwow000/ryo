@@ -1,0 +1,5 @@
+const { chromium } = require('playwright'); const S=((process.env.LSC_WORK||'/tmp/lsc-test')+'/eal/');
+(async()=>{ const br=await chromium.launch(); const p=await (await br.newContext({viewport:{width:1500,height:1000}})).newPage(); p.on('pageerror',e=>console.log('E',e.message)); await p.goto('http://localhost:8123/cad/'); await p.waitForTimeout(300);
+ console.log(await p.evaluate(()=>CASE_TPL.map(t=>{ try{ insertTemplate(t.id,true); reanalyze(); const cs=Object.values(doc.cons).filter(c=>['hdist','vdist','dia','rad'].includes(c.type)); const bad=cs.filter(c=>{const v=c.value??c.v; return false;}).length; const q=t.lock; return [t.id,analysis.dof,analysis.redundant,Object.keys(doc.ents).length].join(' ');}catch(e){return t.id+' ERR '+e.message;}}).join('\n')));
+ for(const id of process.argv.slice(2)){ await p.evaluate(id=>{insertTemplate(id,true);fitView();},id); await p.waitForTimeout(3200); await p.screenshot({path:S+'k_'+id+'.png'}); }
+ await br.close(); })().catch(e=>console.log('FAIL',e.message.slice(0,400)));

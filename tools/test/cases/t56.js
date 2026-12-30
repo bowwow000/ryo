@@ -1,0 +1,11 @@
+const { chromium } = require('playwright');
+(async () => { const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1366, height: 900 } });
+  p.on('pageerror', e => console.log('PAGEERR ' + e.message));
+  await p.goto('http://localhost:8123/cad/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
+  console.log(await p.evaluate(async () => { closeNewDialog();
+    const sw = screen.availWidth, c0 = view.cx;
+    edgeScroll({ buttons: 1, screenX: sw - 2, screenY: 300 }, 500, 300);
+    await new Promise(r => setTimeout(r, 700)); const c1 = view.cx; stopEdgeScroll();
+    edgeScroll({ buttons: 1, screenX: 600, screenY: 300 }, 500, 300); const c2 = view.cx;
+    return [sw, c0, c1.toFixed(1), c2.toFixed(1), !!edgeRun].join(' '); }));
+  await b.close(); })();

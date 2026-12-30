@@ -1,0 +1,25 @@
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  p.on('pageerror', e => console.log('PAGEERR ' + e.message + e.stack));
+  await p.goto('http://localhost:8123/cad/');
+  await p.evaluate(() => { localStorage.clear(); }); await p.reload(); await p.waitForTimeout(200);
+  await p.evaluate(() => { closeNewDialog(); $('#palette').classList.add('collapsed'); });
+  await p.setInputFiles('#file-open', (process.env.LSC_WORK||'/tmp/lsc-test') + '/tidy/test.dxf'); await p.waitForTimeout(300);
+  console.log('ents', await p.evaluate(() => Object.keys(doc.ents).length));
+  await p.click('[data-id="tidy"], button[title^="かんたんキレイ"]').catch(async () => { await p.evaluate(() => setTool('tidy')); });
+  await p.waitForTimeout(200);
+  console.log('panel', await p.evaluate(() => $('#tidy-opts') && $('#tidy-opts').innerText.replace(/\n/g, ' | ')));
+  const res = await p.evaluate(() => { const r = tidyAnalyze(null); const d = (ids) => ids.map(id => { const e = doc.ents[id]; return e.type === 'text' ? 'T:' + e.str : e.type === 'line' ? `L(${PT(e.a).x},${PT(e.a).y})-(${PT(e.b).x},${PT(e.b).y})` : e.type; }); return { dup: d(r.dup), join: r.join.map(j => j.ids.length + ':' + JSON.stringify([j.p0, j.p1])), text: d(r.text), aux: d(r.aux), hatch: r.hatch.length, table: r.table.length }; });
+  console.log(JSON.stringify(res, null, 1));
+  await p.click('#tidy-opts [data-lv="3"]'); await p.waitForTimeout(100);
+  await p.screenshot({ path: 'tidy1.png' });
+  await p.click('#tidy-opts .go'); await p.waitForTimeout(200);
+  console.log('toast', await p.locator('#toast').textContent());
+  console.log('visible ents', await p.evaluate(() => Object.values(doc.ents).filter(entVisible).map(e => e.type).join(',')), await p.evaluate(() => doc.layers.map(l => l.name + (l.visible ? '' : '(隠)')).join(' ')));
+  await p.keyboard.press('Escape'); await p.evaluate(() => fitView());
+  await p.screenshot({ path: 'tidy2.png' });
+  await p.keyboard.press('Control+z'); console.log('undo ents', await p.evaluate(() => Object.keys(doc.ents).length));
+  await b.close();
+})();

@@ -1,0 +1,12 @@
+const { chromium } = require('playwright');
+(async () => { const b = await chromium.launch(); const p = await b.newPage();
+  p.on('pageerror', e => console.log('PAGEERR ' + e.message));
+  await p.goto('http://localhost:8123/cad/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
+  await p.evaluate(() => { closeNewDialog();
+    const a=addPt(0,0),b2=addPt(100,-25),c=addPt(100,175),d=addPt(0,150);
+    const l1=addLine(a,b2),l2=addLine(b2,c),l3=addLine(c,d),l4=addLine(d,a);
+    addCon({type:'hor',e:l1});addCon({type:'ver',e:l2});addCon({type:'hor',e:l3});addCon({type:'ver',e:l4});
+    autosave(); });
+  await p.reload(); await p.waitForTimeout(400);
+  console.log(await p.evaluate(() => JSON.stringify(Object.values(doc.cons).map(c=>c.type+c.e))+Object.values(doc.pts).map(q=>`(${q.x.toFixed(1)},${q.y.toFixed(1)})`).join(' ')));
+  await b.close(); })();

@@ -1,0 +1,10 @@
+const { chromium } = require('playwright'); const S=((process.env.LSC_WORK||'/tmp/lsc-test')+'/eal/');
+(async()=>{ const br=await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader']}); const c=await br.newContext({viewport:{width:1300,height:850}});
+ const f=await c.newPage(); f.on('pageerror',e=>console.log('EF',e.message)); await f.goto('http://localhost:8123/cad3d/fit.html'); await f.waitForFunction(()=>window.cad3d);
+ console.log(await f.evaluate(()=>JSON.stringify([cad3d.st.door.bs,cad3d.st.case.prov,[...document.querySelectorAll('.checks li')].map(l=>l.className+':'+l.textContent)],null,1))); await f.screenshot({path:S+'F1.png'});
+ const dv=()=>f.evaluate(()=>cad3d.bodies.find(b=>b.key==='door').solid.volume()); const v1=await dv(); await f.evaluate(()=>{const s=cad3d.st; s.case.dims.levD=20; cad3d.st=s;}); console.log('ひし形→φ20 の体積差',(await dv()-v1).toFixed(1));
+ // 前の版の保存データ
+ await f.evaluate(()=>{const s=cad3d.st; s.door.bs=64; s.section={on:true,axis:'x',pos:-64,flip:false}; s.case.dims={pitch:95,top:131,bottom:45,back:25,thick:19,frontW:25,frontTop:160,frontBottom:75,frontT:3,cylD:34,levD:24}; s.case.prov=['bottom','back','thick','frontW','frontTop','frontBottom','frontT','cylD','levD']; cad3d.st=s;}); await f.reload(); await f.waitForFunction(()=>window.cad3d); console.log('引き継ぎ',await f.evaluate(()=>JSON.stringify([cad3d.st.door.bs,cad3d.st.section.pos,cad3d.st.case])));
+ const q=await c.newPage(); q.on('pageerror',e=>console.log('E3',e.message)); await q.goto('http://localhost:8123/cad3d/'); await q.waitForFunction(()=>window.cad3d&&cad3d.SK,null,{timeout:60000});
+ console.log('3d',await q.evaluate(()=>{const x=cad3d; x.reset(x.blank()); x.startCmd('lockset'); x.okCmd(); const l=x.D.feats[0]; const d=x.stateAt(x.end()).bodies.get('b'+l.id+'_door'); const v=x.K.volume?x.K.volume(d):null; const out=[l.bs,x.hist.map(h=>h.error),v]; l.dims.levD=20; x.commit?.(); return JSON.stringify(out);})); await q.waitForTimeout(500); await q.screenshot({path:S+'F2.png'});
+ await br.close(); })().catch(e=>console.log('FAIL',e.message.slice(0,600)));

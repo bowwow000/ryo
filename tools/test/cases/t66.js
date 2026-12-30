@@ -1,0 +1,14 @@
+const { chromium } = require('playwright');
+(async () => { const b = await chromium.launch(); const ctx = await b.newContext(); const p = await ctx.newPage();
+  p.on('pageerror', e => console.log('PAGEERR ' + e.message)); p.on('console', m => { if (m.type() !== 'log') console.log('CONSOLE ' + m.text()); });
+  await p.goto('http://localhost:8123/cad/'); await p.waitForTimeout(300);
+  await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(1000);
+  console.log('ctrl', await p.evaluate(() => navigator.serviceWorker.controller ? 'yes' : 'no(first load)'));
+  console.log('caches', await p.evaluate(async () => { const ks = await caches.keys(); const c = await caches.open(ks[0]); return ks.join(',') + ' n=' + (await c.keys()).length; }));
+  const man = await p.evaluate(async () => (await fetch('manifest.webmanifest')).json()); console.log('manifest', man.name, man.icons.length);
+  await p.reload(); await p.waitForTimeout(500);
+  console.log('ctrl after reload', await p.evaluate(() => !!navigator.serviceWorker.controller));
+  await ctx.setOffline(true);
+  await p.reload(); await p.waitForTimeout(800);
+  console.log('offline: templates', await p.evaluate(() => typeof TEMPLATES !== 'undefined' ? TEMPLATES.length : 'none'), 'ver', await p.evaluate(() => document.getElementById('st-ver').textContent));
+  await b.close(); })();

@@ -1,0 +1,12 @@
+// 練習: 光っている所だけをたどって、最後まで行けるか（中身は何も知らない）
+const {chromium}=require('playwright'),A=require('assert'),D=(process.env.LSC_WORK||'/tmp/lsc-test')+'/shots/';(async()=>{const b=await chromium.launch();const er=[];
+const run=async(n,vp,tag,shots={})=>{const p=await(await b.newContext(vp)).newPage();p.on('pageerror',e=>er.push(e.message));p.on('console',m=>{if(m.type()==='error')er.push(m.text())});p.setDefaultTimeout(4000);await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(400);await p.evaluate(n=>startLesson(n),n);let k=0,last='',same=0;
+for(;k<140;k++){await p.waitForTimeout(k?90:350);const s=await p.evaluate(()=>{lessonTick();lessonTick();if(lesson.i>=lesson.l.steps.length)return{end:1};const q=lessonGuide(),r=cv.getBoundingClientRect(),o={i:lesson.i,say:q.say};lessonDraw();const g=document.querySelector('.ls-glow');if(q.cur){const s=lsScr(q.cur),c=q.cur;let x=s[0].x,y=s[0].y;if(c.k==='l'){x=s[0].x*.45+s[1].x*.55;y=s[0].y*.45+s[1].y*.55;const cl=(v,m)=>Math.min(m-30,Math.max(30,v));x=Math.abs(s[0].y-s[1].y)<2?cl(x,W):x;y=Math.abs(s[0].x-s[1].x)<2?cl(y,H):y}if(c.k==='c')x-=c.r*view.s;o.at=[x+r.left,y+r.top];o.dbl=c.dbl}else if(g){o.glow=1}return o});
+if(s.end)break;const key=JSON.stringify(s);same=key===last?same+1:0;last=key;if(same>3){await p.screenshot({path:D+'r5mx.png'});throw Error(tag+' 止まった '+key)}
+if(shots[k])await p.screenshot({path:D+'r5m'+shots[k]+'.png'});
+if(s.at){await p.mouse.move(s.at[0]-4,s.at[1]-3);await p.mouse.move(...s.at);if(s.dbl){await p.mouse.dblclick(...s.at);await p.waitForTimeout(80);await p.keyboard.press('Control+a')}else{await p.mouse.down();await p.mouse.up()}}
+else if(s.glow)await p.locator('.ls-glow').click();
+else if(/数字の/.test(s.say)){const v=/の (\d+)/.exec(s.say)[1];await p.mouse.move(...(await p.evaluate(()=>{const r=cv.getBoundingClientRect();return[mouse.sx+r.left+6,mouse.sy+r.top+5]})));await p.keyboard.type(v);await p.keyboard.press('Enter')}
+else if(/Esc/.test(s.say))await p.keyboard.press('Escape');else if(/Enter を押す/.test(s.say))await p.keyboard.press('Enter');else throw Error(tag+' 分からない '+key)}
+A(k<140);console.log(tag,k,'手');return p};
+await Promise.all([run(0,{viewport:{width:1300,height:850}},'初級',{1:'a',3:'b',5:'c'}),run(1,{viewport:{width:1300,height:850}},'中級',{4:'d'}),run(2,{viewport:{width:1300,height:850}},'上級'),run(0,{viewport:{width:900,height:1100}},'初級 縦長',{8:'e'}),run(0,{viewport:{width:390,height:780}},'初級 スマホ',{3:'f'})]);A.deepEqual(er,[]);console.log('ok');await b.close()})().catch(e=>{console.log('NG',e.message.slice(0,600));process.exit(1)});

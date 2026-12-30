@@ -1,0 +1,7 @@
+// 線分のあとの Esc 1 回で「選択」に戻り、引いた線を押して選べる
+const {chromium}=require('playwright'),A=require('assert');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1300,height:850}});const er=[];p.on('pageerror',e=>er.push(e.message));await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(400);const E=(f,a)=>p.evaluate(f,a),nm=()=>E(()=>tool.name);
+const clk=async(x,y,button='left')=>{const q=await E(([x,y])=>{const s=toS({x,y}),r=cv.getBoundingClientRect();return[s.x+r.left,s.y+r.top]},[x,y]);await p.mouse.move(q[0]-2,q[1]);await p.mouse.move(...q);await p.mouse.down({button});await p.mouse.up({button});await p.waitForTimeout(50)};
+await E(()=>{view.cx=0;view.cy=0;view.s=5;setTool('line')});await clk(-30,20);await p.keyboard.press('Escape');A.equal(await nm(),'line','始点だけ');
+await clk(-30,20);await clk(30,20);await p.keyboard.press('Escape');A.equal(await nm(),'select');await clk(10,20);A.equal(await E(()=>sel.size),1);await p.keyboard.press('x');A.equal(await E(()=>Object.values(doc.ents)[0].cons),true);
+await E(()=>setTool('line'));await clk(-30,-20);await clk(30,-20);await clk(0,-40,'right');A.equal(await nm(),'line');A.equal(await p.locator('#pop-menu').count(),0);await clk(-30,-50);await clk(30,-50);await p.keyboard.press('Escape');A.equal(await E(()=>Object.keys(doc.ents).length),3);
+A.deepEqual(er,[]);console.log('ok');await b.close()})().catch(e=>{console.log('NG',e.message.slice(0,400),e.stack.split('\n').find(l=>/r5p/.test(l)));process.exit(1)});

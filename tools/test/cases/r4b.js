@@ -1,0 +1,12 @@
+const {chromium}=require('playwright');const A=require('assert');const D=((process.env.LSC_WORK||'/tmp/lsc-test')+'/shots/');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1300,height:900}});p.on('pageerror',e=>{console.log('E',e.message);process.exitCode=1});await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(400);
+const r=await p.evaluate(()=>{const o=[];for(const t of CASE_TPL)for(const v of t.lock.sets||[]){const n=templateById(t.id+'@'+v[0]);doc=newDoc();buildTemplate(n,{at:{x:50,y:50}});const ok=solveAll();reanalyze();const c=Object.values(doc.cons).filter(isDim).map(c=>c.v);o.push([n.id,n.name,ok!==false,analysis.redundant,c.some(x=>Math.abs(x-v[1])<1e-6),c.some(x=>Math.abs(x-v[0])<1e-6),n.layer===t.layer,n.lock.back>0])}return o});
+console.log(r.length);for(const x of r)A(x[2]&&!x[3]&&x[4]&&x[5]&&x[6]&&x[7],JSON.stringify(x));
+const q=await p.evaluate(()=>['caseLA@38','caseLA@51','caseLA@76','caseDA@38','caseLA'].map(i=>{const t=templateById(i).lock;return [i,...t.bolts.map(b=>b.out),t.strike.box[2]]}));console.log(JSON.stringify(q));
+await p.evaluate(()=>{doc=newDoc();redraw();templateDialog()});await p.fill('[name=q]','MIWA LA');await p.waitForTimeout(150);A(await p.isHidden('.tpl-bs'));
+await p.click('.tpl-list label:has-text("MIWA LA ケース") input');await p.waitForTimeout(150);A(await p.isVisible('.tpl-bs'));A.equal(await p.inputValue('[name=bs]'),'64');await p.selectOption('[name=bs]','38');await p.waitForTimeout(200);
+A.equal(await p.innerText('.tpl-list label.on button.on'),'38');A(/BS 38/.test(await p.innerText('.tpl-prev-name')));await p.screenshot({path:D+'bs.png'});
+await p.click('button.new');await p.waitForTimeout(400);A(await p.evaluate(()=>Object.values(doc.ents).some(e=>e.type==='text'&&/BS 38/.test(e.str)&&/バックセット 38（ケース深さ 56）/.test(e.str))));await p.screenshot({path:D+'bs2.png'});
+A(await p.evaluate(()=>findLocks().length===1));
+await p.evaluate(()=>templateDialog());await p.click('.tpl-list label:has-text("MIWA LA ケース") input').catch(()=>{});
+await p.fill('[name=q]','EU ケース');await p.waitForTimeout(100);await p.click('.tpl-list label');A(await p.isHidden('.tpl-bs'));
+await p.setViewportSize({width:390,height:780});await p.fill('[name=q]','HM ケース');await p.waitForTimeout(100);await p.click('.tpl-list label:has-text("HM ケース") input');await p.waitForTimeout(200);await p.screenshot({path:D+'bs3.png'});await b.close()})()

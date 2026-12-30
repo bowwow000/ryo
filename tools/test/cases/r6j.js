@@ -1,0 +1,31 @@
+// テンプレートにない錠: 図面から寸法を読み取って、そのまま比べる
+const {chromium}=require('playwright'),A=require('assert'),D=(process.env.LSC_WORK||'/tmp/lsc-test')+'/shots/';(async()=>{const b=await chromium.launch(),er=[];
+const mk=async(v={width:1500,height:900})=>{const p=await b.newPage({viewport:v});p.on('pageerror',e=>er.push(e.message));p.setDefaultTimeout(8000);await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(300);
+// 取り込んだ図面のように: 拘束なし・ふつうのレイヤー名。list = [錠, x, 頭, 左右反転]
+p.put=(list,cut)=>p.evaluate(([list,cut])=>{doc=newDoc();for(const [id,x,pre,mir] of list){const keep=new Set(Object.keys(doc.ents)),lay=doc.layers.map(l=>l.id);insertTemplate(id);const y0=findLocks().pop().y;const nw=Object.values(doc.ents).filter(e=>!keep.has(e.id));doc.cons={};const P=new Set(nw.flatMap(entPts));const X=[...P].map(PT);if(cut)for(const q of X)if(q.y>y0+cut[id]){q.y+=20}const m=Math.min(...X.map(q=>q.x));for(const q of X){q.x=x+(mir?-1:1)*(q.x-m);q.y+=300}
+if(mir)for(const e of nw)if(e.type==='arc')[e.a,e.b]=[e.b,e.a];
+for(const e of nw)if(e.type==='text'||e.cons)delete doc.ents[e.id];const L=layerByName(pre+'AM_0',pre?1:3),L2=layerByName(pre+'AM_3',2);nw.forEach((e,i)=>{if(doc.ents[e.id])e.layer=(i%3?L:L2).id});doc.layers=doc.layers.filter(l=>lay.includes(l.id)||/AM_/.test(l.name));
+doc.curLayer=L2.id;const y=150,a=addPt(x+(mir?-60:60),y),c=addPt(a?PT(a).x+90:0,y),d=addPt(PT(c).x,y+40),f=addPt(PT(a).x,y+40);[[a,c],[c,d],[d,f],[f,a]].forEach(([s,t])=>addLine(s,t))}doc.curLayer=doc.layers[0].id;cleanup();setTool('select');sel.clear();renderLayers();reanalyze();undoStack.length=0;fitView();setTool('tidy')},[list,cut]);
+p.st=()=>p.evaluate(()=>({l:findLocks().map(l=>[l.layer,l.q.bs,Object.keys(lockSplit(l).at).sort().join()]),vis:doc.layers.filter(l=>l.visible!==false&&Object.values(doc.ents).some(e=>e.layer===l.id)).map(l=>l.name),rest:Object.values(doc.ents).filter(e=>entLayer(e).name==='整理_ほかの図').length}));p.go=()=>p.click('#tidy-opts .go');return p};
+
+const cut={caseLA:110,caseAU:150};   // 高さを 20 mm のばして、テンプレートにない錠にする
+await Promise.all([(async()=>{const p=await mk();
+await p.put([['caseLA',100,''],['caseAU',650,'XY-9:']],cut);A.deepEqual(await p.$$eval('[data-kind]',l=>l.map(x=>x.selectedOptions[0].text)),['図面から読み取った寸法','図面から読み取った寸法']);A.deepEqual(await p.$$eval('[data-nm]',l=>l.map(x=>x.value)),['図面の錠','XY-9']);
+const tx=await p.innerText('.locks');A.match(tx,/バックセット 64・フロント 25×190/);A.match(tx,/バックセット 76・フロント 29×260/);await p.screenshot({path:D+'r6j1.png'});await p.fill('[data-nm="0"]','ABC(1):改');await p.go();
+let q=await p.evaluate(()=>findLocks().map(l=>[l.layer,l.q.bs,l.q.front.H,l.q.main.map(m=>[m.y,m.label,m.d||m.dia]),l.q.strike.H,Object.keys(lockSplit(l).at).sort().join()]));
+A.deepEqual(q,[['ABC 1 改 ケース (自作)',64,190,[[143.5,'シリンダー',q[0][3][0][2]],[43.5,'ハンドル',q[0][3][1][2]]],130,'case,front,strike'],['XY-9 ケース (自作)',76,260,[[203,'シリンダー',q[1][3][0][2]],[88,'ハンドル',q[1][3][1][2]]],180,'case,front,strike']]);
+await p.keyboard.press('Control+z');A.equal((await p.st()).l.length,0);await p.keyboard.press('Control+y');A.equal((await p.st()).l.length,2);
+// 保存して開き直しても使える・左右を反転しても見つかる
+await p.evaluate(()=>{setTool('select');doc=JSON.parse(JSON.stringify(doc));renderLayers();setTool('place')});await p.locator('[data-at="0"]').click();await p.waitForTimeout(150);A.deepEqual(await p.evaluate(()=>{const[a,b]=findLocks(),A=lockSplit(a).at,B=lockSplit(b).at;return['case','front','strike'].map(k=>+(A[k]-B[k]).toFixed(3))}),[0,0,0]);
+await p.locator('[data-side="1"]').click();await p.waitForTimeout(150);A.match(await p.innerText('#tidy-opts'),/ケースの厚み\s+—\s+—/);await p.screenshot({path:D+'r6j2.png'});await p.locator('[data-side=""]').click();
+await p.evaluate(()=>setTool('recommend'));await p.waitForTimeout(500);A((await p.$$('#tidy-opts [data-i]')).length>3);await p.locator('#tidy-opts button',{hasText:'自作する'}).click();await p.waitForTimeout(300);await p.screenshot({path:D+'r6j3.png'});
+A(await p.evaluate(()=>{const[a,b]=findLocks(),t=ownTemplate(ownAuto(a,b),a,b);return templateShapes(t).length>4}));
+A.deepEqual(await p.evaluate(()=>{setTool('select');const l=findLocks()[0];for(const x of lockSplit(l).pts)PT(x).x=1000-PT(x).x;const m=findLocks()[0];return[+(m.x-(1000-l.x)).toFixed(2),+(m.tip-(1000-l.tip)).toFixed(2),m.q.strike.l===l.q.strike.r]}),[0,0,true]);
+A.deepEqual(await p.evaluate(()=>[...new Set(Object.values(doc.ents).map(entGroup))].filter(n=>/ケース/.test(n)).length),2,'比較でも 1 つずつ')})(),
+(async()=>{const p=await mk();   // レイヤーのコピー・カスタムテンプレート・役目の選び直し・錠にしない
+await p.put([['caseLA',100,'']],cut);await p.selectOption('[data-lab="0,1"]','シリンダー');await p.go();A.deepEqual(await p.evaluate(()=>findLocks()[0].q.main.map(m=>m.label)),['シリンダー','シリンダー']);
+A.deepEqual(await p.evaluate(()=>{setTool('select');const l=findLocks()[0];laySel=new Set([l.id]);laySelCopy();insertClip(clipboard,900,0);const f=findLocks().map(x=>[x.layer,x.q.front.H]);sel=new Set(Object.values(doc.ents).filter(e=>e.layer===l.id).map(e=>'e:'+e.id));const c=myClip();doc=newDoc();buildMy({name:'何か',clip:c.clip},{x:50,y:50});return[f,findLocks().map(x=>x.layer),trimMenu(findLocks()[0].id)]}),[[['図面の錠 ケース (自作)',190],['図面の錠 ケース (自作) (2)',190]],['図面の錠 ケース (自作)'],[]]);
+await p.put([['caseLA',100,''],['caseLA',900,'B:']],cut);await p.selectOption('[data-kind="0"]','');A.equal(await p.locator('[data-nm]').count(),1);await p.go();A.deepEqual((await p.st()).l.map(x=>x[0]),['B ケース (自作)']);
+await p.put([['caseLA',100,'']]);A.deepEqual(await p.$$eval('[data-kind]',l=>l.map(x=>x.value)),['caseLA'],'テンプレートと同じ寸法ならテンプレート');A.equal(await p.locator('[data-kind] option[value=read]').count(),1)})(),
+(async()=>{const p=await mk({width:390,height:780});await p.put([['caseLA',900,'',true],['caseAU',1500,'Z:',true]],cut);await p.screenshot({path:D+'r6j4.png'});A(await p.evaluate(()=>{const r=document.querySelector('#tidy-opts');return r.scrollWidth<=r.clientWidth+1&&r.getBoundingClientRect().right<=innerWidth}));await p.go();const s=await p.st();A.equal(s.l.length,2);A(s.l.every(x=>x[2]==='case,front,strike'),JSON.stringify(s.l))})()]);
+A.deepEqual(er,[]);console.log('ok');await b.close()})().catch(e=>{console.error('NG',e.message,e.stack.split('\n').find(l=>/r6j/.test(l)));process.exit(1)});

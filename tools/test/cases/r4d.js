@@ -1,0 +1,11 @@
+const {chromium}=require('playwright');const A=require('assert');const D=((process.env.LSC_WORK||'/tmp/lsc-test')+'/shots/');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1300,height:900}});p.setDefaultTimeout(5000);p.on('pageerror',e=>{console.log('E',e.message);process.exitCode=1});await p.goto('http://localhost:8123/cad/');await p.evaluate(()=>templateDialog());
+const names=()=>p.$$eval('.tpl-list label',l=>l.map(x=>x.innerText.replace(/\s+/g,' ').trim())),on=()=>p.$$eval('.tpl-list button.on',l=>l.map(x=>x.innerText).join()),prev=()=>p.innerText('.tpl-prev-name');
+await p.fill('[name=q]','錠ケース');console.log((await names()).join('\n'));A(!(await names()).some(n=>/×/.test(n)));A.equal(await on(),'');await p.screenshot({path:D+'c1.png'});
+const da='.tpl-list label:has-text("DA ケース") ';await p.click(da+'button:text-is("38")');A.equal(await on(),'38');A(/BS 38/.test(await prev()));A.equal(await p.inputValue('[name=bs]'),'38');await p.waitForTimeout(150);A(/BS 38/.test(await prev()));await p.screenshot({path:D+'c2.png'});
+await p.selectOption('[name=bs]','100');A.equal(await on(),'100');
+for(const q of ['BS38','bs 38','バックセット38','ＢＳ３８'.normalize('NFKC')]){await p.fill('[name=q]',q);const n=await names();A(n.length>3&&n.every(x=>/BOX/.test(x)||/38/.test(x)&&/ケース/.test(x)),q+n)}
+await p.fill('[name=q]','LA 38');let n=await names();console.log(n);await p.click('.tpl-list label:has-text("LA ケース") input');A.equal(await on(),'38');
+await p.fill('[name=q]','BS127');n=await names();A(n.length===1&&/HM/.test(n[0]));await p.fill('[name=q]','90×250');A((await names()).length>0);await p.fill('[name=q]','AU');A((await names()).length>3);
+await p.fill('[name=q]','ALN');A(/BS 26 のみ/.test((await names()).join()));
+await p.fill('[name=q]','錠ケース');await p.dblclick('.tpl-list label:has-text("6AU ケース") button:text-is("100")');await p.waitForTimeout(400);A(await p.evaluate(()=>Object.values(doc.ents).some(e=>e.type==='text'&&/6AU.*BS 100/.test(e.str))&&doc.layers.length===2));
+await p.setViewportSize({width:390,height:780});await p.evaluate(()=>templateDialog());await p.fill('[name=q]','錠ケース');await p.click('.tpl-list label:has-text("MIWA LA ケース") button:text-is("51")');await p.waitForTimeout(3500);await p.screenshot({path:D+'c3.png'});await b.close()})()

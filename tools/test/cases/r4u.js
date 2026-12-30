@@ -1,0 +1,23 @@
+const {chromium}=require('playwright');const A=require('assert');const D=(process.env.LSC_WORK||'/tmp/lsc-test')+'/shots/';(async()=>{const b=await chromium.launch();const c=await b.newContext({viewport:{width:1280,height:900},deviceScaleFactor:2}),p=await c.newPage();p.setDefaultTimeout(6000);p.on('pageerror',e=>{console.log('E',e.message);process.exitCode=1});
+await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(400);
+const draw=(frame)=>p.evaluate((frame)=>{closeNewDialog();sel.clear();doc=newDoc();ensureLayers();if(frame)rebuildSheet({size:'A3',scale:2,fields:{title:'選択だけ',name:'',date:'',author:'',company:'',number:''}});for(const [id,at] of [['caseLA',{x:200,y:180}],['caseAU',{x:500,y:150}]]){const t=templateById(id);doc.curLayer=layerByName(t.layer,freeLayerColor()).id;buildTemplate(t,{at})}cleanup();solveAll();renderLayers();reanalyze();fitView()},frame);
+const pick=(re)=>p.evaluate((re)=>{sel.clear();const l=doc.layers.find(l=>new RegExp(re).test(l.name));for(const e of Object.values(doc.ents))if(e.layer===l.id)sel.add('e:'+e.id);redraw()},re);
+const info=()=>p.evaluate(()=>{const s=document.querySelector('.pv svg'),v=s.viewBox.baseVal,g=s.getBBox();return{n:s.children.length,w:v.width,h:v.height,x0:g.x,y0:g.y,x1:g.x+g.width,y1:g.y+g.height,label:document.querySelector('form.print .scope').textContent,txt:[...s.querySelectorAll('text')].map(t=>t.textContent)}});
+await draw(true);
+// 何も選んでいない → 選べない
+await p.keyboard.press('Control+p');A(await p.isDisabled('[name=what][value="1"]'));A(await p.isHidden('label.frame'));const all=await info();await p.keyboard.press('Escape');
+// 選んである: 初めは全部。選択だけにすると、図枠つきで位置と縮尺はそのまま
+await pick('AU');await p.keyboard.press('Control+p');A.equal((await info()).n,all.n);await p.check('[name=what][value="1"]');const s1=await info();A.equal(s1.label,'A3 横・1/2');A(s1.n<all.n&&s1.txt.includes('選択だけ'));A(s1.txt.includes('76')&&!s1.txt.includes('64'));await p.screenshot({path:D+'ps1.png'});
+const line=(q)=>p.evaluate((q)=>{const l=doc.layers.find(l=>/AU/.test(l.name)),e=Object.values(doc.ents).find(e=>e.layer===l.id&&e.type==='circle'),L=eval(q);return document.querySelector('.pv').innerHTML.includes(`cx="${+((PT(e.c).x-L.ox)/L.N).toFixed(3)}"`)},q);A(await line('printLayout()'));
+// 図枠なし: A4 に収まる（寸法線も文字も紙の中）
+await p.uncheck('[name=frame]');const s2=await info();console.log(s2.label,s2.x0,s2.y0,s2.x1,s2.y1);A(!s2.txt.includes('選択だけ'));A(s2.x0>=10&&s2.y0>=10&&s2.x1<=s2.w-10&&s2.y1<=s2.h-10);await p.screenshot({path:D+'ps2.png'});
+// 印刷の中身は見本と同じ・紙は A4・図枠の選び方だけ覚える
+await p.evaluate(()=>{const o=document.body.appendChild.bind(document.body);document.body.appendChild=(e)=>{const r=o(e);if(e.id==='print-frame')setTimeout(()=>{e.contentWindow.print=()=>{window.__n=1}},0);return r}});const want=await p.evaluate(()=>document.querySelector('.pv svg').children.length);
+await p.click('form.print .ok');await p.waitForTimeout(250);A.equal(await p.evaluate(()=>document.getElementById('print-frame').contentDocument.querySelector('svg').children.length),want);A.equal(await p.evaluate(()=>window.__n),1);A.match(await p.textContent('#toast'),/選択中の図形だけ/);
+await p.evaluate(()=>printDialog());A(!await p.isChecked('[name=what][value="1"]'));await p.check('[name=what][value="1"]');A(!await p.isChecked('[name=frame]'));await p.keyboard.press('Escape');A(await p.evaluate(()=>sel.size>0));
+// 図形の一部: 円 1 つ → 径の寸法は出る、ほかの図形との寸法は出ない。全テンプレで紙からはみ出さない
+const one=await p.evaluate(()=>{sel.clear();const e=Object.values(doc.ents).find(e=>e.type==='circle'&&Math.abs(e.r-19)<.01);sel.add('e:'+e.id);const k=printPick();return [...k.dims].map(id=>dimGeom(doc.cons[id],1).str)});console.log(one);A(one.every(t=>/38/.test(t)));
+// 右クリックから
+await draw(false);await pick('LA');const at=await p.evaluate(()=>{const e=Object.values(doc.ents).find(e=>e.type==='circle'&&Math.abs(e.r-19)<.01&&sel.has('e:'+e.id)),s=toS({x:PT(e.c).x-e.r*Math.SQRT1_2,y:PT(e.c).y-e.r*Math.SQRT1_2}),r=cv.getBoundingClientRect();return[s.x+r.x,s.y+r.y]});await p.mouse.click(...at,{button:'right'});await p.click('#pop-menu button:has-text("選択中の図形だけ印刷")');A(await p.isChecked('[name=what][value="1"]'));A.equal(await p.locator('[name=frame]').count(),0);const s3=await info();A(s3.txt.includes('64')&&!s3.txt.includes('76'));A(s3.x0>=8&&s3.x1<=s3.w-8&&s3.y0>=8&&s3.y1<=s3.h-8,JSON.stringify(s3));
+await p.setViewportSize({width:390,height:780});await p.waitForTimeout(200);const bx=await p.locator('form.print').boundingBox();A(bx.x>=0&&bx.x+bx.width<=390&&bx.y>=0&&bx.y+bx.height<=780);await p.screenshot({path:D+'ps3.png'});
+console.log('OK');await b.close()})().catch(e=>{console.log('FAIL',e.stack);process.exit(1)})

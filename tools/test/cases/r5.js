@@ -1,0 +1,11 @@
+const { chromium } = require('playwright'); const B='http://localhost:8123/cad/';
+(async()=>{ const br=await chromium.launch(); const c=await br.newContext({viewport:{width:1300,height:850}}); const errs=[]; const open=async()=>{const p=await c.newPage(); p.on('pageerror',e=>errs.push(e.message)); p.on('dialog',d=>d.accept()); await p.goto(B); await p.waitForTimeout(400); return p;};
+ const a=await open(); const add=(p,n)=>p.evaluate(n=>{newTab(n);commit(()=>{addLine(addPt(0,0),addPt(9,9));});},n);
+ for(const n of ['1','2','3']) await add(a,n); await a.evaluate(()=>closeTab(tabs.findIndex(t=>t.name==='2'))); await a.evaluate(()=>closeTab(tabIdx)); await a.reload(); await a.waitForTimeout(400);
+ console.log('閉じたタブ(2,3)が消えたまま', await a.evaluate(()=>tabs.map(t=>t.name)));
+ const b=await open(); await a.evaluate(()=>{document.getElementById('toast').textContent='';loadTab(tabs.findIndex(t=>t.name==='1'));}); await b.evaluate(()=>loadTab(tabs.findIndex(t=>t.name==='1'))); await b.waitForTimeout(200); console.log('開いただけ:', await a.evaluate(()=>document.getElementById('toast').textContent));
+ await b.evaluate(()=>commit(()=>{addLine(addPt(20,0),addPt(29,9));})); await a.waitForTimeout(700); console.log('別窓で変更:', await a.evaluate(()=>document.getElementById('toast').textContent));
+ console.log('DXF寸法', await a.evaluate(()=>{ insertTemplate(TEMPLATES[0].id,false); const n=()=>new TextDecoder().decode(exportDXF({dims:true,textH:2.5})).split('DIM').length-1; const x=n(); const e=Object.values(doc.ents).find(e=>e.type==='circle'); entLayer(e).visible=false; const y=n(); const bb=docBBox(false); return {表示:x,非表示:y,bb}; }));
+ console.log('容量超過', await a.evaluate(()=>{ commit(()=>{ for(let i=0;i<40000;i++) addText(addPt(i,0,{anno:true}),'abcdefghij',3); }); return new Promise(r=>setTimeout(()=>r([document.getElementById('toast').textContent, document.getElementById('st-save').hidden]),300)); }));
+ await a.evaluate(()=>undo()); await a.waitForTimeout(500); console.log('戻すと警告は消える', await a.evaluate(()=>document.getElementById('st-save').hidden));
+ console.log('errs',errs); await br.close(); })();

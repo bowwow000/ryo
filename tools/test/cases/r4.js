@@ -1,0 +1,5 @@
+const { chromium } = require('playwright');
+(async()=>{ const br=await chromium.launch(); const p=await br.newPage({viewport:{width:1300,height:850}}); await p.goto('http://localhost:8123/cad/'); await p.waitForTimeout(500);
+ console.log('copy',JSON.stringify(await p.evaluate(()=>{ insertTemplate(TEMPLATES[0].id,true); const e=Object.values(doc.ents).find(e=>e.type==='text'); selectAll(); const ids=[...sel].map(k=>k.slice(2)); const cl=extract(ids); return {src:PT(e.p), selKeys:[...sel].slice(0,4), clipHasText:Object.values(cl.ents||{}).some(e=>e.type==='text'), follow:Object.values(cl.pts).filter(q=>q.follow), clipHasO:!!cl.pts.O}; })));
+ console.log('skip',JSON.stringify(await p.evaluate(()=>{ const t=['0','SECTION','2','ENTITIES','0','LINE','8','0','10','0','20','0','11','5','21','5','0','INSERT','8','0','2','B1','10','100','20','0','0','ELLIPSE','8','0','10','0','20','0','11','10','21','0','40','0.5','41','0','42','6.283','0','ENDSEC','0','EOF'].join('\n'); const s=importDXF(t); return [s.length,skippedNote(s)]; })));
+ await br.close(); })();

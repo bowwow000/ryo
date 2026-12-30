@@ -1,0 +1,8 @@
+// ミラー: 選択で 1 つ選んでから押しても、2 つ目を足せる
+const {chromium}=require('playwright'),A=require('assert');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1300,height:850}});const er=[];p.on('pageerror',e=>er.push(e.message));await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(400);const E=(f,a)=>p.evaluate(f,a);
+const clk=async(x,y)=>{const q=await E(([x,y])=>{const s=toS({x,y}),r=cv.getBoundingClientRect();return[s.x+r.left,s.y+r.top]},[x,y]);await p.mouse.move(q[0]-2,q[1]);await p.mouse.move(...q);await p.mouse.down();await p.mouse.up();await p.waitForTimeout(50)};
+const go=()=>E(()=>{doc=newDoc();addCircle(addPt(-30,30),4);addCircle(addPt(30,30),4);addLine(addPt(-50,0),addPt(50,0));solveAll();reanalyze();sel.clear();view.cx=0;view.cy=0;view.s=5;setTool('select');redraw()}),n=()=>E(()=>Object.values(doc.ents).filter(e=>e.type==='circle').length);
+await go();await clk(-26,30);await clk(26,30);A.equal(await E(()=>sel.size),1);await E(()=>setTool('mirror'));await clk(-26,30);A.equal(await E(()=>sel.size),2);await clk(10,0);A.equal(await n(),4);
+await go();await E(()=>setTool('mirror'));await clk(-26,30);await clk(26,30);await p.keyboard.press('Enter');await clk(10,0);A.equal(await n(),4);
+await go();await clk(-26,30);await E(()=>setTool('mirror'));await clk(-26,30);A.equal(await E(()=>tool.stage2),false);await clk(26,30);await p.keyboard.press('Enter');await clk(10,0);A.equal(await n(),3);
+A.deepEqual(er,[]);console.log('ok');await b.close()})().catch(e=>{console.log('NG',e.message.slice(0,400),e.stack.split('\n').find(l=>/r5o/.test(l)));process.exit(1)});

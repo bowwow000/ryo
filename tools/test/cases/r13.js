@@ -1,0 +1,4 @@
+const { chromium } = require('playwright'); const S=((process.env.LSC_WORK||'/tmp/lsc-test')+'/eal/');
+(async()=>{ const br=await chromium.launch(); const p=await (await br.newContext({viewport:{width:1100,height:1000}})).newPage(); p.on('pageerror',e=>console.log('ERR',e.message));
+ await p.goto('http://localhost:8123/cad/'); await p.waitForTimeout(300);
+ console.log((await p.evaluate(()=>{ const out=[]; for(const t of TEMPLATES.filter(t=>/^(miwa|eal)/.test(t.id))){ try{ doc=newDoc(); buildTemplate(t,{}); const b=JSON.stringify(doc.pts); const ok=solveAll(); reanalyze(); const o=JSON.parse(b); const mv=Math.max(...Object.keys(o).map(k=>G.dist(o[k],doc.pts[k]))); out.push([t.id,ok,'dof',analysis.dof,'red',analysis.redundant,'mv',mv.toFixed(4),(analysis.dof||analysis.redundant||mv>.001)?'<<<<':''].join(' ')); }catch(e){ out.push(t.id+' EX '+e.message+e.stack.split('\n')[1]); } } return out.join('\n'); }))); await br.close(); })();

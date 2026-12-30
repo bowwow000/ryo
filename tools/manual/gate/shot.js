@@ -1,0 +1,25 @@
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const c=await b.newContext({viewport:{width:1180,height:820},deviceScaleFactor:1.5,locale:'ja-JP',timezoneId:'Asia/Tokyo',serviceWorkers:'block'});
+const p=await c.newPage();p.setDefaultTimeout(5000);p.on('pageerror',e=>console.log('ERR',e.message));
+await p.goto('http://localhost:8123/gate/');await p.waitForTimeout(800);
+await p.evaluate(async()=>{const db=await import('/gate/db.js');
+ const cv=(w,h,f)=>new Promise(r=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);c.toBlob(r,'image/jpeg',.92)});
+ const door=(txt,col)=>(x,w,h)=>{x.fillStyle='#e9e4da';x.fillRect(0,0,w,h);x.fillStyle='#8d7f70';x.fillRect(0,h*.86,w,h*.14);x.fillStyle='#4a5058';x.fillRect(w*.33,h*.1,w*.34,h*.76);x.fillStyle=col;x.fillRect(w*.345,h*.12,w*.31,h*.74);x.fillStyle='#cfd4d9';x.fillRect(w*.615,h*.48,w*.022,h*.075);x.fillRect(w*.565,h*.505,w*.065,h*.014);x.fillStyle='#222';x.font=`${h*.03}px sans-serif`;x.fillText(txt,w*.03,h*.06)};
+ const t=new Date('2026-12-27T10:00:00+09:00').getTime();
+ await db.put('projects',{id:'p1',name:'〇〇ビル 建具改修工事',address:'〇〇市（サンプル）',note:'',createdAt:t,updatedAt:t});
+ const d=await cv(1200,850,(x,w,h)=>{x.fillStyle='#fff';x.fillRect(0,0,w,h);x.lineWidth=8;x.strokeRect(60,60,w-120,h-160)});
+ await db.put('drawings',{id:'d1',projectId:'p1',name:'1F 平面図',order:0,blob:d,thumb:d,width:1200,height:850,createdAt:t,updatedAt:t});
+ await db.put('items',{id:'i1',projectId:'p1',drawingId:'d1',code:'1F-1',type:'door',kind:'扉',room:'事務室',x:.3,y:.4,status:'done',createdAt:t,updatedAt:t});
+ let n=0;for(const [cap,st,col] of [['正面','survey','#7d8a99'],['錠・レバー','after','#5e7d6a']]){const bl=await cv(1600,1200,door('SD-1（サンプル）',col));await db.put('photos',{id:'ph'+(++n),itemId:'i1',projectId:'p1',blob:bl,thumb:bl,width:1600,height:1200,caption:cap,stage:st,createdAt:t+n,updatedAt:t})}
+});
+const shot=(n)=>p.screenshot({path:__dirname+'/s-'+n+'.png'});
+const box=async(o,sels)=>{const r={};for(const [k,s] of Object.entries(sels)){const l=p.locator(s).first();r[k]=await l.count()?await l.boundingBox():null}o&&console.log(o,JSON.stringify(r))};
+await p.goto('http://localhost:8123/gate/'+(process.argv[2]||'#/i/i1'));await p.reload();await p.waitForTimeout(1200);await shot('item');
+await p.locator('.ph').first().click();await p.waitForTimeout(700);await shot('open');
+await box('open',{close:'.pv-stage',share:'[data-a=share]',board:'[data-a=board]',del:'[data-a=del]',x:'[data-a=close]',cap:'.pv-cap input:not([type=radio])',st:'.pv-cap input[type=radio]'});
+console.log(await p.evaluate(()=>[...document.querySelectorAll('[data-a]')].map(e=>e.dataset.a+':'+e.textContent.trim()+JSON.stringify(e.getBoundingClientRect())).slice(-8).join('\n')));
+await p.locator('[data-a=board]').click();await p.waitForTimeout(700);await shot('board');
+await box('board',{on:'[data-b=on]',pos:'[data-pos]',style:'[data-style]',size:'[data-size]',all:'[data-b=all]',auto:'[data-b=auto]',note:'.pv-note',cap:'.pv-cap input:not([type=radio])',img:'.pv-stage img'});
+await p.locator('[data-style=green]').click();await p.locator('[data-pos=br]').click();await p.waitForTimeout(400);await shot('green');
+await p.locator('[data-a=share]').click();await p.waitForTimeout(500);await shot('share');
+await b.close()})();

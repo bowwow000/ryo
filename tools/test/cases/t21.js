@@ -1,0 +1,23 @@
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1400, height: 850 } });
+  p.on('pageerror', e => console.log('PAGEERR ' + e.message + e.stack));
+  p.on('dialog', d => d.accept());
+  await p.goto('http://localhost:8123/cad/');
+  await p.evaluate(() => { localStorage.clear(); }); await p.reload(); await p.waitForTimeout(200);
+  await (async()=>{await p.click('.rgroup:has([data-id="new"]) .rlabel');await p.click('[data-run="new"]')})(); await p.waitForTimeout(50);
+  await p.keyboard.type('○○ビル'); await p.fill('#new-dlg [name="scale"]', '1'); await p.click('#new-dlg .ok'); await p.waitForTimeout(150);
+  const st = () => p.evaluate(() => { const bb = docBBox(false); const t = Object.values(doc.ents).filter(e=>e.type==='text'); return `bbox ${bb.x1.toFixed(0)}x${bb.y1.toFixed(0)} scale ${t.find(e=>e.sheetKey==='scale').str} title ${t.find(e=>e.sheetKey==='title').str} h=${t.find(e=>e.sheetKey==='title').h} set=${settings.scale} doc=${doc.sheet.scale} input=${document.querySelector('[data-setting=scale]').value}`; });
+  console.log('1/1', await st());
+  await p.fill('[data-setting="scale"]', '2'); await p.press('[data-setting="scale"]', 'Enter'); await p.locator('[data-setting="scale"]').blur(); await p.waitForTimeout(150);
+  console.log('1/2', await st(), await p.locator('#toast').textContent());
+  await p.fill('[data-setting="scale"]', '10'); await p.locator('[data-setting="scale"]').blur(); await p.waitForTimeout(150);
+  console.log('1/10', await st());
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(100);
+  console.log('undo', await st());
+  await p.reload(); await p.waitForTimeout(200);
+  console.log('reload', await st());
+  await p.screenshot({ path: 'rescale.png' });
+  await b.close();
+})();

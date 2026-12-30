@@ -1,0 +1,10 @@
+const { chromium } = require('playwright');
+(async () => { const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1000, height: 700 } });
+  p.on('pageerror', e => console.log('PAGEERR ' + e.message));
+  await p.goto('http://localhost:8123/cad/'); await p.waitForTimeout(300); await p.evaluate(()=>closeNewDialog());
+  const op = () => p.evaluate(() => getComputedStyle($('#hint')).opacity + ' ' + $('#hint').className);
+  console.log('idle', await op());
+  await p.mouse.move(400, 300); await p.mouse.move(450, 320, { steps: 5 }); await p.waitForTimeout(300);
+  console.log('moving', await op());
+  await p.waitForTimeout(1300); console.log('stopped', await op());
+  await b.close(); })();

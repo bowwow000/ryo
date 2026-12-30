@@ -1,0 +1,13 @@
+const { chromium } = require('playwright');
+(async () => { const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1366, height: 900 } });
+  p.on('pageerror', e => console.log('PAGEERR ' + e.message));
+  await p.goto('http://localhost:8123/cad/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
+  await p.evaluate(() => { closeNewDialog(); insertTemplate('strikeAU', false); insertTemplate('jlTK5LT', false);
+    const hid = layerByName('隠しレイヤー', 1); hid.visible = false; doc.curLayer = hid.id; sel.clear(); ensureLayers(); renderLayers(); fitView(); redraw(); });
+  const r = await p.evaluate(() => { const b = cv.getBoundingClientRect(); return { l: b.left, t: b.top }; });
+  const name = () => p.evaluate(() => layerById(doc.curLayer).name);
+  console.log('start', await name());
+  const s = await p.evaluate(() => { const L = doc.layers.find(l => l.name.startsWith('JL エスカ')); const e = Object.values(doc.ents).find(e => e.layer === L.id && e.type === 'line' && !e.cons && Math.abs(PT(e.a).x - PT(e.b).x) < 1e-6); const A = PT(e.a), B = PT(e.b); return toS({ x: A.x, y: A.y * 0.6 + B.y * 0.4 }); });
+  await p.mouse.click(r.l + s.x, r.t + s.y); await p.waitForTimeout(100);
+  console.log('after', await name(), [...await p.evaluate(() => [...sel])]);
+  await b.close(); })();
