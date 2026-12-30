@@ -13,7 +13,7 @@ function kokanLock(l, y0) {
   const q = l.q, o = l.y - y0, bs = +Math.abs(l.x - l.tip).toFixed(2), set = (q.sets || []).find((v) => Math.abs(v[0] - bs) < 0.5), deep = set ? set[1] : bs + q.back, k = q.strike, F = q.front;
   const body = (dy, t) => ({ c0: q.case.y0 + dy + o, c1: q.case.y1 + dy + o, t, f0: dy + o, f1: F.H + dy + o });
   const holes = [...q.main, ...(q.holes || [])].map((m, i) => ({ m, y: m.y + o, main: i < q.main.length, name: m.rect ? '四角い穴' : /^(\d-φ|室)/.test(m.label || '') || (i >= q.main.length && !m.label) ? 'ほかの穴' : ownAxisName(m) + 'の穴' }));
-  return { short: l.short, bs, deep, fw: F.W, ft: F.T, bodies: [body(0, q.case.t), ...(q.upper ? [body(q.upper.y, q.upper.t)] : [])], holes, k: k && { ...k, y1: F.H - k.down + o, y0: F.H - k.down - k.H + o } };
+  return { id: l.t.id || '', short: l.short, bs, deep, fw: F.W, ft: F.T, bodies: [body(0, q.case.t), ...(q.upper ? [body(q.upper.y, q.upper.t)] : [])], holes, k: k && { ...k, y1: F.H - k.down + o, y0: F.H - k.down - k.H + o } };
 }
 function kokanData(old, neu) {
   const y0 = neu.y + (neu.q.main.find(isLever) || neu.q.main[0]).y, o = kokanLock(old, y0), n = kokanLock(neu, y0);
@@ -51,6 +51,8 @@ function kokanCares({ o, n, seen }, { T, gap }) {
   const left = [a.f1 > b.f1 + 0.05 && `上に ${kn(a.f1 - b.f1)}`, b.f0 > a.f0 + 0.05 && `下に ${kn(b.f0 - a.f0)}`, o.fw && n.fw && o.fw > n.fw && `幅で ${kn(o.fw - n.fw)}`].filter(Boolean);
   if (left.length) out.push(`扉の先端に、前のフロントの跡が${left.join('、')} mm 残る`);
   if (seen && seen.out.length) out.push('枠に前の跡が見える: ' + seen.out.join('、'));
+  const L = n.k ? (n.k.tongue ? Math.abs(n.k.tongue) : Math.max(n.k.l, n.k.r)) : 0, fit = /(\d+)～(\d+)/.exec(n.k?.fit || (/^caseALVJ/.test(n.id) ? '36～42' : '33～42'));   // リップのあるストライクは、扉厚で品が変わる（以上～未満）
+  if (T > 0 && L > 15 && (T < +fit[1] || T >= +fit[2])) out.push(`枠のストライク（張り出し ${kn(L)}）は扉厚 ${fit[0]} 用。扉厚 ${kn(T)} に合う品を選ぶ`);
   return out;
 }
 
@@ -75,9 +77,25 @@ function kHole(m, x, y, a) {
 const kTop = (h) => h.y + (h.m.rect ? h.m.rect.h : (h.m.d || h.m.dia || h.m.pill?.h || h.m.pair?.d || 0) / 2);
 const kSheet = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" font-family='${TEXT_FONT}'><rect width="${w}" height="${h}" fill="#fff"/><rect x="6" y="6" width="${w - 12}" height="${h - 12}" fill="none" stroke="${KP.ink}" stroke-width=".4"/>${body}</svg>`;
 // 長い文を、句読点の所で折る
-function kWrap(s, n) { const out = ['']; for (const w of s.split(/(?<=[、。:])/)) { if ((out[out.length - 1] + w).length > n && out[out.length - 1]) out.push('　'); out[out.length - 1] += w; } return out; }
+function kWrap(s, n) { const out = ['']; for (const w of s.split(/(?<=[、。:])/)) { if ((out[out.length - 1] + w).length > n && out[out.length - 1]) { out.push('　' + w.trimStart()); continue; } out[out.length - 1] += w; } return out; }
 
-// ---------- 切り欠き図（A4 横）。o = { T, W, gap, site } ----------
+// 上から見た断面: 入口はフロントの幅、その奥はケースの幅。先端の向きは「外から見た図」と同じ。[x, y, w, h] = 使ってよい所
+function kSection({ o, n }, T, gap, dir, [bx, by, bw, bh]) {
+  const b = n.bodies[0], a = o.bodies[0], fs = 3.2; if (!b.t || !n.fw) return kText(bx, by + 6, 'フロントやケースの幅が分からない。実物で測る。', `font-size="3.4" fill="${KP.warn}"`);
+  const De = n.deep + gap, H = T || Math.max(n.fw, b.t, o.fw || 0) + 10, end = Math.max(De, o.deep) + 14, N = [1.5, 2, 2.5, 3, 4, 5].find((v) => H / v <= bh - 17 && end / v <= bw - 50) || 5, k = 1 / N, m = by + 4 + H * k / 2, x0 = dir > 0 ? bx + 14 : bx + bw - 14, X = (u) => x0 + u * k * dir, w = 0.3;
+  const step = (l, c, g, at) => { const f = (l.fw || c.t) / 2 * k, t = (c.t + 2 * g) / 2 * k; return `<path d="M${X(0)} ${m - f}H${X(l.ft)}V${m - t}H${X(l.deep + g)}V${m + t}H${X(l.ft)}V${m + f}H${X(0)}Z" ${at}/>`; }, box = `x="${Math.min(X(0), X(end))}" y="${m - H * k / 2}" width="${end * k}" height="${H * k}"`;
+  const col = dir > 0 ? 0 : 1, dv = (h, x, from, t) => { const y0 = m - h * k / 2, y1 = m + h * k / 2; return `<g stroke="${KP.neu}" stroke-width=".2" fill="none"><path d="M${from} ${y0}H${x}M${from} ${y1}H${x}" stroke-opacity=".55"/><path d="M${x} ${y0}V${y1}"/></g>` + t.map((v, i) => kText(x + 1.4 * dir, m + 1.1 + (i - (t.length - 1) / 2) * 3.9, v, `font-size="${fs}" fill="${KP.neu}"${col ? ' text-anchor="end"' : ''}`)).join(''); };
+  const bot = m + H * k / 2, dim = (u, y, t, from) => `<g stroke="${KP.neu}" stroke-width=".2" fill="none"><path d="M${X(0)} ${bot}V${y + 1}M${X(u)} ${from}V${y + 1}" stroke-opacity=".55"/><path d="M${X(0)} ${y}H${X(u)}"/></g>` + kText(X(u) + 1.5 * dir, y + 1.1, t, `font-size="${fs}" fill="${KP.neu}"${col ? ' text-anchor="end"' : ''}`);
+  const fx = x0 - 3 * dir;
+  return `<rect ${box} fill="#fbf7f0"/><path d="M${X(end)} ${m - H * k / 2}H${X(0)}V${bot}H${X(end)}" fill="none" stroke="${KP.ink}" stroke-width="${T ? w : 0}"/>
+    <defs><pattern id="kp-h2" width="2.5" height="2.5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.5" stroke="${KP.cut}" stroke-width=".8"/></pattern><mask id="kp-m2" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/>${a.t ? step(o, a, 0, 'fill="#000"') : ''}</mask></defs>
+    ${step(n, b, gap, 'fill="#fff"')}<g mask="url(#kp-m2)" opacity=".6">${step(n, b, gap, 'fill="url(#kp-h2)"')}</g>${a.t ? step(o, a, 0, `fill="none" stroke="${KP.old}" stroke-width=".25" stroke-dasharray="1.6 .8"`) : ''}${step(n, b, gap, `fill="none" stroke="${KP.neu}" stroke-width="${w + 0.1}"`)}
+    ${dv(b.t + 2 * gap, X(end) + 3 * dir, X(De), ['ケースの幅', kn(b.t + 2 * gap)])}<g transform="rotate(-90 ${fx} ${m})">${kText(fx, m - (dir > 0 ? 1.2 : -3.6), `フロント ${kn(n.fw)}`, `font-size="${fs}" fill="${KP.neu}" text-anchor="middle"`)}</g><g stroke="${KP.neu}" stroke-width=".2" fill="none"><path d="M${X(0)} ${m - n.fw * k / 2}H${fx}M${X(0)} ${m + n.fw * k / 2}H${fx}" stroke-opacity=".55"/><path d="M${fx} ${m - n.fw * k / 2}V${m + n.fw * k / 2}"/></g>
+    ${dim(n.ft, bot + 4, `フロントの深さ ${kn(n.ft)}`, m + n.fw * k / 2)}${dim(De, bot + 9, `ケースの奥まで ${kn(De)}`, m + (b.t / 2 + gap) * k)}`;
+}
+const kIsFrame = (v) => /^枠/.test(v);   // 枠の側の紙に書く行
+
+// ---------- 切り欠き図（A4 横。1 枚目 = 扉の側、2 枚目 = 枠の側）。o = { T, W, gap, site } ----------
 function cutPaper(old, neu, opt) {
   const D = kokanData(old, neu), { o, n } = D, gap = opt.gap || 0, dir = Math.sign(neu.x - neu.tip) || 1, T = opt.T > 0 ? opt.T : 0, X = (u) => u * dir, fs = 6.4, b0 = n.bodies[0], lv = n.holes.filter((h) => h.main);
   const lo = Math.min(...[...o.bodies, ...n.bodies].map((b) => b.f0), ...n.holes.map((h) => h.y - kTop(h) + h.y)) - 18, hi = Math.max(...[...o.bodies, ...n.bodies].map((b) => b.f1), ...[...o.holes, ...n.holes].map(kTop)) + 18, R = Math.max(o.deep, n.deep) + 40;
@@ -98,16 +116,58 @@ function cutPaper(old, neu, opt) {
   if (T) e = `<g transform="translate(${ex} ${y0}) scale(${k})"><rect x="0" y="${-hi}" width="${T}" height="${hi - lo}" fill="#fbf7f0" stroke="${KP.ink}" stroke-width="${w}"/>${n.bodies.map((b) => mid(n.fw, b.f0, b.f1, `fill="#fff" stroke="${KP.neu}" stroke-width="${w}"`) + mid(b.t && b.t + 2 * gap, b.c0 - gap, b.c1 + gap, NH)).join('')}${o.bodies.map((b) => mid(o.fw, b.f0, b.f1, OL) + mid(b.t, b.c0, b.c1, OL)).join('')}
     ${kDimH(0, T, -hi - 0.8 * q, `扉厚 ${kn(T)}`, f)}${n.fw ? kDimH(c - n.fw / 2, c + n.fw / 2, -lo + 1.3 * q, '', f, KP.neu, -b0.f0) + name(-lo + 1.3 * q, `フロント ${kn(n.fw)}`) : ''}${b0.t ? kDimH(c - b0.t / 2 - gap, c + b0.t / 2 + gap, -lo + 2.7 * q, '', f, KP.neu, -C0) + name(-lo + 2.7 * q, `ケース ${kn(b0.t + 2 * gap)}`) : ''}</g>`;
   // 右の一覧
-  const tx = Math.max(158, ex + T * k + 12), rows = kokanRows(D, gap), warn = kokanCares(D, { T, gap }).map((v) => kWrap('・' + v, 30)).flat(), foot = 180, z = Math.min(13, (foot - 32 - warn.length * 4.6) / rows.length), fz = Math.min(3.5, z * 0.36); let y = 30;
+  const tx = Math.max(158, ex + T * k + 12), rows = kokanRows(D, gap).filter((r) => !kIsFrame(r[0])), warn = kokanCares(D, { T, gap }).filter((v) => !kIsFrame(v)).map((v) => kWrap('・' + v, 30)).flat(), foot = 180, sec = 45, z = Math.min(13, (foot - sec - 34 - warn.length * 4.6) / rows.length), fz = Math.min(3.5, z * 0.36); let y = 30;
   let t = rows.map((r) => { const v = `<path d="M${tx} ${y - fz * 1.3}H287" stroke="#aab4c0" stroke-width=".2"/>` + kText(tx, y, r[0], `font-size="${fz}" font-weight="700"`) + kText(tx + 36, y, r[1], `font-size="${fz}"`) + kText(tx + 36, y + z * 0.41, r[2], `font-size="${fz}" font-weight="700" fill="${r[3] ? KP.warn : KP.sub}"`); y += z; return v; }).join('');
   t += warn.map((v) => { const u = kText(tx, y + 1, v, `font-size="3.4" fill="${KP.warn}"`); y += 4.6; return u; }).join('');
   const est = [old, neu].filter((l) => l.t.read || l.t.est).map((l) => l.short), tap = neu.q.main.find((m) => m.tap);
-  const notes = [`高さは、新しい錠の${D.zero}の芯を 0 とした寸法。`, gap ? `ケースの穴は、まわりに片側 ${kn(gap)} mm のすき間を足した寸法。` : 'ケースの穴は錠の寸法のまま（すき間は足していない）。', tap ? `ハンドルの上下のタップ穴（間隔 ${kn(tap.tap)}）は、図にない。` : '', est.length ? `${est.join('・')} は、はっきりしない寸法がある。実物で測る。` : ''].filter(Boolean);
-  const body = `${kText(10, 14, `切り欠き図　${old.short} → ${neu.short}`, 'font-size="6" font-weight="700"')}${kText(287, 14, opt.site || '', 'font-size="4" text-anchor="end"')}${kText(tx, 22, '加工する所（mm）', 'font-size="4.2" font-weight="700"')}${t}
+  const notes = [`高さは、新しい錠の${D.zero}の芯を 0 とした寸法。`, gap ? `ケースの穴は、まわりに片側 ${kn(gap)} mm のすき間を足した寸法。` : 'ケースの穴は錠の寸法のまま（すき間は足していない）。', kWire(neu.q), tap ? `ハンドルの上下のタップ穴（間隔 ${kn(tap.tap)}）は、図にない。` : '', est.length ? `${est.join('・')} は、はっきりしない寸法がある。実物で測る。` : ''].filter(Boolean);
+  const body = `${kText(10, 14, `切り欠き図 1　扉の側　${old.short} → ${neu.short}`, 'font-size="6" font-weight="700"')}${kText(287, 14, opt.site || '', 'font-size="4" text-anchor="end"')}${kText(tx, foot - sec + 1, '上から見た断面（ケースの所）', 'font-size="3.6" font-weight="700"')}${kSection(D, T, gap, dir, [tx, foot - sec + 2, 287 - tx, sec - 3])}${kText(tx, 22, '加工する所（mm）', 'font-size="4.2" font-weight="700"')}${t}
     <g transform="translate(${x0} ${y0}) scale(${k})">${s}</g>${e}${kText(dir > 0 ? x0 : x0 - R * k, 201, `外から見た図（扉の先端が${dir > 0 ? '左' : '右'}）`, 'font-size="3.4"')}${T ? kText(Math.max(ex, (dir > 0 ? x0 : x0 - R * k) + 53), 201, '先端から見た図', 'font-size="3.4"') : ''}
     <g transform="translate(${tx} ${foot})"><rect width="8" height="4" fill="#fdd9c6" stroke="${KP.cut}" stroke-width=".3"/>${kText(10, 3.5, '新しく削る所', 'font-size="3.2"')}<path d="M36 2h8" stroke="${KP.neu}" stroke-width=".5"/>${kText(46, 3.5, '新しい錠', 'font-size="3.2"')}<path d="M66 2h8" stroke="${KP.old}" stroke-width=".5" stroke-dasharray="1.6 .8"/>${kText(76, 3.5, '前の錠', 'font-size="3.2"')}</g>
-    ${notes.map((v, i) => kText(tx, foot + 8.5 + i * 3.8, v, 'font-size="3"')).join('')}${kText(tx, 202, [T ? `扉 厚み ${kn(T)}` : '', opt.W > 0 ? `扉幅 ${kn(opt.W)}` : '', `図の縮尺 1:${kn(N)}（A4）`].filter(Boolean).join('　'), 'font-size="3"')}`;
-  return { w: 297, h: 210, title: `切り欠き図 ${old.short}→${neu.short}`, svg: kSheet(297, 210, body) };
+    ${notes.map((v, i) => kText(tx, foot + 8 + i * 3.2, v, 'font-size="2.9"')).join('')}${kText(tx, 203, [T ? `扉 厚み ${kn(T)}` : '', opt.W > 0 ? `扉幅 ${kn(opt.W)}` : '', `図の縮尺 1:${kn(N)}（A4）`].filter(Boolean).join('　'), 'font-size="3"')}`;
+  return { w: 297, h: 210, title: `切り欠き図 ${old.short}→${neu.short}`, svg: kSheet(297, 210, body) + (n.k ? framePaper(old, neu, opt, D) : '') };
+}
+const kWire = (q) => (q.notes || []).map((v) => /(\d+) ?mm 程度みる/.exec(v)).filter(Boolean).map((v) => `電気錠は、配線の分、ケースの穴に ${v[1]} mm ほど余裕を見る（図にはない）。`)[0] || '';
+
+// 2 枚目: 枠の側（ストライクとトロヨケ）。扉の先端の図と同じ高さに並べる
+function framePaper(old, neu, opt, D) {
+  const { o, n } = D, T = opt.T > 0 ? opt.T : 0, gap = opt.gap || 0, K = n.k, about = K.box && (neu.t.read || !/^GOAL/.test(neu.layer)),   // about: トロヨケの上下の位置が目安。カタログに数字があるのは GOAL だけで、MIWA は図でストライクの真ん中にある
+    P = o.k, f0 = n.bodies[0], mid = (k) => (k.y0 + k.y1) / 2, both = [K, ...(P ? [P] : [])], bh = (k) => (k.box && k.box[0]) || 0;
+  const lo = Math.min(f0.f0, ...both.map((k) => k.y0)) - 14, hi = Math.max(f0.f1, ...both.map((k) => k.y1)) + 14, N = [1.5, 2, 2.5, 3, 4, 5].find((v) => (hi - lo) / v < 148) || 5, k = 1 / N, y0 = 32 + hi * k, Y = (y) => y0 - y * k, fs = 3.2, w = 0.3;
+  const OL = `fill="none" stroke="${KP.old}" stroke-width=".25" stroke-dasharray="1.6 .8"`, NL = `fill="none" stroke="${KP.neu}" stroke-width=".35"`, NH = `fill="${KP.neu}" fill-opacity=".16" stroke="${KP.neu}" stroke-width=".35"`, rc = (x, a, b, c, d, at) => `<rect x="${x + a * k}" y="${Y(d)}" width="${(b - a) * k}" height="${(d - c) * k}" ${at}/>`;
+  const dw = T || (n.fw || 25) + 10, d0 = 32, dc = d0 + dw * k / 2, bot = Y(lo), flip = P && strikeLip(P) * strikeLip(K) < 0;
+  let s = `<rect x="${d0}" y="${Y(hi)}" width="${dw * k}" height="${(hi - lo) * k}" fill="#fbf7f0" stroke="${KP.ink}" stroke-width="${w}"/>` + (n.fw ? rc(dc, -n.fw / 2, n.fw / 2, f0.f0, f0.f1, `fill="#fff" stroke="${KP.neu}" stroke-width=".35"`) : '') + (neu.q.bolts || []).filter((b) => b.w && b.h && b.y).map((b) => { const y = b.y + f0.f0; return rc(dc, -b.w / 2, b.w / 2, y - b.h / 2, y + b.h / 2, `fill="none" stroke="${KP.neu}" stroke-width=".25"`); }).join('');
+  s += kDimV(Y(0), Y(f0.f1), d0 - 6, kn(f0.f1), fs, KP.neu, d0) + kDimV(Y(0), Y(f0.f0), d0 - 6, kn(-f0.f0), fs, KP.neu, d0);
+  // 枠を正面から
+  const sp = strikeSpan(K), op = P ? strikeSpan(P) : [0, 0], half = Math.max(sp[0], sp[1], op[0], op[1]) + 10, a0 = d0 + dw * k + 24, ax = a0 + half * k, plate = (p, at, m = 1) => strikeRects(p).map(([l, r, d, u]) => rc(ax, m < 0 ? -r : l, m < 0 ? -l : r, d + mid(p), u + mid(p), at)).join(''), tro = (p, at) => (p.box ? rc(ax, -p.box[1] / 2, p.box[1] / 2, mid(p) - bh(p) / 2, mid(p) + bh(p) / 2, at) : '');
+  const area = `x="${a0}" y="${Y(hi)}" width="${2 * half * k}" height="${(hi - lo) * k}"`;
+  s += `<defs><pattern id="kp-h3" width="2.5" height="2.5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.5" stroke="${KP.cut}" stroke-width=".8"/></pattern><mask id="kp-m3" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="#fff"/>${P ? plate(P, 'fill="#000"', flip ? -1 : 1) + tro(P, 'fill="#000"') : ''}</mask></defs><rect ${area} fill="#f3f5f8"/><path d="M${a0} ${Y(hi)}V${bot}M${a0 + 2 * half * k} ${Y(hi)}V${bot}" stroke="${KP.ink}" stroke-width="${w}"/><g mask="url(#kp-m3)" opacity=".6">${plate(K, 'fill="url(#kp-h3)"')}</g>${P ? plate(P, OL, flip ? -1 : 1) + tro(P, OL) : ''}${tro(K, NH)}${plate(K, NL)}`
+    + (K.screw ? [-1, 1].map((q) => `<circle cx="${ax}" cy="${Y(mid(K) + q * (K.H / 2 - K.screw[0]))}" r="${K.screw[1] / 2 * k}" ${NL}/>`).join('') : '');
+  const e0 = a0 + 2 * half * k, t1 = mid(K) + bh(K) / 2, t0 = mid(K) - bh(K) / 2, sg = (v) => (v > 0.05 ? '+' : '') + kn(v);
+  s += [K.y1, K.y0].map((y) => kDimV(Y(0), Y(y), a0 - 5, sg(y), fs, KP.neu, ax)).join('');
+  const wide = (a, b, y, t) => kDimH(ax + a * k, ax + b * k, y, '', fs, KP.neu, y - 4) + kText(ax + (a + b) / 2 * k, y - 1, t, `font-size="${fs}" fill="${KP.neu}" text-anchor="middle"`);
+  s += wide(-sp[0], sp[1], bot + 6, `ストライク ${kn(sp[0] + sp[1])}`) + (K.box ? wide(-K.box[1] / 2, K.box[1] / 2, bot + 12, `トロヨケ ${kn(K.box[1])}`) : '');
+  // 枠の断面（横から）: トロヨケの深さ
+  const c0 = e0 + 26, dp = K.box && K.box[2], pd = P && P.box && P.box[2], cw = Math.max(dp || 20, pd || 0) + 14;
+  s += `<rect x="${c0}" y="${Y(hi)}" width="${cw * k}" height="${(hi - lo) * k}" fill="#f3f5f8"/><path d="M${c0} ${Y(hi)}V${bot}" stroke="${KP.ink}" stroke-width="${w * 1.6}"/>${pd ? rc(c0, 0, pd, mid(P) - bh(P) / 2, mid(P) + bh(P) / 2, OL) : ''}${K.box ? rc(c0, 0, dp || 20, t0, t1, dp ? NH : NH + ' stroke-dasharray="1 .8"') : ''}<path d="M${c0} ${Y(K.y1)}V${Y(K.y0)}" stroke="${KP.neu}" stroke-width=".9"/>`;
+  if (K.box) s += [t1, t0].map((y) => kDimV(Y(0), Y(y), c0 - 5, sg(y), fs, KP.neu, c0)).join('') + (dp ? kDimH(c0, c0 + dp * k, bot + 6, '', fs, KP.neu, Y(t0)) + kText(c0, bot + 11, `深さ ${kn(dp)}`, `font-size="${fs}" fill="${KP.neu}"`) : kText(c0, bot + 6, '深さ 要実測', `font-size="${fs}" fill="${KP.warn}"`));
+  else s += kText(c0, Y(0) - 3, 'トロヨケ 要実測', `font-size="${fs}" fill="${KP.warn}"`);
+  const c1 = c0 + cw * k; s += `<path d="M${d0 - 10} ${Y(0)}H${c1 + 2}" stroke="${KP.neu}" stroke-width=".18" stroke-dasharray="4 1 1 1"/>` + [[dc, '扉の先端'], [ax, '枠の正面'], [(c0 + c1) / 2, '枠の断面' + (about ? '（高さは目安）' : '')]].map(([x, t]) => kText(x, 28, t, 'font-size="3.6" font-weight="700" text-anchor="middle"')).join('');
+  // 右の一覧
+  const tx = Math.max(180, c1 + 10), nx = tx + 27, wr = Math.max(14, Math.floor((287 - tx) / 3.5) - 1), box = (p) => `高さ ${kn(p.box[0])}・幅 ${kn(p.box[1])}・深さ ${p.box[2] ? kn(p.box[2]) : '要実測'}`, rows = kokanRows(D, gap).filter((r) => kIsFrame(r[0])); let y = 30;
+  const line = (h, l) => { let v = `<path d="M${tx} ${y - 4.6}H287" stroke="#aab4c0" stroke-width=".2"/>` + kText(tx, y, h, 'font-size="3.4" font-weight="700"'); for (const [t, c] of l) { v += kText(nx, y, t, `font-size="3.4"${c ? ` font-weight="700" fill="${c}"` : ''}`); y += 5; } y += 4; return v; }, st = [...rows[0]], side = P && !flip ? Math.max(sp[0] - op[0], sp[1] - op[1]) : 0;
+  if (side > 0.05) { st[2] = (st[3] ? st[2] + '、' : '') + `横へ ${kn(side)}`; st[3] = true; }
+  let t = line('ストライク', [[`長さ ${kn(K.H)}・幅 ${kn(sp[0] + sp[1])}`], [`高さ ${sg(K.y0)}〜${sg(K.y1)}`], [st[2], st[3] ? KP.warn : KP.sub]]);
+  if (K.box) { const g = P && P.box ? [t1 > mid(P) + bh(P) / 2 + 0.05 && `上へ ${kn(t1 - mid(P) - bh(P) / 2)}`, t0 < mid(P) - bh(P) / 2 - 0.05 && `下へ ${kn(mid(P) - bh(P) / 2 - t0)}`, K.box[1] > P.box[1] && `幅 ${kn(P.box[1])}→${kn(K.box[1])}`, dp && pd && dp > pd && `深さ ${kn(pd)}→${kn(dp)}`].filter(Boolean).join('、') : null;
+    t += line('トロヨケの穴', [[box(K)], [`高さ ${sg(t0)}〜${sg(t1)}${about ? '（目安）' : ''}`], g === null ? ['前の寸法なし', KP.sub] : [g || '足す加工なし', g ? KP.warn : KP.sub], ...(P && P.box ? [[`前は ${box(P)}`]] : [])]); } else t += line('トロヨケの穴', [['要実測', KP.warn]]);
+  t += line('ねじ', [[K.screw ? `上下の端から ${kn(K.screw[0])}・M${kn(K.screw[1])}（間隔 ${kn(K.H - 2 * K.screw[0])}）` : '（実物で）']]);
+  const say = (l, c) => l.map((v) => kWrap('・' + v, wr)).flat().map((v) => { const u = kText(tx, y, v, `font-size="3.2"${c ? ` fill="${c}"` : ''}`); y += 4.5; return u; }).join('');
+  t += say([...kokanCares(D, { T, gap }).filter(kIsFrame), ...(about ? ['トロヨケの上下の位置は目安。カタログに数字がなく、図からストライクの真ん中とした。彫る前に実物で確かめる。'] : [])], KP.warn); y += 1;
+  t += say(['左右の位置は、扉を閉めたときのフロントの芯に合わせる。', ...(strikeLip(K) ? ['ストライクの張り出しは、扉の勝手で左右が逆になる。'] : []), 'ストライクを彫り込む深さは、板の厚み（実物で測る）。', 'トロヨケの深さは、ストライクの表から。']);
+  const est = [old, neu].filter((l) => l.t.read || l.t.est).map((l) => l.short); if (est.length) t += say([`${est.join('・')} は、はっきりしない寸法がある。実物で測る。`]);
+  const body = `${kText(10, 14, `切り欠き図 2　枠の側　${old.short} → ${neu.short}`, 'font-size="6" font-weight="700"')}${kText(287, 14, opt.site || '', 'font-size="4" text-anchor="end"')}${kText(tx, 22, '枠の加工（mm）', 'font-size="4.2" font-weight="700"')}${t}${s}
+    <g transform="translate(${tx} 190)"><rect width="8" height="4" fill="#fdd9c6" stroke="${KP.cut}" stroke-width=".3"/>${kText(10, 3.5, '新しく削る所', 'font-size="3.2"')}<path d="M36 2h8" stroke="${KP.neu}" stroke-width=".5"/>${kText(46, 3.5, '新しい錠', 'font-size="3.2"')}<path d="M66 2h8" stroke="${KP.old}" stroke-width=".5" stroke-dasharray="1.6 .8"/>${kText(76, 3.5, '前の錠', 'font-size="3.2"')}</g>${kText(tx, 202, `高さは、新しい錠の${D.zero}の芯が 0　図の縮尺 1:${kn(N)}（A4）`, 'font-size="3"')}`;
+  return kSheet(297, 210, body);
 }
 
 // ---------- エスカ図面（A4 縦。入るときは原寸）。st = 自作中の板 { v, t } ----------
@@ -144,7 +204,7 @@ function escPaper(old, neu, st) {
 function kokanDialog(kind, old, neu, st) {
   closeNewDialog(); const was = kokanOf(old, neu) || {}, cut = kind === 'cut', v = { T: 40, W: '', gap: 0, site: doc.sheet?.fields?.title || '', ...was }, dlg = document.createElement('div'); dlg.id = 'new-dlg';
   const inp = (k, l, num) => `<label>${l}<input name="${k}" ${num ? 'type="number" step="any" min="0" inputmode="decimal"' : ''} value="${escHtml(v[k] ?? '')}"></label>`;
-  dlg.innerHTML = `<form class="print kokan"><h3>${cut ? '切り欠き図（作業者用）' : 'エスカ図面（金物屋用）'} <span class="scope">${cut ? 'A4 横' : 'A4 縦'}</span></h3><div class="pv"></div>
+  dlg.innerHTML = `<form class="print kokan"><h3>${cut ? '切り欠き図（作業者用）' : 'エスカ図面（金物屋用）'} <span class="scope">${cut ? 'A4 横・2 枚' : 'A4 縦'}</span></h3><div class="pv"></div>
     ${cut ? `<div class="kp-in">${inp('T', '扉の厚み', 1)}${inp('W', '扉の幅', 1)}${inp('gap', 'ケースの穴のすき間（片側）', 1)}${inp('site', '現場名')}</div><p class="note">寸法は錠のテンプレートから入ります。すき間は 0 なら錠の寸法のままです。</p>` : '<p class="note">材質・厚み・数量・現場名・希望納期は、「自作する」の「発注の内容」で変えられます。</p>'}
     <p class="note">次の画面で「倍率: 100%」「余白: なし」にします。PDF にするときは、送り先を「PDF に保存」にします。</p><div class="btns"><button type="button" class="cancel">キャンセル</button><button type="submit" class="ok">印刷・PDF</button></div></form>`;
   document.body.appendChild(dlg); const form = dlg.querySelector('form'); let P;

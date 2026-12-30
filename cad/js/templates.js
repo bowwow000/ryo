@@ -9,7 +9,7 @@ const ESC_RULE = { cornerR: 5, screwEdge: 10, screwD: 4, screwCsk: 6, screwNote:
 //   ほかに curved・stadium・oval・disc（geom.js）。rim: { w, h } = 縁の幅と高さ（circle・curved）
 // features: cross・diamond・quad・pair・lever（geom.js）/ { type: 'circle', d, x, y } / { type: 'rect', w, h, x, y, r }（x,y は中心）/ { type: 'slot', w, h, x, y }
 // screws: false で四隅のビス穴なし
-const TEMPLATES = [...(typeof ESC_DATA !== 'undefined' ? ESC_DATA : []), ...(typeof STRIKE_DATA !== 'undefined' ? STRIKE_DATA : []), ...(typeof CASE_TPL !== 'undefined' ? CASE_TPL : []), ...(typeof DEVICE_DATA !== 'undefined' ? DEVICE_DATA : [])];
+const TEMPLATES = [...(typeof ESC_DATA !== 'undefined' ? ESC_DATA : []), ...(typeof STRIKE_DATA !== 'undefined' ? STRIKE_DATA : []), ...(typeof CASE_TPL !== 'undefined' ? CASE_TPL : []), ...(typeof TSUDEN_DATA !== 'undefined' ? TSUDEN_DATA : []), ...(typeof DEVICE_DATA !== 'undefined' ? DEVICE_DATA : [])];
 
 // 「caseLA@38」= LA のバックセット 38
 function templateById(id) { const [k, bs] = String(id).split('@'), t = allTpls().find((x) => x.id === k); return bs ? caseVariant(t, bs) : t; }
@@ -184,10 +184,10 @@ function buildDevice(t, K) {
   const hd = (p, a, y, est, ref) => soft(dim({ type: 'hdist', p, q: a }, { x: (PT(p).x + PT(a).x) / 2 - o.x, y }, ref), est), vd = (p, a, x, est, ref) => soft(dim({ type: 'vdist', p, q: a }, { x, y: (PT(p).y + PT(a).y) / 2 - o.y }, ref), est);
   // 1 つの図。w 幅、items 並べるもの、r 角。2 つ目からは高さを正面図の角にそろえる
   let first = null;
-  const view = (x0, w, items, r, title) => {
+  const view = (x0, w, items, r, title, wEst) => {
     const b = box(x0, 0, x0 + w, H, first ? null : O), [p0, p1, , p3] = b.pts, xs = new Map([[0, [p0]]]), ys = new Map([[0, [p0]]]), dia = new Map(), pill = {};
     if (first) { con('hor', { p: first.pts[1], q: p0 }); con('hor', { p: first.pts[2], q: p3 }); } else vd(p0, p3, -S * 2);
-    hd(p0, p1, H + S * 1.4);
+    hd(p0, p1, H + S * 1.4, wEst);
     // 位置: 同じ x・y の点はそろえ、違うものは端から順の寸法でつなぐ（最後に）
     const put = (m, v, p, est, type) => { const k = [...m.keys()].find((u) => Math.abs(u - v) < 0.005); if (k === undefined) m.set(v, [p, est]); else { con(type, { p: m.get(k)[0], q: p }); if (!est) m.get(k)[1] = false; } };
     const at = (x, y, est) => { const p = P(x0 + x, y, { user: true }); put(xs, x, p, est, 'ver'); put(ys, y, p, est, 'hor'); return p; };
@@ -200,7 +200,7 @@ function buildDevice(t, K) {
       else if (k === 'p') { const m = at(d, e, est), n = new Set(Object.keys(doc.cons)); drawAround({ type: 'pill', x: x0 + d, y: e, w: a, h: c }, m, { ...K, pills: pill.s || (pill.s = new Map()) }); if (dEst) for (const i in doc.cons) if (!n.has(i) && isDim(doc.cons[i])) doc.cons[i].noPrint = true; }
       else if (k === 'r') {
         const bx = box(x0 + d - a / 2, e - c / 2, x0 + d + a / 2, e + c / 2);
-        if (!first) { put(xs, d - a / 2, bx.pts[3], est, 'ver'); put(ys, e + c / 2, bx.pts[3], est, 'hor'); }   // 正面図は左上の角から、背面図（配線の穴）は中心から
+        if (!first || q.views) { put(xs, d - a / 2, bx.pts[3], est, 'ver'); put(ys, e + c / 2, bx.pts[3], est, 'hor'); }   // 正面図・通電金具は左上の角から、背面図（配線の穴）は中心から
         else con('mid', { p: at(d, e, est), e: L(bx.pts[0], bx.pts[2], true) });
         hd(bx.pts[3], bx.pts[2], e + c / 2 + S * 0.7, est); vd(bx.pts[1], bx.pts[2], x0 + d + a / 2 + S * 0.7, est);
         if (g > 0) { const n = new Set(Object.keys(doc.cons)); roundBox(bx, g, (arc) => { const v = PT(ENT(arc).c); return { x: v.x - o.x + S, y: v.y - o.y + S }; }, Array.isArray(h) ? h : undefined); for (const i in doc.cons) if (!n.has(i) && isDim(doc.cons[i])) doc.cons[i].noPrint = true; }
@@ -215,15 +215,26 @@ function buildDevice(t, K) {
     if (t.note !== false) { const y = -S * 2 - 2 - th; made.push(addText(P(x0, y, { anno: true, follow: p0, fx: 0, fy: y }), title, th)); }
     first = first || b; return b;
   };
-  const f = view(0, W, q.front || [], q.r, '正面図'), xS = W + gap;
-  let side;
-  if (q.sub) {   // 埋め込みの箱がある品: 左 = 表に出る所、右 = 壁の中
-    const u = q.sub, x1 = xS + q.D; side = view(xS, u.t, [], 0, '側面図（左が正面）');
-    const a = P(xS + u.t, u.y), b = P(x1, u.y), c = P(x1, u.y + u.h), d = P(xS + u.t, u.y + u.h); con('hor', { e: L(a, b) }); con('ver', { e: L(b, c) }); con('hor', { e: L(c, d) }); con('on', { p: a, e: side.lines[1] }); con('on', { p: d, e: side.lines[1] });
-    hd(a, b, -S); vd(b, c, x1 + S); vd(side.pts[1], a, xS + u.t + S * 0.8, true);
-  } else side = view(xS, q.D, [], 0, '側面図（左が正面）');
-  hd(f.pts[1], side.pts[0], -S * 3, true);
-  if (q.back) { const xB = xS + q.D + gap, b = view(xB, W, q.back, Array.isArray(q.r) ? [q.r[3], q.r[2], q.r[1], q.r[0]] : q.r, '背面図（裏から見た図）'); hd(side.pts[1], b.pts[0], -S * 3, true); }
+  // 側面図の、板の奥に付く箱（壁・扉・枠の中に入る所など）。x0 図の左端、D 全体の奥行
+  const bury = (side, x0, u, D) => {
+    const x1 = x0 + D, a = P(x0 + u.t, u.y), b = P(x1, u.y), c = P(x1, u.y + u.h), d = P(x0 + u.t, u.y + u.h); con('hor', { e: L(a, b) }); con('ver', { e: L(b, c) }); con('hor', { e: L(c, d) }); con('on', { p: a, e: side.lines[1] }); con('on', { p: d, e: side.lines[1] });
+    hd(u.tot ? side.pts[0] : a, b, -S); vd(b, c, x1 + S, u.hEst); vd(side.pts[1], a, x0 + u.t + S * 0.8, true);
+  };
+  let f;
+  if (q.views) {   // 図の並びを自分で決める品（通電金具）: w 図の幅、items、r、title、sub 奥の箱（tot なら全体の奥行の寸法を出す。tEst・hEst は測った値）と D 全体の奥行、frame なら外枠は作図線
+    let x = 0, prev;
+    for (const v of q.views) {
+      const b = view(x, v.sub ? v.sub.t : v.w, v.items || [], v.r || 0, v.title, v.sub && v.sub.tEst); if (v.frame) for (const l of b.lines) ENT(l).cons = true;
+      if (v.sub) bury(b, x, v.sub, v.D);
+      if (prev) hd(prev.pts[1], b.pts[0], -S * 3, true);
+      f = f || b; prev = b; x += (v.sub ? v.D : v.w) + gap;
+    }
+  } else {
+    f = view(0, W, q.front || [], q.r, '正面図'); const xS = W + gap, side = view(xS, q.sub ? q.sub.t : q.D, [], 0, '側面図（左が正面）');
+    if (q.sub) bury(side, xS, q.sub, q.D);
+    hd(f.pts[1], side.pts[0], -S * 3, true);
+    if (q.back) { const b = view(xS + q.D + gap, W, q.back, Array.isArray(q.r) ? [q.r[3], q.r[2], q.r[1], q.r[0]] : q.r, '背面図（裏から見た図）'); hd(side.pts[1], b.pts[0], -S * 3, true); }
+  }
   if (t.note !== false) { const y = -S * 3 - 6 - th * 2; made.push(addText(P(0, y, { anno: true, follow: f.pts[0], fx: 0, fy: y }), templateNote(t), th)); }
 }
 // 錠ケース（case-tpl.js）: 右 = 扉の面から見たケースと扉の穴、左 = フロントの正面。原点 = フロントの前面の下端（扉の先端）
@@ -619,7 +630,7 @@ function templateDialog() {
     ${tplTabsHtml()}${tplMakerSelect(all)}${myBarHtml()}
     <input name="q" placeholder="絞り込み（例: AU、LA、BS38、90×250、φ55）" autocomplete="off">
     <div class="tpl-body"><div class="tpl-list"></div><div class="tpl-prev"><canvas></canvas><p class="tpl-prev-name">カーソルを乗せると形を表示</p><p class="tpl-est" hidden></p><label class="tpl-bs" hidden>バックセット <select name="bs"></select></label><label class="tpl-bs tpl-trim" hidden>外装 <select name="trim"></select></label></div></div>
-    <p class="note tpl-rule">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL の品・錠ケース・ART の機器は図面どおり）。寸法はあとから変えられます。</p>
+    <p class="note tpl-rule">角 R${ESC_RULE.cornerR}・四隅に ${ESC_RULE.screwNote}（辺から ${ESC_RULE.screwEdge}）で、寸法と拘束つきで描きます（丸座は角・ビスなし。JL の品・錠ケース・通電金具・ART の機器は図面どおり）。寸法はあとから変えられます。</p>
     <p class="note tpl-care">テンプレートは参考です。加工の前に、実際の図面や実物と照らし合わせてください。<i class="est">目安あり</i>は一部の寸法がはっきりしない品、<i class="est need">要実測</i>は穴の位置や外形まで推定の品です。</p>
     <div class="btns"><button type="button" class="cancel">閉じる</button><button type="button" class="new">新しい図面で開く</button><button type="submit" class="ok">今の図面に追加</button></div>
   </form>`;
