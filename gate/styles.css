@@ -435,3 +435,20 @@ body.nolog #bar { padding-bottom: 30px; }
 .pv-note { color: #999; font-size: 12px; }
 .ph .bd-tag { position: absolute; top: 4px; left: 4px; background: #fff; color: #111; border-color: #9aa0a6 !important; font-style: normal; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; border: 1px solid #8a6a3d; }
 .ph .bd-tag.g { background: #1e5a45; color: #fff; border-color: #8a6a3d !important; }
+
+/* ---------- 機器（制御盤・リーダーなど）: 白い四角に状態の色のふち ---------- */
+.pin.t-dev span { background: #fff; color: #111; border: 3px solid var(--c); border-radius: 4px; box-shadow: 0 0 0 1.5px #fff, 0 1px 4px rgba(0,0,0,.4); padding: 2px 6px; }
+.r-pin.t-dev { background: #fff; color: #111; border: 2px solid var(--c); border-radius: 2px; }
+.dot.dev { border-radius: 2px; background: #fff; border: 3px solid var(--c); }
+.memo-tag.dev { background: #343a40; }
+.chip.dev { border-radius: 4px; border-width: 2px; }
+.chip.dev.on { background: #fff; color: #111; border-color: #343a40; }
+.tabs.kinds { margin: 8px 0 0; }
+.adddev { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: min(94vw, 620px); }
+.adddev button { background: #fff; color: #111; border: 2px solid #868e96; border-radius: 6px; padding: 7px 11px; font-size: 14px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.adddev button.on { background: #343a40; color: #fff; border-color: #343a40; }
+.doorpick { display: flex; flex-wrap: wrap; gap: 6px; }
+.doorpick .chip { min-height: 38px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doorpick .chip.more { border-style: dashed; }
+.doorpick small { color: var(--sub); }
+@media (max-width: 420px) { .seg2 button { padding: 7px 10px; font-size: 13px; } }
