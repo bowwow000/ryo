@@ -318,7 +318,7 @@ i.est { flex: none; font-style: normal; font-weight: 400; font-size: 11px; line-
 /* ---------- 3D 版の中のスケッチ画面（?embed=1）---------- */
 html.embed, html.embed body, html.embed #cv { background: transparent; }
 html.embed .app-title, html.embed #tabs, html.embed #sheet-edit, html.embed #st-ver { display: none; }
-@media (max-width: 760px) { html.embed #status { display: none; } }
+@media (max-width: 760px), (max-height: 420px) { html.embed #status { display: none; } }
 #tidy-opts.rec { width: 360px; max-width: calc(100vw - 24px); max-height: calc(100% - 24px); overflow-y: auto; box-sizing: border-box; }
 #tidy-opts.rec select { width: 100%; margin-bottom: 4px; }
 #tidy-opts .rec-list { max-height: min(46vh, 420px); overflow-y: auto; margin-top: 6px; border: 1px solid #e3e8ed; border-radius: 4px; }
