@@ -16,12 +16,49 @@ bash tools/test/run.sh r6j      # 名前で絞る
 - 画面や文言を変えて落ちたら、アプリとテストのどちらが古いかを確かめてから直す。通すためだけに消さない
 - GATE とパチパチブロックのテストはない
 
+## 試し版（`claude/preview`）— LOCKSMITHCAD 2D・3D
+
+試し版は https://bowwow000.github.io/ryo/preview/cad/ と https://bowwow000.github.io/ryo/preview/cad3d/ 。
+専用ブランチ `claude/preview` の `cad/`・`cad3d/` が出る（決めている所は `.github/workflows/pages.yml` の `PREVIEW_BRANCH`）。GATE とパチパチブロックの試し版はない。
+
+開発は自分のブランチで行い、できたものを `claude/preview` に写す。
+
+1. ほかの確認待ちがないか見る。何か出たら、その変更が正式版に出るかやめになるまで待つ（自分が前に出したものなら進んでよい）
+
+   ```
+   git fetch origin main claude/preview
+   git log --oneline origin/main..origin/claude/preview
+   ```
+
+2. 自分のブランチに main の最新を取り込み、テストを通してから写す。`--force` は付けない（断られたら、ほかの変更が入っているので 1 に戻る）
+
+   ```
+   git merge origin/main
+   git push origin HEAD:claude/preview
+   ```
+
+3. push だけでは試し版は変わらない。公開の処理を動かす（`ref` はいつも `main`）
+
+   ```
+   gh api -X POST repos/bowwow000/ryo/actions/workflows/pages.yml/dispatches -f ref=main
+   ```
+
+4. 試し版のページが新しくなったのを確かめて、利用者に見てもらう
+5. 正式版に出したら（下の「公開」）、`claude/preview` を main と同じにして、3 をもう一度動かす
+
+   ```
+   git fetch origin main && git push origin origin/main:claude/preview
+   ```
+
+- 利用者が「やめる」と決めた変更を試し版から消すときだけ、5 の push に `--force` を付ける
+- `claude/preview` は消さない（ないと試し版のページがなくなる）
+
 ## 公開（`publish.sh`）
 
 利用者の OK をもらってから、`bash tools/publish.sh "題" "本文"`。2D・3D 用。番号とリリースノートは先に直す（CLAUDE.md）。
 
-試し版だけに出すとき: 開発ブランチに push し、`gh api -X POST repos/bowwow000/ryo/actions/workflows/pages.yml/dispatches -f ref=main`。
-どのブランチが試し版になるかは `.github/workflows/pages.yml` の `PREVIEW_BRANCH`。
+- 今いるブランチの中身がそのまま main に出る。`claude/preview` ではなく、OK をもらった変更を作った自分のブランチで動かす
+- 公開が終わったら、「試し版」の 5 を行う
 
 ## 図解の説明書（PDF）を作る道具（`manual/`）
 

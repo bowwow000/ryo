@@ -11,7 +11,7 @@ permissions:
   id-token: write
 
 env:
-  PREVIEW_BRANCH: claude/charming-euler-uvrbjx
+  PREVIEW_BRANCH: claude/preview
 
 concurrency:
   group: pages
@@ -25,7 +25,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      # 試し版: 開発ブランチの cad/・cad3d/ を /preview/ の下に置く（本番の /cad/・/cad3d/ は main のまま）
+      # 試し版: PREVIEW_BRANCH（試し版専用のブランチ）の cad/・cad3d/ を /preview/ の下に置く（本番の /cad/・/cad3d/ は main のまま）
       - name: Checkout preview branch
         uses: actions/checkout@v4
         with:
