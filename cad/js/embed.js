@@ -26,6 +26,7 @@ if (EMBED) {
       setTool('select'); reanalyze(); renderLayers(); updateRibbon(); redraw(); cv.focus();
     },
     get() { if (textDraft) closeTextEditor(true); setTool('select'); return JSON.parse(snapshot()); },
+    peek: () => snapshot(),   // 描きかけの中身を見るだけ（3D 版が、読み込み直しに備えて残す）
     size: () => ({ w: stage.clientWidth, h: stage.clientHeight }),
     fit: fitView,
     // スケッチ → DXF（投影した面の輪郭は出さない）

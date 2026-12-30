@@ -6,7 +6,9 @@
 //                    items/<id>.json
 //                    photos/<id>.json, <id>.jpg
 // 項目ごとにファイルを分けるので、複数人が別々の扉を同時に編集しても衝突しない。
-// 同じ項目を同時に編集した場合は、あとから編集した方（_mtime が新しい方）が残る。
+// 同じ項目を 2 人が直したときは、欄ごとに合わせる（_base = 最後に OneDrive と同じだった中身と比べ、
+// この端末で変えた欄はこの端末の値、ほかは OneDrive の値）。同じ欄を 2 人が変えたときは、あとから直した方（_mtime が新しい方）。
+// OneDrive から来た中身は、そのまま信用せずに clean() で形を確かめてから入れる。
 import * as db from './db.js';
 
 // Microsoft Entra（Azure）に登録したアプリの「アプリケーション (クライアント) ID」
@@ -27,10 +29,16 @@ const SCOPES = 'openid profile offline_access User.Read Files.ReadWrite.All';
 const ROOT_NAME = 'LOCKSMITH GATE';
 const SUBS = ['drawings', 'items', 'photos'];
 const BLOB_STORES = new Set(['drawings', 'photos']);
-const LOCAL_KEYS = new Set(['blob', 'thumb', '_etag', '_dirty', '_blobDone', 'cloud']);
+const LOCAL_KEYS = new Set(['blob', 'thumb', '_etag', '_dirty', '_blobDone', '_base', 'cloud']);
 const K_TOKEN = 'genba.od.token';
 const K_ME = 'genba.od.me';
 const K_PKCE = 'genba.od.pkce';
+
+function offlineErr() {
+  const err = new Error('OneDrive に接続できません（電波を確認してください）');
+  err.offline = true;
+  return err;
+}
 
 export class NeedLogin extends Error {
   constructor() { super('OneDrive に再ログインしてください'); this.needLogin = true; }
@@ -90,9 +98,14 @@ export async function handleRedirect() {
 
 async function tokenRequest(params) {
   const body = new URLSearchParams({ client_id: cfg.clientId, scope: SCOPES, ...params });
-  const r = await fetch(cfg.authBase + '/token', { method: 'POST', body });
+  let r;
+  try { r = await fetch(cfg.authBase + '/token', { method: 'POST', body }); } catch (e) { throw offlineErr(); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error_description || j.error || `サインインに失敗しました (${r.status})`);
+  if (!r.ok) {
+    const e = new Error(j.error_description || j.error || `サインインに失敗しました (${r.status})`);
+    e.status = r.status; e.code = j.error || '';
+    throw e;
+  }
   const old = loadTok();
   saveTok({ access: j.access_token, refresh: j.refresh_token || old?.refresh || null, exp: Date.now() + ((j.expires_in || 3600) - 120) * 1000 });
 }
@@ -107,6 +120,8 @@ async function getToken(force = false) {
     .then(() => loadTok().access)
     .catch((e) => {
       console.warn('トークン更新失敗', e);
+      // 電波がない・Microsoft 側の一時的な不調のときは、ログイン情報を捨てない（電波が戻れば続きから同期できる）
+      if (e.offline || !e.status || e.status >= 500 || e.status === 429) throw offlineErr();
       saveTok({ access: null, refresh: null, exp: 0 });
       return null;
     })
@@ -134,9 +149,7 @@ async function g(path, { method = 'GET', body, headers = {}, raw = false } = {})
     try {
       r = await fetch(url, { method, body, headers: { Authorization: 'Bearer ' + tok, ...headers } });
     } catch (e) {
-      const err = new Error('OneDrive に接続できません（電波を確認してください）');
-      err.offline = true;
-      throw err;
+      throw offlineErr();
     }
     if (r.status === 401 && attempt === 0) { force = true; continue; }
     if (r.status === 429 || r.status === 503 || r.status === 504) {
@@ -205,6 +218,76 @@ async function prepareFolders(driveId, folderId) {
   return sub;
 }
 
+// ------------------------------------------------------------
+// OneDrive・バックアップから来た中身の確かめ（共有相手が細工したファイルを置いても、画面を壊されないように）
+// ------------------------------------------------------------
+const ID_OK = /^[A-Za-z0-9_.\-]{1,100}$/;
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+// store の 1 件を確かめて返す。使えない形なら null。id・projectId は呼び出し側の値を優先する
+export function clean(store, raw, id, pid) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (LOCAL_KEYS.has(k) || k === '__proto__') continue;
+    if (k[0] === '_' && k !== '_mtime' && k !== '_hw2') continue;
+    r[k] = v;
+  }
+  r.id = id ?? r.id;
+  if (typeof r.id !== 'string' || !ID_OK.test(r.id)) return null;
+  if (!num(r._mtime)) delete r._mtime;
+  for (const k of ['createdAt', 'updatedAt', 'order']) if (k in r && !num(r[k])) delete r[k];
+  if (store === 'projects') {
+    r.name = String(r.name ?? '').slice(0, 200) || '現場';
+    if ('address' in r) r.address = String(r.address ?? '');
+    return r;
+  }
+  r.projectId = pid ?? r.projectId;
+  if (typeof r.projectId !== 'string' || !ID_OK.test(r.projectId)) return null;
+  if (store === 'drawings') {
+    r.name = String(r.name ?? '');
+    r.width = +r.width; r.height = +r.height;
+    if (!(r.width > 0 && r.height > 0)) return null;
+  } else if (store === 'items') {
+    if (typeof r.drawingId !== 'string' || !ID_OK.test(r.drawingId)) return null;
+    if (r.type !== 'memo' && r.type !== 'text') delete r.type;
+    for (const k of ['x', 'y']) r[k] = num(r[k]) ? Math.min(1, Math.max(0, r[k])) : 0.5;
+    if (!num(r.lx) || !num(r.ly)) { delete r.lx; delete r.ly; }
+  } else if (store === 'photos') {
+    if (typeof r.itemId !== 'string' || !ID_OK.test(r.itemId)) return null;
+    for (const k of ['width', 'height']) { r[k] = +r[k]; if (!(r[k] > 0)) delete r[k]; }
+    r.caption = String(r.caption ?? '');
+    if (r.board && (typeof r.board !== 'object' || Array.isArray(r.board))) delete r.board;
+    if (r.board) r.board = { on: r.board.on ? 1 : 0, pos: String(r.board.pos || 'bl').slice(0, 2), size: String(r.board.size || 'm').slice(0, 1), style: r.board.style === 'green' ? 'green' : 'white' };
+  }
+  return r;
+}
+
+const J = (v) => JSON.stringify(v);
+const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+// この端末で直した loc と、OneDrive の remote（どちらも前回の同期のあとに変わっている）を合わせる。
+// 返す rec は OneDrive に置く形。same = OneDrive の中身のままでよい（送らなくてよい）
+function merge(loc, remote) {
+  const L = toRemote(loc);
+  const base = loc._base ? parse(loc._base) : null;
+  const newerLocal = (L._mtime || 0) >= (remote._mtime || 0);
+  if (!base) return newerLocal ? { rec: L, same: false } : { rec: remote, same: true };   // 比べる元がない（前の版のデータ）: あとから直した方
+  const out = { ...remote };
+  let changed = false;
+  for (const k of new Set([...Object.keys(L), ...Object.keys(base)])) {
+    if (k === '_mtime' || k === 'updatedAt' || k === 'id') continue;
+    const l = J(L[k]), b = J(base[k]), r = J(remote[k]);
+    if (l === b || l === r) continue;        // この端末では変えていない / 同じ値
+    if (r !== b && !newerLocal) continue;    // 2 人とも変えた → あとから直した方
+    if (L[k] === undefined) delete out[k]; else out[k] = L[k];
+    changed = true;
+  }
+  if (changed) {
+    out._mtime = Math.max(L._mtime || 0, remote._mtime || 0);
+    if (L.updatedAt || remote.updatedAt) out.updatedAt = Math.max(L.updatedAt || 0, remote.updatedAt || 0);
+  }
+  return { rec: out, same: !changed };
+}
+
 const safeName = (s) => (String(s).replace(/[\\/:*?"<>|#%]/g, '_').trim() || '現場').slice(0, 100);
 const toRemote = (r) => Object.fromEntries(Object.entries(r).filter(([k]) => !LOCAL_KEYS.has(k)));
 
@@ -219,6 +302,7 @@ async function markAllDirty(pid) {
       r._dirty = true;
       r._mtime ||= Date.now();
       delete r._etag;
+      delete r._base;
       delete r._blobDone;
       await db.putRaw(s, r);
     }
@@ -229,6 +313,13 @@ async function markAllDirty(pid) {
 export async function linkProject(pid) {
   const p = await db.get('projects', pid);
   const root = await myRoot();
+  // 同じ現場がもう OneDrive にある（ほかの端末が先に保存した）ときは、2 つ目を作らずにそこへ合流する
+  for (const d of await listAll(root.driveId, root.id)) {
+    if (!d.folder) continue;
+    let j = null;
+    try { j = await (await g(`/drives/${root.driveId}/items/${d.id}:/project.json:/content`, { raw: true })).json(); } catch (e) { if (e.needLogin || e.offline) throw e; }
+    if (j && j.id === pid) { await openCloudProject({ name: d.name, driveId: root.driveId, folderId: d.id }); return 'joined'; }
+  }
   const f = await g(`/drives/${root.driveId}/items/${root.id}/children`, {
     method: 'POST', headers: JSON_HDR,
     body: JSON.stringify({ name: safeName(p.name), folder: {}, '@microsoft.graph.conflictBehavior': 'rename' }),
@@ -276,15 +367,24 @@ export async function openCloudProject(entry) {
   const files = await listAll(entry.driveId, entry.folderId);
   const pj = files.find((f) => f.name === 'project.json');
   if (!pj) throw new Error('このフォルダは「LOCKSMITH GATE」の現場ではありません');
-  const remote = await (await download(entry.driveId, pj)).json();
+  const remote = clean('projects', await (await download(entry.driveId, pj)).json().catch(() => null));
+  if (!remote) throw new Error('このフォルダの現場のデータを読めませんでした');
+  const existing = await db.get('projects', remote.id);
+  if (existing?.cloud && existing.cloud.folderId !== entry.folderId) {
+    // そのまま開くと、今のフォルダにだけある扉・写真がこの端末から消えてしまうので、開かない
+    throw new Error(`「${existing.name}」は、もう OneDrive の別のフォルダとつながっています。OneDrive に同じ現場のフォルダが 2 つあります（選んだのは「${entry.name}」）。使わない方のフォルダを OneDrive で消してください`);
+  }
   const sub = await prepareFolders(entry.driveId, entry.folderId);
   const webUrl = (await g(`/drives/${entry.driveId}/items/${entry.folderId}?$select=webUrl`).catch(() => ({}))).webUrl || '';
-  const existing = await db.get('projects', remote.id);
-  await db.putRaw('projects', {
-    ...(existing || {}), ...remote,
-    cloud: { provider: 'onedrive', driveId: entry.driveId, folderId: entry.folderId, sub, webUrl },
-    _etag: pj.eTag, _dirty: false,
-  });
+  const cloud = { provider: 'onedrive', driveId: entry.driveId, folderId: entry.folderId, sub, webUrl };
+  if (existing && !existing.cloud) {
+    // この端末にも同じ現場がある（バックアップから入れた、など）: 消さずに合わせる。
+    // 両方にある扉・写真は、あとから直した方。片方にしかないものは、どちらも残す
+    await db.putRaw('projects', { ...existing, cloud });
+    await markAllDirty(remote.id);
+  } else {
+    await db.putRaw('projects', { ...(existing || {}), ...remote, cloud, _etag: pj.eTag, _dirty: false, _base: J(remote) });
+  }
   await syncAll();
   return remote.id;
 }
@@ -322,77 +422,119 @@ async function syncProject(pid) {
     await db.delRaw('tombstones', t.id);
   }
 
-  // 2) この端末の変更を送信
-  const push = async (s, rec, folder, name) => {
-    if (BLOB_STORES.has(s) && !rec._blobDone && rec.blob) {
-      await upload(c.driveId, folder, rec.id + '.jpg', rec.blob, 'image/jpeg');
-      // 写真は小さい見本も置く（ほかの端末は、まず見本だけを取ってくる）
-      if (s === 'photos' && rec.thumb) await upload(c.driveId, folder, rec.id + '.t.jpg', rec.thumb, 'image/jpeg');
+  // 前の版で同期したデータには「比べる元（_base）」がない。未送信でなければ OneDrive と同じ中身なので、今の中身を控えにする
+  for (const s of ['projects', ...SUBS]) {
+    const rows = s === 'projects' ? [p] : await db.by(s, 'projectId', pid);
+    for (const r of rows) {
+      if (r._etag && !r._dirty && !r._base) await db.patchRaw(s, r.id, (cur) => (cur && cur._etag && !cur._dirty && !cur._base ? { ...cur, _base: J(toRemote(cur)) } : null));
     }
-    const res = await upload(c.driveId, folder, name, new Blob([JSON.stringify(toRemote(rec))], { type: 'application/json' }), 'application/json');
-    const cur = await db.get(s, rec.id);
-    if (!cur) return;
-    cur._etag = res.eTag;
-    cur._blobDone = true;
-    if (cur._mtime === rec._mtime) cur._dirty = false;
-    await db.putRaw(s, cur);
+  }
+
+  // 2) OneDrive の今の一覧（送る前に見て、ほかの人の変更を上書きしないようにする）
+  const names = { projects: new Map((await listAll(c.driveId, c.folderId)).map((f) => [f.name, f])) };
+  for (const s of SUBS) names[s] = new Map((await listAll(c.driveId, c.sub[s])).map((f) => [f.name, f]));
+  const folderOf = (s) => (s === 'projects' ? c.folderId : c.sub[s]);
+  const fileOf = (s, id) => (s === 'projects' ? 'project.json' : id + '.json');
+
+  // OneDrive の中身をこの端末に入れる。入れたら true。
+  // その間に画面で直されていたら入れない（次の回に合わせる）。mtime を渡したときは、その時刻の編集までは上書きしてよい
+  const applyRemote = async (s, id, remote, f, mtime) => {
+    const loc = await db.get(s, id);
+    let blob, thumb;
+    if (BLOB_STORES.has(s) && !(loc?.blob || (s === 'photos' && loc?.thumb))) {
+      const bf = names[s].get(id + '.jpg');
+      if (!bf) return false; // 画像の送信がまだ終わっていない → 次回
+      if (s === 'photos') {
+        // 写真: 元の写真は、開いたとき・報告書を作るときに取ってくる（fetchFull）。ここでは見本だけ
+        const tf = names[s].get(id + '.t.jpg');
+        thumb = tf ? new Blob([await (await download(c.driveId, tf)).blob()], { type: 'image/jpeg' }) : await remoteThumb(c.driveId, bf);
+      } else {
+        blob = new Blob([await (await download(c.driveId, bf)).blob()], { type: 'image/jpeg' });
+        thumb = await thumbMaker(blob, 480);
+      }
+    }
+    return !!(await db.patchRaw(s, id, (cur) => {
+      if (cur?._dirty && !(mtime !== undefined && cur._mtime === mtime)) return null;
+      const rec = { ...remote, _etag: f.eTag, _dirty: false, _blobDone: true, _base: J(remote) };
+      if (cur?.blob || blob) rec.blob = cur?.blob || blob;
+      if (cur?.thumb || thumb) rec.thumb = cur?.thumb || thumb;
+      if (s === 'projects') rec.cloud = cur?.cloud || c;
+      return rec;
+    }));
   };
-  if (p._dirty) await push('projects', p, c.folderId, 'project.json');
-  for (const s of SUBS) {
-    for (const r of await db.by(s, 'projectId', pid)) if (r._dirty) await push(s, r, c.sub[s], r.id + '.json');
-  }
 
-  // 3) 他の人の変更を受信
-  const take = (loc, remote) => !loc || !loc._dirty || (remote._mtime || 0) > (loc._mtime || 0);
-
-  const top = await listAll(c.driveId, c.folderId);
-  const pj = top.find((f) => f.name === 'project.json');
-  p = await db.get('projects', pid);
-  if (pj && pj.eTag !== p._etag) {
-    const remote = await (await download(c.driveId, pj)).json();
-    if (take(p, remote)) {
-      await db.putRaw('projects', { ...remote, cloud: p.cloud, _etag: pj.eTag, _dirty: false });
-      changed = true;
+  // 3) この端末の変更を送信
+  const send = async (s, id) => {
+    const rec = await db.get(s, id);
+    if (!rec?._dirty) return;
+    const folder = folderOf(s), name = fileOf(s, id);
+    const f = names[s].get(name);
+    let body = toRemote(rec), merged = false;
+    if (f && f.eTag !== rec._etag) {
+      // 前に同期したあとで、ほかの人も同じものを直している → 合わせる
+      const remote = clean(s, await (await download(c.driveId, f)).json().catch(() => null), id, s === 'projects' ? undefined : pid);
+      if (remote) {
+        const m = merge(rec, remote);
+        if (m.same) { if (await applyRemote(s, id, remote, f, rec._mtime)) changed = true; return; }
+        body = m.rec; merged = J(body) !== J(toRemote(rec));
+      }
     }
-  }
-
-  for (const s of SUBS) {
-    const files = await listAll(c.driveId, c.sub[s]);
-    const byName = new Map(files.map((f) => [f.name, f]));
-    const locals = new Map((await db.by(s, 'projectId', pid)).map((r) => [r.id, r]));
-    for (const f of files) {
-      if (!f.name.endsWith('.json')) continue;
-      const id = f.name.slice(0, -5);
-      const loc = locals.get(id);
-      if (loc && loc._etag === f.eTag) continue;
-      const remote = await (await download(c.driveId, f)).json();
-      if (!take(loc, remote)) continue;
-      const rec = { ...remote, _etag: f.eTag, _dirty: false, _blobDone: true };
-      if (BLOB_STORES.has(s)) {
-        if (loc?.blob || (s === 'photos' && loc?.thumb)) {
-          if (loc.blob) rec.blob = loc.blob;
-          rec.thumb = loc.thumb;
-        } else if (s === 'photos') {
-          // 写真: 元の写真は、開いたとき・報告書を作るときに取ってくる（fetchFull）。ここでは見本だけ
-          const bf = byName.get(id + '.jpg'); if (!bf) continue; // 画像の送信がまだ終わっていない → 次回
-          const tf = byName.get(id + '.t.jpg');
-          rec.thumb = tf ? new Blob([await (await download(c.driveId, tf)).blob()], { type: 'image/jpeg' }) : await remoteThumb(c.driveId, bf);
-        } else {
-          const bf = byName.get(id + '.jpg');
-          if (!bf) continue; // 画像の送信がまだ終わっていない → 次回
-          const b = await (await download(c.driveId, bf)).blob();
-          rec.blob = new Blob([b], { type: 'image/jpeg' });
-          rec.thumb = await thumbMaker(rec.blob, s === 'drawings' ? 480 : 360);
+    if (BLOB_STORES.has(s) && rec.blob) {
+      // 画像は、OneDrive にまだないときだけ送る（もうある元の写真を上書きしない）
+      if (!names[s].has(id + '.jpg')) await upload(c.driveId, folder, id + '.jpg', rec.blob, 'image/jpeg');
+      // 写真は小さい見本も置く（ほかの端末は、まず見本だけを取ってくる）
+      if (s === 'photos' && rec.thumb && !names[s].has(id + '.t.jpg')) await upload(c.driveId, folder, id + '.t.jpg', rec.thumb, 'image/jpeg');
+    }
+    const res = await upload(c.driveId, folder, name, new Blob([J(body)], { type: 'application/json' }), 'application/json');
+    names[s].set(name, { ...(f || {}), id: res.id, name, eTag: res.eTag });
+    await db.patchRaw(s, id, (cur) => {
+      if (!cur) return null;
+      const same = cur._mtime === rec._mtime;   // 送っている間に画面で直されていない
+      let next;
+      if (same) {
+        next = { ...body };
+        for (const k of LOCAL_KEYS) if (cur[k] !== undefined) next[k] = cur[k];
+        next._dirty = false;
+      } else {
+        // 送っている間にも画面で直された: その間に変えていない欄だけ、合わせた結果にそろえる（まだ「未送信」のまま）
+        next = { ...cur };
+        for (const k of new Set([...Object.keys(body), ...Object.keys(toRemote(rec))])) {
+          if (k === '_mtime' || k === 'updatedAt' || J(cur[k]) !== J(rec[k])) continue;
+          if (body[k] === undefined) delete next[k]; else next[k] = body[k];
         }
       }
-      await db.putRaw(s, rec);
-      changed = true;
+      next._etag = res.eTag;
+      next._blobDone = true;
+      next._base = J(body);
+      return next;
+    });
+    if (merged) changed = true;
+  };
+  await send('projects', pid);
+  for (const s of SUBS) {
+    for (const r of await db.by(s, 'projectId', pid)) if (r._dirty) await send(s, r.id);
+  }
+
+  // 4) 他の人の変更を受信
+  const recv = async (s, id, loc) => {
+    const f = names[s].get(fileOf(s, id));
+    if (!f || (loc && (loc._etag === f.eTag || loc._dirty))) return;
+    const remote = clean(s, await (await download(c.driveId, f)).json().catch(() => null), id, s === 'projects' ? undefined : pid);
+    if (remote && await applyRemote(s, id, remote, f)) changed = true;
+  };
+  await recv('projects', pid, await db.get('projects', pid));
+  for (const s of SUBS) {
+    const locals = new Map((await db.by(s, 'projectId', pid)).map((r) => [r.id, r]));
+    for (const name of names[s].keys()) {
+      if (!name.endsWith('.json')) continue;
+      const id = name.slice(0, -5);
+      if (!ID_OK.test(id)) continue;
+      await recv(s, id, locals.get(id));
     }
-    // 他の人が削除したもの
+    // 他の人が削除したもの（その間に画面で直していたら消さない）
     for (const loc of locals.values()) {
-      if (loc._etag && !loc._dirty && !byName.has(loc.id + '.json')) {
-        await db.delRaw(s, loc.id);
-        changed = true;
+      if (loc._etag && !loc._dirty && !names[s].has(loc.id + '.json')) {
+        if (await db.patchRaw(s, loc.id, (cur) => (cur && cur._etag && !cur._dirty ? 'delete' : null))) changed = true;
       }
     }
   }

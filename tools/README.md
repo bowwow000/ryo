@@ -5,7 +5,7 @@
 ## テスト（`test/`）— LOCKSMITHCAD 2D・3D
 
 ```
-bash tools/test/run.sh          # 全部（160 本、5 分ほど。裏で動かす）
+bash tools/test/run.sh          # 全部（165 本、5 分ほど。裏で動かす）
 bash tools/test/run.sh r6j      # 名前で絞る
 ```
 
@@ -64,11 +64,11 @@ bash tools/test/run.sh r6j      # 名前で絞る
 
 画像がたくさんできるので、リポジトリの中では動かさない（`all.sh` は自分で作業用のフォルダに写す）。
 
-### `cad/` — 2D・3D（公開中の PDF と同じもの。2D は Ver. 0.57.2、3D は 0.33.0 の画面）
+### `cad/` — 2D・3D（公開中の PDF と同じもの。2D は Ver. 0.57.3、3D は 0.33.0 の画面）
 
 ```
 bash tools/manual/cad/all.sh         # 画面を撮って PDF を作る（1 分ほど）→ /tmp/lsc-manual/2d.pdf・3d.pdf
-bash tools/manual/cad/all.sh text    # 撮り直さず、文だけ直したとき
+bash tools/manual/cad/all.sh text    # 撮り直さず、文だけ直したとき（一度は撮ったあとで）
 ```
 
 - できた PDF は、全ページを目で確かめてから `cad/manual.pdf`・`cad3d/manual.pdf` に写す。Google ドライブと Notion のリンクも直す（CLAUDE.md）
@@ -80,20 +80,13 @@ bash tools/manual/cad/all.sh text    # 撮り直さず、文だけ直したと�
 |---|---|
 | `pdf3.py`・`cap3.js` | 3D の全 16 ページの文と並び・画面の写真 |
 | `pdf2.py`・`cap2.js` | 2D のうち 8 ページ（表紙と 1・2・5・9・20・27・28 章）の文と並び・画面の写真 |
-| `join.py` | 2D は、公開中の PDF の 8 ページだけを入れ替える（ページの番号は中に書いてある） |
+| `build.js`・`cap.js` | 2D のほかの 21 ページの文と並び・画面の写真（`cut.py`・`shrink.py` は画像の切り抜きと縮小、`scan.jpg` は自作の見本の図） |
+| `join.py` | 2D の 21 ページと 8 ページを合わせて 29 ページにする（ページの番号は中に書いてある。番号がずれたら止まる） |
 | `lib.js`・`pdf.js`・`start.json` | 共通の部品、PDF にする道具、図に使う見本の板 |
 
 20 章（取り込んだ DXF どうしを比べる）の 3 枚は、公開中の PDF から取り出して使う。撮り直すにはメーカーの DXF が要る（リポジトリに入れない）。
 
-**2D のほかの 21 ページ**（Ver. 0.53.0 のときの道具。直すときだけ使う）
-
-「寸法」の欄が前の位置のままの写真が残っている。上の 8 ページは `pdf2.py` の方が新しい。
-
-1. 作業用のフォルダに写し、`mkdir -p img small`、アプリを `localhost:8123` で動かす
-2. `node cap.js`（`cap.js 名前` で一部だけ）、`node cap4.js`（2D→3D の図）→ `img/` に画面の写真、`marks.json` に印の位置
-3. `node build.js` → 2D の PDF（全ページ）。`python3 shrink.py 元.pdf 先.pdf 256` で小さくする（`pikepdf` が要る）
-4. `python3 n.py 列数 画像…` で見比べ用の一覧画像を作る
-5. 使うページだけを、公開中の PDF と差し替える。`scan.jpg` は自作の見本の図
+画面を変えて 21 ページの写真を直すときは `cap.js`。一部だけ撮るなら、作業用のフォルダで `node cap.js 名前,名前`。`build.js` の `at` で、番号の印を置く位置を変えられる（`'r'` は枠の右上）。`python3 n.py 列数 画像…` で見比べ用の一覧画像を作れる。
 
 ### `gate/` — LOCKSMITH GATE（全部を最初から作る）
 
