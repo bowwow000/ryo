@@ -43,5 +43,5 @@ A(await E(()=>{const d=JSON.parse(JSON.stringify(doc));return Object.values(d.en
 await p.reload();await p.waitForTimeout(500);A(await E(()=>ktInAll().length)>5,'開き直すと消えた');
 A(await E(()=>Object.values(doc.ents).filter(e=>e.type==='wire').every(e=>{const x=ktInSpots(e,ktRoutes().get(e.id).pts,ktZ());return x.length===ktIns(e).length&&x.every(s=>[s.M.x,s.M.y].every(Number.isFinite))})));
 // DXF: 四角・線と、区分の色で出る
-A(await E(()=>{const s=exportDXF({}),t=typeof s==='string'?s:JSON.stringify(s);return t.length>1000&&!/NaN|undefined/.test(t)}));
+A(await E(()=>{const t=new TextDecoder('latin1').decode(exportDXF({}));return t.length>1000&&/\nLINE/.test(t)&&!/NaN|undefined/.test(t)}));
 A.deepEqual(errs,[]);console.log('OK');await b.close()})().catch(e=>{console.error(e);process.exit(1)});

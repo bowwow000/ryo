@@ -541,7 +541,8 @@ function openSketch(f, at, isNew) {
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), S = SK.size(), s = Math.min(12, (S.w - 140) / Math.max(x1 - x0, xs.length > 1 ? 40 : 160), (S.h - 140) / Math.max(y1 - y0, xs.length > 1 ? 40 : 120)), v = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, s: Math.max(0.05, s) };
   view.look(fr.z, { up: fr.y, fit: false, target: K.toWorld(fr, v.cx, v.cy), zoom: 2 * view.k * v.s, after: () => {
     if (!sketching) return; document.body.classList.add('sketching');
-    SK.onview = (q) => { if (!sketching) return; const a = $('sk').getBoundingClientRect(), b = $('cv').getBoundingClientRect(); view.syncSketch(fr, { ...q, px: q.px + a.left - b.left, py: q.py + a.top - b.top }); };
+    let q0 = null; view.onsize = () => { if (sketching && q0) SK.onview(q0); };   // スマホの向きを変えたときなど、3D の画面の大きさが後から変わっても合わせ直す
+    SK.onview = (q) => { if (!sketching) return; q0 = q; const a = $('sk').getBoundingClientRect(), b = $('cv').getBoundingClientRect(); view.syncSketch(fr, { ...q, px: q.px + a.left - b.left, py: q.py + a.top - b.top }); };
     SK.onpastekey = () => from2dDialog(); SK.start(clone(f.doc), v); try { sketching.snap = SK.peek?.(); } catch { /* */ } $('sk').contentWindow.focus(); if (sketching.paste) pasteSketch(sketching.paste);
   } });
 }
@@ -601,8 +602,8 @@ function listen() {
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', () => { drag = null; $('tip').hidden = true; down = null; view.ctl.enabled = !sketching; }); cv.addEventListener('pointerleave', () => { $('tip').hidden = true; if (hover) { hover = null; paint(); } });
   cv.addEventListener('dblclick', (e) => { if (cmd || sketching) return; const h = view.pick(...evp(e), new Set(['region', 'curve', 'body'])); if (h?.sk) editFeat(feat(h.sk)); else if (h?.k === 'body') { sel = [h]; paint(); info(); } });
-  let rx = null; cv.addEventListener('pointerdown', (e) => { if (e.button === 2) rx = [e.clientX, e.clientY]; });
-  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (sketching || (rx && Math.hypot(e.clientX - rx[0], e.clientY - rx[1]) > 5)) return; if (cmd) { menu(e.clientX, e.clientY, [['OK', okCmd, 'Enter'], ['キャンセル', () => endCmd(false), 'Esc']]); return; } const h = view.pick(...evp(e), want()); if (h && !sel.some((s) => pickKey(s) === pickKey(h))) { sel = [h]; paint(); info(); } ctxMenu(e.clientX, e.clientY, h); });
+  let rx = null; cv.addEventListener('pointerdown', (e) => { rx = e.button === 2 ? [e.clientX, e.clientY] : null; });
+  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (sketching || (rx && Math.hypot(e.clientX - rx[0], e.clientY - rx[1]) > 5)) return; if (cmd) { menu(e.clientX, e.clientY, [['OK', okCmd, 'Enter'], ['キャンセル', () => endCmd(false), 'Esc']]); return; } const h = view.pick(...evp(e), want(), lastTouch); if (h && !sel.some((s) => pickKey(s) === pickKey(h))) { sel = [h]; paint(); info(); } ctxMenu(e.clientX, e.clientY, h); });
 }
 function click(x, y, e) {
   if (cmd?.type === 'measure') { const q = view.snap(x, y, lastTouch); if (!q) return; if (mpts.length === 2) mpts = []; mpts.push(q); view.marks(mpts.map((m) => m.p), mpts.length === 2 ? mpts.map((m) => m.p) : null); cmdPanel(); return; }
@@ -647,11 +648,41 @@ addEventListener('keydown', (e) => {
 // メニュー
 // ============================================================
 function menu(x, y, items) {
-  const m = $('menu'); m.innerHTML = ''; for (const it of items) { if (!it) { m.appendChild(document.createElement('hr')); continue; } const b = document.createElement('button'); b.disabled = !!it[3]; b.innerHTML = `<span>${esc(it[0])}</span>${it[2] ? `<kbd>${it[2]}</kbd>` : ''}`; b.addEventListener('click', () => { closeMenu(); it[1](); }); m.appendChild(b); }
+  const m = $('menu'); m.innerHTML = ''; for (const it of items) { if (!it) { m.appendChild(document.createElement('hr')); continue; } const b = document.createElement('button'); b.disabled = !!it[3]; b.innerHTML = `<span>${esc(it[0])}</span>${it[2] ? `<kbd${it[2] === '✓' ? ' class="on"' : ''}>${it[2]}</kbd>` : ''}`; b.addEventListener('click', () => { closeMenu(); it[1](); }); m.appendChild(b); }
   m.hidden = false; const r = m.getBoundingClientRect(); m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 6)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 6)) + 'px';
 }
 const closeMenu = () => { $('menu').hidden = true; };
 addEventListener('pointerdown', (e) => { if (!e.target.closest('#menu')) closeMenu(); }, true);
+// ---------- 指の長押し = 右クリックと同じメニュー ----------
+// 動かす・2 本目の指・矢印を引いている・スケッチ中は出さない。スケッチの中は 2D 版の長押し（cad/js/ctx-menu.js）
+const HOLD_MS = 500, HOLD_MOVE = 8, HOLD_ON = '#cv, #viewcube, #browser .bi, #tl [data-i], #tabs3 .tab';
+{
+  const fingers = new Set(); let p = null, held = false, freeAt = -1e9;   // p = 長押しを待っている指
+  const cancel = () => { clearTimeout(p?.timer); p = null; }, cam = () => ({ p: view.cam.position.clone(), t: view.ctl.target.clone(), z: view.cam.zoom });
+  const fire = () => {
+    const { t, x, y, c } = p; p = null; if (drag || sketching || $('dlg').open || !t.isConnected) return;
+    // 待つ間に指が少し揺れて回った分は戻す
+    if (t === cv) { view.cam.position.copy(c.p); view.ctl.target.copy(c.t); view.cam.zoom = c.z; view.cam.updateProjectionMatrix(); view.ctl.update(); view.draw(); }
+    t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y })); if ($('menu').hidden) return;
+    held = true; $('menu').classList.add('held');   // 押したままの指を離したとき、下に出た項目が押されないように
+    t.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: p0, pointerType: 'touch', isPrimary: true }));   // 回転や選択は、ここで終わり
+  };
+  let p0 = 0;
+  addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return; if (e.isPrimary) fingers.clear(); fingers.add(e.pointerId); cancel(); const t = e.target;
+    if (!view || fingers.size > 1 || sketching || !t.closest?.(HOLD_ON)) return;
+    p0 = e.pointerId; p = { t, x: e.clientX, y: e.clientY, c: t === cv ? cam() : null, timer: setTimeout(fire, HOLD_MS) };
+  }, true);
+  addEventListener('pointermove', (e) => { if (p && e.pointerId === p0 && Math.hypot(e.clientX - p.x, e.clientY - p.y) > HOLD_MOVE) cancel(); }, true);
+  for (const k of ['pointerup', 'pointercancel']) addEventListener(k, (e) => {
+    if (!e.isTrusted || e.pointerType !== 'touch') return; fingers.delete(e.pointerId); cancel();
+    if (held && !fingers.size) { held = false; freeAt = performance.now(); setTimeout(() => $('menu').classList.remove('held'), 60); }
+  }, true);
+  // 離したあとに来るクリック（選び直し・タブの切り替えなど）は使わない
+  addEventListener('click', (e) => { if (e.isTrusted && performance.now() - freeAt < 350 && !e.target.closest('#menu')) { e.stopPropagation(); e.preventDefault(); } }, true);
+  // Android・Windows は、指の長押しでもブラウザから右クリックが来る。上で受け持つので使わない
+  addEventListener('contextmenu', (e) => { if (e.isTrusted && (fingers.size || e.pointerType === 'touch') && e.target.closest?.(HOLD_ON + ', #menu')) { e.preventDefault(); e.stopPropagation(); } }, true);
+}
 // 回すときの支点（何もない所か、キューブの右クリック）
 const pivotMenu = () => PIVOTS.map(([v, t]) => ['回転の支点：' + t, () => { setPivotMode(v); toast(v === 'origin' ? '回転の支点を原点にしました' : '回転の支点を、掴んだ所にしました'); }, pivotMode() === v ? '✓' : '']);
 $('viewcube').addEventListener('contextmenu', (e) => { e.preventDefault(); if (!sketching) menu(e.clientX, e.clientY, pivotMenu()); });
@@ -826,7 +857,7 @@ function exportDialog(pre) {
   for (const b of dlg.querySelectorAll('[data-x]')) b.addEventListener('click', () => { const r = exportFile(b.dataset.x, picks(), inp.value); if (!r) { toast('ボディを選んでください'); return; } if (typed) expNames.set(key(), fileTitle(inp.value)); save(r.data, r.name, 'application/octet-stream'); toast(`${r.name} を書き出しました`); dlg.close(); }); dlg.showModal(); inp.focus(); inp.select();
 }
 function helpDialog() {
-  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）。支点は下で選べる'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
+  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）。支点は下で選べる'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択、長押しで右クリックのメニュー'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
   dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。スケッチ中の操作は 2D 版と同じです。</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><p class="row"><span>回転の支点</span><select id="pv" aria-label="回転の支点">${PIVOTS.map(([v, t]) => `<option value="${v}"${pivotMode() === v ? ' selected' : ''}>${t}</option>`).join('')}</select></p><p class="note">「原点」は、赤・緑・青の線が交わる所です。何もない所の右クリックでも変えられます。「合うか調べる」にも効きます。</p><p class="row"><span>ホイール・二本指の動き</span>${wheelSelect()}</p><p class="note">自動でうまく見分けられないとき（なぞると拡大する、ホイールで動いてしまうなど）に変えてください。2D・「合うか調べる」にも効きます。</p><div class="btns"><button class="cancel">閉じる</button></div>`; $('pv').addEventListener('change', (e) => setPivotMode(e.target.value)); dlg.showModal();
 }
 
