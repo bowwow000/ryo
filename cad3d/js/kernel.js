@@ -133,8 +133,8 @@ function put(state, id, shape, whole) {   // 分かれたら大きい順に別�
   so.sort((a, b) => vol(b) - vol(a)); state.bodies.set(id, so[0]);
   for (let i = 1, k = 2; i < so.length; i++) { while (state.bodies.has(`${id}_${k}`)) k++; state.bodies.set(`${id}_${k}`, so[i]); }
 }
-function operate(state, tool, op, feat, whole) {
-  const skip = new Set(feat.skip || []), id = 'b' + feat.id, live = [...state.bodies].filter(([k]) => !skip.has(k));
+function operate(state, tool, op, feat, whole, only) {   // only = 相手にするボディ（穴の「そのボディだけ」）
+  const skip = new Set(feat.skip || []), id = 'b' + feat.id, live = [...state.bodies].filter(([k]) => !skip.has(k) && (!only || only.has(k)));
   if (op === 'new') { put(state, id, tool, whole); return; }
   if (op === 'join') {
     let cur = tool, first = null;
@@ -195,9 +195,24 @@ const DO = {
     if (f.kind !== 'plain' && R2 <= r) throw new Error(`${f.kind === 'csk' ? '皿' : 'ザグリ'}の直径は穴より大きくしてください`);
     const pts = f.kind === 'plain' ? [[0, -up], [r, -up], [r, L], [0, L]] : f.kind === 'csk' ? [[0, -up], [R2, -up], [R2, 0], [r, (R2 - r) / Math.tan((f.ang2 || 90) * Math.PI / 360)], [r, L], [0, L]] : [[0, -up], [R2, -up], [R2, num(f.h2, 'ザグリの深さ', 0.01)], [r, f.h2], [r, L], [0, L]];
     if (pts[pts.length - 3][1] >= L) throw new Error('皿・ザグリより深い穴にしてください');
-    const tools = holePoints(st, f, ctx).map((h) => lathe(pts, h.p, V.mul(h.z, -1)));
-    ctx.tool = R.makeCompound(tools.map((t) => t.clone())); let hit = false;
-    for (const t of tools) { try { operate(st, t, 'cut', f); hit = true; } catch { /* 当たらない穴は数えない */ } }
+    const skip = new Set(f.skip || []), live = () => [...st.bodies].filter(([k]) => !skip.has(k));
+    // 工具と重なる所（体積と、穴の入口から測った近さ）
+    const meet = (s, t, h, dir) => { if (!bbHit(s, t)) return null; const x = s.intersect(t); if (!x.solids.length) return null; const v = vol(x), q = shapeInfo(x).bb; let near = Infinity; for (let i = 0; i < 8; i++) near = Math.min(near, V.dot(V.sub([q[i & 1][0], q[i >> 1 & 1][1], q[i >> 2][2]], h.p), dir)); return v > 1e-9 ? { v, near } : null; };
+    const hp = holePoints(st, f, ctx).map((h) => {
+      let dir = V.mul(h.z, -1);
+      // スケッチの点の穴: 点のすぐ下に材料がなく、すぐ上にあるときは、材料のある側へ開ける（前は、ボディのない側へ開けて穴にならなかった）
+      if (h.sk && f.flip === undefined) { const e = 0.05, has = (d) => { const t = lathe([[0, 0], [r, 0], [r, e], [0, e]], h.p, d); return live().some(([, s]) => (meet(s, t, h, d)?.v || 0) > 1e-3 * Math.PI * r * r * e); }; if (!has(dir) && has(h.z)) dir = h.z; }
+      return { ...h, dir, tool: lathe(pts, h.p, dir) };
+    });
+    ctx.tool = R.makeCompound(hp.map((h) => h.tool.clone())); let hit = false;
+    for (const h of hp) {
+      let only = null;
+      if (f.own === true) {   // そのボディだけ: 面をクリックした穴はその面のボディ、スケッチの点の穴は入口にいちばん近いボディ
+        if (h.b) only = new Set([h.b]);
+        else { const l = live().map(([k, s]) => [k, meet(s, h.tool, h, h.dir)]).filter((x) => x[1]), n = Math.min(...l.map((x) => x[1].near)); only = new Set(l.filter((x) => x[1].near <= n + 1e-4).map((x) => x[0])); }
+      }
+      try { operate(st, h.tool, 'cut', f, false, only); hit = true; } catch { /* 当たらない穴は数えない */ }
+    }
     if (!hit) throw new Error('穴の位置にボディがありません');
   },
   fillet: (st, f) => edgeOp(st, f, 'fillet', num(f.r, '半径', 0.01), 'この半径では丸められません。小さくするか、角を選び直してください'),
@@ -273,8 +288,8 @@ export function edgeAnchor(st, refs, to, op) {
 }
 export function holePoints(st, f, ctx) {
   return f.pos.map((h) => {
-    if (h.sk) { const sk = ctx.feat(h.sk), fr = st.frames.get(h.sk), p = sk?.doc.pts[h.pt]; if (!p || !fr) throw new Error('穴の位置の点が見つかりません'); return { p: toWorld(fr, p.x, p.y), z: V.mul(fr.z, f.flip ? -1 : 1) }; }
-    const r = need(st, h.ref), q = faceInfo(st.bodies.get(r.b), r.i), fr = frameFrom(q.n, q.c); return { p: toWorld(fr, h.u, h.v), z: q.n, fr };
+    if (h.sk) { const sk = ctx.feat(h.sk), fr = st.frames.get(h.sk), p = sk?.doc.pts[h.pt]; if (!p || !fr) throw new Error('穴の位置の点が見つかりません'); return { p: toWorld(fr, p.x, p.y), z: V.mul(fr.z, f.flip ? -1 : 1), sk: true }; }
+    const r = need(st, h.ref), q = faceInfo(st.bodies.get(r.b), r.i), fr = frameFrom(q.n, q.c); return { p: toWorld(fr, h.u, h.v), z: q.n, fr, b: r.b };
   });
 }
 

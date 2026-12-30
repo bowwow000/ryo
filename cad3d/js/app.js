@@ -48,9 +48,9 @@ const CMD = {
     { seg: 'mode', label: '方向', opts: [['one', '片側'], ['two', '両側'], ['sym', '対称']] }, { seg: 'all', label: '範囲', opts: [[false, '距離'], [true, 'すべて']], show: (f) => f.mode !== 'two' },
     { num: 'dist', label: '距離', show: (f) => !f.all }, { num: 'dist2', label: '反対側の距離', show: (f) => f.mode === 'two' }, { act: 'flip', label: '向きを反対に', show: (f) => f.mode === 'one' }, { pop: 'op', label: '操作', opts: OPS }] },
   revolve: { title: '回転', hint: '囲まれた所を選び、軸にする線を選ぶ', def: () => ({ profiles: [], axis: null, ang: 360, op: 'new' }), main: 'ang', fields: [PROFILE, { sel: 'axis', label: '軸', want: ['curve', 'edge'], axes: true }, { num: 'ang', label: '角度', unit: '°' }, { pop: 'op', label: '操作', opts: OPS }] },
-  hole: { title: '穴', hint: '平らな面の上をクリック（円の中心・角・スケッチの点にくっつく）', def: () => ({ pos: [], kind: 'plain', d: 4, d2: 8, ang2: 90, h2: 3, all: true, depth: 10 }), main: 'd', fields: [{ sel: 'pos', label: '位置', want: ['point', 'face', 'flat'], multi: true }, { pos: true },
+  hole: { title: '穴', hint: '平らな面の上をクリック（円の中心・角・スケッチの点にくっつく）', def: () => ({ pos: [], kind: 'plain', d: 4, d2: 8, ang2: 90, h2: 3, all: true, depth: 10, own: true }), main: 'd', fields: [{ sel: 'pos', label: '位置', want: ['point', 'face', 'flat'], multi: true }, { pos: true },
     { seg: 'kind', label: '種類', opts: [['plain', '単純'], ['csk', '皿'], ['cbore', 'ザグリ']] }, { num: 'd', label: '直径 φ' }, { num: 'd2', label: '皿・ザグリの直径 φ', show: (f) => f.kind !== 'plain' }, { num: 'ang2', label: '皿の角度', unit: '°', show: (f) => f.kind === 'csk' }, { num: 'h2', label: 'ザグリの深さ', show: (f) => f.kind === 'cbore' },
-    { seg: 'all', label: '深さ', opts: [[true, '貫通'], [false, '距離']] }, { num: 'depth', label: '深さ', show: (f) => !f.all }] },
+    { seg: 'all', label: '深さ', opts: [[true, '貫通'], [false, '距離']] }, { num: 'depth', label: '深さ', show: (f) => !f.all }, { seg: 'own', label: '相手', opts: [[true, 'そのボディ'], [false, '通る所すべて']] }] },
   fillet: { title: 'フィレット', hint: '丸める角を選び、矢印を引くか数字を入れる（面を選ぶとまわりの角すべて）', def: () => ({ edges: [], r: 2 }), main: 'r', fields: [{ sel: 'edges', label: '角・面', want: ['edge', 'face'], multi: true }, { num: 'r', label: '半径' }] },
   chamfer: { title: '面取り', hint: '面取りする角を選び、矢印を引くか数字を入れる（面を選ぶとまわりの角すべて）', def: () => ({ edges: [], r: 1 }), main: 'r', fields: [{ sel: 'edges', label: '角・面', want: ['edge', 'face'], multi: true }, { num: 'r', label: '距離' }] },
   shell: { title: 'シェル', hint: '開ける面を選ぶ', def: () => ({ faces: [], t: 2 }), main: 't', fields: [{ sel: 'faces', label: '開ける面', want: ['face'], multi: true }, { num: 't', label: '内側の厚み' }] },
@@ -86,7 +86,13 @@ let tabs = (readTabs()?.tabs || []).filter((t) => hasDoc(t.id)), tabId = '';
   if (!tabs.length) tabs = [{ id: '', name: '名称未設定' }];
   const w = sessionStorage.getItem(TAB_NOW) ?? readTabs()?.now; tabId = tabs.some((t) => t.id === w) ? w : tabs[0].id;
 }
-let D = load(localStorage.getItem(docKey(tabId))) || blank(), saved = JSON.stringify(D); const undoS = [], redoS = [];
+// 開けなかったデザインは、上書きする前に元のデータを別の場所に取っておく（「ファイル」メニューからファイルにできる）
+const BROKEN = KEY + '.broken'; let broken = null;
+function keepBroken(raw) { if (!raw) return; broken = raw; try { localStorage.setItem(BROKEN, raw); } catch { /* 容量がなくても、この窓の間は broken に残る */ } }
+function readDoc(id) { const raw = localStorage.getItem(docKey(id)), d = load(raw); if (!d && raw) keepBroken(raw); return d || blank(); }
+// 描きかけのスケッチ（「スケッチを終了」の前に閉じたり読み込み直したりしても、なくさないため）
+const draftKey = (id) => KEY + '.draft.' + id;
+let D = readDoc(tabId), saved = JSON.stringify(D); const undoS = [], redoS = [];
 store();   // uid（取付確認が「同じデザインか」を見る印）のない古いデザインにも付ける
 keepUndo(KEY + '.undo', () => saved, undoS, redoS);   // 2D・取付確認に行って戻っても「戻る」「進む」が使えるように
 let hist = [], cmd = null, sel = [], hover = null, view, SK = null, sketching = null, lastBodies = [], tool = null, showOrigin = false, folded = {};
@@ -107,8 +113,8 @@ function leaveTab() {
 }
 const undoOf = new Map();   // タブごとの「戻る」「進む」
 function showTab(id, d) {
-  tabId = id; D = d || load(localStorage.getItem(docKey(id))) || blank(); saved = JSON.stringify(D); const [u, r] = undoOf.get(id) || [[], []]; undoS.splice(0, Infinity, ...u); redoS.splice(0, Infinity, ...r);
-  sel = []; hover = null; sect = null; $('hint').textContent = ''; const ok = store(); rebuild(); view.home(); return ok;
+  tabId = id; D = d || readDoc(id); saved = JSON.stringify(D); const [u, r] = undoOf.get(id) || [[], []]; undoS.splice(0, Infinity, ...u); redoS.splice(0, Infinity, ...r);
+  sel = []; hover = null; sect = null; $('hint').textContent = ''; const ok = store(); rebuildSafe(); view.home(); return ok;
 }
 function switchTab(id) { if (id === tabId || !tabs.some((t) => t.id === id) || !leaveTab()) return; showTab(id); }
 function newTab(d) {
@@ -121,7 +127,7 @@ function closeTab(id) {
   const i = tabs.findIndex((t) => t.id === id), d = id === tabId ? D : load(localStorage.getItem(docKey(id))); if (i < 0) return;
   if (d?.feats.length && !confirm(`「${d.name}」を閉じますか？\n（ファイルに保存していない内容は消えます）`)) return;
   if (id === tabId && cmd) endCmd(false, true);
-  localStorage.removeItem(docKey(id)); undoOf.delete(id); tabs.splice(i, 1);
+  localStorage.removeItem(docKey(id)); localStorage.removeItem(draftKey(id)); undoOf.delete(id); tabs.splice(i, 1);
   if (id !== tabId) { saveTabs(); tabBar(); return; }
   if (!tabs.length) tabs.push({ id: '', name: '名称未設定' });
   const n = tabs[Math.min(i, tabs.length - 1)].id; showTab(n);
@@ -153,6 +159,16 @@ const undo = () => { if (!inSketch('undo')) travel(undoS, redoS); }, redo = () =
 // 文字の書体は、文字のあるデザインを開いた時・スケッチを始めた時に読み込む。そろったら作り直す
 const hasText = () => D.feats.some((f) => f.doc && Object.values(f.doc.ents).some((e) => isTextProfile(f.doc, e)));
 const needText = () => loadText().catch((e) => { console.error(e); toast('文字の書体を読み込めませんでした。通信を確かめて、ページを読み込み直してください'); throw e; });
+function rebuildSafe() {   // 保存してあったデザインを開く時用。開けなければ元のデータを取っておいて、新しく始める
+  try { rebuild(); } catch (e) { console.error(e); keepBroken(saved); D = blank(); rebuild(); }
+  if (broken) brokenDialog();
+}
+function brokenDialog() {
+  const raw = broken; broken = null; let name = ''; try { name = JSON.parse(raw)?.name || ''; } catch { /* */ }
+  dlg.innerHTML = `<h3>前回のデザインを開けませんでした</h3><p class="note">新しいデザインで始めます。開けなかったデザインの元のデータは残してあるので、ファイルに保存しておけます（あとからでも「ファイル」→「開けなかったデザインを保存」で保存できます）。</p><div class="btns"><button class="keep">元のデータをファイルに保存</button><button class="cancel">閉じる</button></div>`;
+  dlg.querySelector('.keep').addEventListener('click', () => { saveBroken(raw, name); dlg.close(); }); dlg.showModal();
+}
+function saveBroken(raw = localStorage.getItem(BROKEN), name = '') { if (!raw) return; if (!name) try { name = JSON.parse(raw)?.name || ''; } catch { /* */ } save(raw, `${name || 'デザイン'}（開けなかったデータ）.lsc3`, 'application/octet-stream'); toast('元のデータをファイルに保存しました'); }
 function rebuild() { if (!textReady() && hasText()) needText().then(() => { K.forget(); rebuild(); }, () => {}); hist = K.runHistory(D.feats); if (cmd) { const m = cmd; m.base = stateAt(m.at); } show(); panels(); }
 function panels() { tabBar(); browser(); timeline(); $('dname').value = D.name; $('b-undo').disabled = !sketching && !undoS.length; $('b-redo').disabled = !sketching && !redoS.length; }
 const bodyName = (id) => D.names[id] || (() => { const m = /^b(\d+)(?:_(.+))?$/.exec(id), f = m && feat(+m[1]); if (f?.type === 'lockset') return { door: '扉', case: 'ケース', front: 'フロント', upper: '上のケース', upfront: '上のフロント' }[m[2]] || id; const l = [...stateAt(end()).bodies.keys()].filter((b) => !D.names[b] && feat(+/^b(\d+)/.exec(b)[1])?.type !== 'lockset'); const i = l.indexOf(id); return 'ボディ' + (i < 0 ? m?.[1] : i + 1); })();
@@ -218,6 +234,7 @@ function startCmd(type, edit) {
   const c = CMD[type], at = edit ? D.feats.indexOf(edit) : end(), f = edit ? clone(edit) : { id: D.seq, type, name: `${NAMES[type]}${D.feats.filter((x) => x.type === type).length + 1}`, ...c.def() };
   cmd = { type, feat: f, at, isNew: !edit, base: stateAt(at), field: c.fields.find((q) => q.sel)?.sel, autoOp: !edit && 'op' in f && ['extrude', 'revolve'].includes(type) };
   if (!edit) f.skip = [...cmd.base.bodies.keys()].filter((b) => !visible(b));
+  if (type === 'hole' && f.own === undefined) f.own = false;   // 前の版で作った穴は、通る所すべてに開ける（形を変えない）
   const pre = sel; sel = []; hover = null;
   if (!edit) for (const p of pre) for (const q of c.fields) if (q.sel && accepts(q, p)) { addPick(q, p, true); break; }
   if (!edit && type === 'sketch' && f.plane) { okCmd(); return; }
@@ -525,13 +542,34 @@ function openSketch(f, at, isNew) {
   view.look(fr.z, { up: fr.y, fit: false, target: K.toWorld(fr, v.cx, v.cy), zoom: 2 * view.k * v.s, after: () => {
     if (!sketching) return; document.body.classList.add('sketching');
     SK.onview = (q) => { if (!sketching) return; const a = $('sk').getBoundingClientRect(), b = $('cv').getBoundingClientRect(); view.syncSketch(fr, { ...q, px: q.px + a.left - b.left, py: q.py + a.top - b.top }); };
-    SK.onpastekey = () => from2dDialog(); SK.start(clone(f.doc), v); $('sk').contentWindow.focus(); if (sketching.paste) pasteSketch(sketching.paste);
+    SK.onpastekey = () => from2dDialog(); SK.start(clone(f.doc), v); try { sketching.snap = SK.peek?.(); } catch { /* */ } $('sk').contentWindow.focus(); if (sketching.paste) pasteSketch(sketching.paste);
   } });
 }
 // 描いているスケッチに、2D の図面を貼り付ける（場所はクリックで決める）
 function pasteSketch(x) { if (!sketching) return; SK.onpasted = () => { if (sketching && x.src) (sketching.pasted ||= []).push(x.src); SK.onpasted = null; }; SK.paste(clone(x.d), x.at); $('sk').contentWindow.focus(); }
+// 描きかけを 1.5 秒ごと（変わったときだけ）と、画面を離れるときにブラウザへ残す
+function saveDraft() {
+  if (!sketching || !document.body.classList.contains('sketching') || !SK?.peek) return; let s; try { s = SK.peek(); } catch { return; }
+  if (s === sketching.snap) return; sketching.snap = s;
+  const { f, at, isNew, pasted } = sketching;
+  try { localStorage.setItem(draftKey(tabId), JSON.stringify({ uid: D.uid, id: f.id, at, isNew, f: isNew ? { ...f, doc: undefined } : null, pasted, doc: s })); } catch { /* 容量がいっぱいのときは残せない */ }
+}
+setInterval(saveDraft, 1500); addEventListener('pagehide', saveDraft); document.addEventListener('visibilitychange', () => { if (document.hidden) saveDraft(); });
+// 読み込み直したあと、描きかけが残っていたら開き直す
+function takeDraft() {
+  const k = draftKey(tabId), drop = () => { localStorage.removeItem(k); return false; }; let x = null, d = null;
+  try { x = JSON.parse(localStorage.getItem(k)); d = JSON.parse(x.doc); } catch { /* */ }
+  if (!x) return false; if (x.uid !== D.uid || !d?.pts || !d.ents) return drop();
+  let i = -1;
+  if (x.isNew) { if (!x.f?.plane || feat(x.f.id)) return drop(); D.seq = Math.max(D.seq, x.f.id + 1); openSketch({ ...x.f, doc: d }, Math.min(x.at, end()), true); }
+  else { i = D.feats.findIndex((f) => f.id === x.id && f.type === 'sketch'); if (i < 0) return drop(); openSketch({ ...D.feats[i], doc: d }, i, false); }
+  if (!sketching) {   // 平面がなくなっていて開けないとき: 前からあるスケッチなら、中身だけ戻す
+    drop(); if (i < 0) return false; D.feats[i] = { ...D.feats[i], doc: d }; commit(); toast('描きかけのスケッチを元に戻しました'); return true;
+  }
+  if (x.pasted) sketching.pasted = x.pasted; toast('描きかけのスケッチを開き直しました。続きを描いて「スケッチを終了」を押してください'); return true;
+}
 function finishSketch() {
-  if (!sketching || !document.body.classList.contains('sketching')) return; const { f: f0, at, isNew, back, pasted } = sketching, f = pasted ? { ...f0, pasted: [...new Set([...(f0.pasted || []), ...pasted])] } : f0, d = SK.get(); SK.onview = SK.onpasted = null; document.body.classList.remove('sketching'); $('b-finish').hidden = $('b-paste2d').hidden = true; sketching = null;
+  if (!sketching || !document.body.classList.contains('sketching')) return; localStorage.removeItem(draftKey(tabId)); const { f: f0, at, isNew, back, pasted } = sketching, f = pasted ? { ...f0, pasted: [...new Set([...(f0.pasted || []), ...pasted])] } : f0, d = SK.get(); SK.onview = SK.onpasted = null; document.body.classList.remove('sketching'); $('b-finish').hidden = $('b-paste2d').hidden = true; sketching = null;
   const empty = !Object.values(d.ents).some((e) => e.layer !== 'LP') && !Object.values(d.pts).some((p) => p.user && p.id !== 'O');
   if (isNew && empty) { toast('何も描かれていないので、スケッチは作りませんでした'); show(); panels(); }
   else { if (isNew) { D.feats.splice(at, 0, { ...f, doc: d }); if (D.roll !== null) D.roll++; } else D.feats[at] = { ...f, doc: d }; commit(); }
@@ -763,7 +801,7 @@ const saveFile = () => { save(JSON.stringify(D), D.name + '.lsc3', 'application/
 const reset = (d) => { if (cmd) endCmd(false, true); sect = null; sel = []; D = d; commit(); view.home(); };
 const openDesign = async (f) => { const s = await f.text(), d = load(s); if (!d) { let q = null; try { q = JSON.parse(s); } catch { /* */ } toast(q?.pts && q.ents ? 'これは 2D 版の図面（.lsc2）です。LOCKSMITHCAD（2D）で開いてください' : 'LOCKSMITHCAD 3D のファイルではありません'); return; } if (D.feats.length) newTab({ ...d, uid: tabs.length && d.uid === D.uid ? blank().uid : d.uid }); else reset(d); };
 const openFile = () => pickFile(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? '' : '.lsc3', openDesign);
-$('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => newTab()], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ['2D 版に切り替える', go2d], null, ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
+$('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => newTab()], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], ...(localStorage.getItem(BROKEN) ? [['開けなかったデザインを保存', () => saveBroken()]] : []), null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ['2D 版に切り替える', go2d], null, ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
 // 2D 版へ切り替える。デザインはブラウザに残る。描きかけのスケッチは、終了して残してから移る
 function go2d() {
   if (sketching && !document.body.classList.contains('sketching')) return;   // 正面を向いている途中
@@ -877,9 +915,9 @@ if (innerWidth <= 760) folded = { b: true, s: true };
 try {
   await K.initKernel(new URL('../vendor/opencascade.wasm?v=1.2.1', import.meta.url).href);
   view = new View(cv, $('viewcube')); view.onturn = () => { if (cmd?.feat?.edges && !drag) arrow(); }; view.onframe = () => { const a = view.arrow, b = $('dimbox'); if (!a || b.hidden) return; const s = view.screen(V.add(a.p, V.mul(a.dir, a.d + (a.d < 0 ? -1 : 1) * 40 * view.mmPerPx * view.stretch()))); const o = view.screen(V.add(a.p, V.mul(a.dir, a.d))); b.classList.toggle('left', s[0] < o[0] - 4); b.style.left = s[0] + 'px'; b.style.top = s[1] + 'px'; };
-  listen(); try { rebuild(); } catch (e) { console.error(e); toast('前回のデザインを開けなかったので、新しく始めます'); D = blank(); rebuild(); }
+  listen(); rebuildSafe();
   view.home(0); $('busy').hidden = true;
-  const fr = $('sk'), src = `../cad/?embed=1&v=${ver?.[1] ? ver[0].slice(2) : ''}`; let tries = 0; fr.hidden = false; fr.addEventListener('load', () => { SK = fr.contentWindow.SKETCH || null; if (SK && !sketching && !cmd && !takeFit()) take2d(); if (!sketching && document.activeElement === fr) cv.focus(); if (!SK) { if (tries++ < 3) setTimeout(() => { fr.src = src + '&r=' + tries; }, 800 * tries); else toast('スケッチ画面を読み込めませんでした。ページを読み込み直してください'); } }); fr.src = src;
+  const fr = $('sk'), src = `../cad/?embed=1&v=${ver?.[1] ? ver[0].slice(2) : ''}`; let tries = 0; fr.hidden = false; fr.addEventListener('load', () => { SK = fr.contentWindow.SKETCH || null; if (SK && !sketching && !cmd && !takeDraft() && !takeFit()) take2d(); if (!sketching && document.activeElement === fr) cv.focus(); if (!SK) { if (tries++ < 3) setTimeout(() => { fr.src = src + '&r=' + tries; }, 800 * tries); else toast('スケッチ画面を読み込めませんでした。ページを読み込み直してください'); } }); fr.src = src;
   window.cad3d = { K, get D() { return D; }, get view() { return view; }, get cmd() { return cmd; }, get SK() { return SK; }, get hist() { return hist; }, get sel() { return sel; }, stateAt, end, startCmd, okCmd, endCmd, exportFile, reset, blank, load, TPL, addTemplate, regionsOf };   // 動作確認用
   // アプリとしてインストール（PWA）・ネットがなくても開けるように。形の計算部品を読み終えてから始める（二重に取りに行かない）。
   // スケッチ画面は 2D 版なので、2D 版の分も入れておく
