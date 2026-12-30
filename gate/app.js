@@ -10,7 +10,7 @@ import { swingList, swingOf, swingText, swingSvg, miwaName, miwaNote } from './s
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.42.0';
+const APP_VER = '0.43.0';
 const APP_AT = '202612301400';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
@@ -1786,7 +1786,7 @@ function itemPane(it, host, opt) {
     swingShown = it.openType; box.dataset.v = it.swing || '';
     const l = swingList(it), cur = swingOf(it);
     box.hidden = !l.length && !!it.openType;   // 向きのない開き方（その他）では出さない
-    const btn = (o) => `<button type="button" class="swing ${o === cur ? 'on' : ''}" data-sw="${o.v}" aria-pressed="${o === cur}">${swingSvg(o)}<b>${o.short.join('<br>')}</b></button>`;
+    const btn = (o) => `<button type="button" class="swing ${o === cur ? 'on' : ''}" data-sw="${o.v}" aria-pressed="${o === cur}">${swingSvg(o)}</button>`;
     const guide = '<small>上から見た図です。左右は、室外（廊下や外。シリンダーのある側）に立って見た向きです</small>';
     box.innerHTML = '<span>開く向き</span>' + (!l.length ? '<small>「開き方」を選ぶと、ここに図が出ます</small>'
       : cur && !swingOpen ? `<div class="swing-cur">${swingSvg(cur)}<div><b>${cur.text}</b>

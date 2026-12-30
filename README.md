@@ -123,7 +123,7 @@ gate/vendor/pdfjs/         PDF 読み込み（pdf.js 3.11.174, Apache-2.0）
 `gate/app.js` の `FIELDS`（入力欄）・`KINDS`（種別）・`OPEN_TYPES`（開き方）・`STATUSES`（状態と色）を編集すると、
 入力画面・CSV・レポートにそのまま反映されます。
 
-> 現場一覧と現場の画面の右下に「Ver. 0.42.0（公開した日時）」が出ます。GATE を更新したら `gate/app.js` の `APP_VER` を上げて、`bash tools/publish-gate.sh` で公開してください（日時と `sw.js` の番号は自動で合い、端末側のキャッシュも更新されます）。
+> 現場一覧と現場の画面の右下に「Ver. 0.43.0（公開した日時）」が出ます。GATE を更新したら `gate/app.js` の `APP_VER` を上げて、`bash tools/publish-gate.sh` で公開してください（日時と `sw.js` の番号は自動で合い、端末側のキャッシュも更新されます）。
 
 ## 今後の拡張候補
 

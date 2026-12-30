@@ -5,7 +5,7 @@
 // 図は 150×88。上が室内、下が室外（室外に立つ人から見た左右が、図の左右と同じになる）。
 
 const LR = { l: '左', r: '右' }, IO = { o: '室外', i: '室内' };
-const four = (p, short, text, draw) => ['o', 'i'].flatMap((io) => ['l', 'r'].map((s) => ({ v: `${p}-${s}${io}`, short: short(LR[s], IO[io]), text: `室外から見て、${text(LR[s], IO[io], LR[s === 'l' ? 'r' : 'l'])}`, draw: draw(s === 'r', io === 'o') })));
+const four = (p, text, draw) => ['o', 'i'].flatMap((io) => ['l', 'r'].map((s) => ({ v: `${p}-${s}${io}`, text: `室外から見て、${text(LR[s], IO[io], LR[s === 'l' ? 'r' : 'l'])}`, draw: draw(s === 'r', io === 'o') })));
 
 // ---- 図の部品。['rect', x, y, w, h, 種類] ['line', x1, y1, x2, y2, 種類] ['arc', cx, cy, r, 始, 終（度）, 種類] ['text', x, y, 文字] ['tri', x, y, 向き（度）]
 const T = 8;                                             // 壁の厚み
@@ -39,15 +39,16 @@ const pair = (right) => side([...walls(40, 37, 113), ['rect', 37, 45, 41, 4, 'do
 const auto = (right) => side([...walls(40, 66, 110), ['rect', 20, 50, 46, 5, 'open'], ['rect', 65, 50, 47, 5, 'door'], ...arrow(104, 72, 66)], right);
 const auto2 = () => [...walls(40, 47, 103), ['rect', 19, 50, 28, 5, 'open'], ['rect', 103, 50, 28, 5, 'open'], ['rect', 46, 50, 28.5, 5, 'door'], ['rect', 75.5, 50, 28.5, 5, 'door'], ...arrow(70, 52, 66), ...arrow(80, 98, 66)];
 
+// text = 記録・報告書に出す言い方。選ぶ図の下には文字を付けない（図の中の室内・室外だけ。2026/12/30 利用者の希望）
 export const SWINGS = {
-  片開き: four('k', (s, o) => [`吊元が${s}`, `${o}へ開く`], (s, o) => `吊元は${s}、${o}へ開く`, single),
-  親子: four('o', (s, o) => [`親扉が${s}`, `${o}へ開く`], (s, o) => `親扉は${s}（吊元も${s}）、${o}へ開く`, oyako),
-  両開き: four('r', (s, o) => [`先に開くのは${s}`, `${o}へ開く`], (s, o) => `先に開く扉は${s}、${o}へ開く`, both),
-  折戸: four('f', (s, o) => [`${s}へたたむ`, `${o}側に折れる`], (s, o) => `${s}へたたむ、${o}側に折れて出る`, fold),
-  片引き: four('s', (s, o) => [`${s}へ引く`, `戸は${o}側`], (s, o) => `${s}へ引いて開く、戸は壁の${o}側`, slide),
-  引込み: ['l', 'r'].map((s) => ({ v: `p-${s}`, short: [`${LR[s]}の壁の中へ`, '引き込む'], text: `室外から見て、${LR[s]}の壁の中へ引き込む`, draw: pocket(s === 'r') })),
-  引違い: ['l', 'r'].map((s) => { const o = LR[s === 'l' ? 'r' : 'l']; return { v: `x-${s}`, short: [`${LR[s]}の戸が室外側`, `${o}の戸が室内側`], text: `室外から見て、${LR[s]}の戸が室外側（手前）、${o}の戸が室内側`, draw: pair(s === 'r') }; }),
-  自動ドア: [...['l', 'r'].map((s) => ({ v: `a-${s}`, short: [`${LR[s]}へ開く`], text: `室外から見て、${LR[s]}へ開く`, draw: auto(s === 'r') })), { v: 'a-b', short: ['左右に開く'], text: '左右に開く', draw: auto2() }],
+  片開き: four('k', (s, o) => `吊元は${s}、${o}へ開く`, single),
+  親子: four('o', (s, o) => `親扉は${s}（吊元も${s}）、${o}へ開く`, oyako),
+  両開き: four('r', (s, o) => `先に開く扉は${s}、${o}へ開く`, both),
+  折戸: four('f', (s, o) => `${s}へたたむ、${o}側に折れて出る`, fold),
+  片引き: four('s', (s, o) => `${s}へ引いて開く、戸は壁の${o}側`, slide),
+  引込み: ['l', 'r'].map((s) => ({ v: `p-${s}`, text: `室外から見て、${LR[s]}の壁の中へ引き込む`, draw: pocket(s === 'r') })),
+  引違い: ['l', 'r'].map((s) => { const o = LR[s === 'l' ? 'r' : 'l']; return { v: `x-${s}`, text: `室外から見て、${LR[s]}の戸が室外側（手前）、${o}の戸が室内側`, draw: pair(s === 'r') }; }),
+  自動ドア: [...['l', 'r'].map((s) => ({ v: `a-${s}`, text: `室外から見て、${LR[s]}へ開く`, draw: auto(s === 'r') })), { v: 'a-b', text: '左右に開く', draw: auto2() }],
 };
 export const swingList = (it) => (Object.hasOwn(SWINGS, it.openType) ? SWINGS[it.openType] : []);
 export const swingOf = (it) => swingList(it).find((x) => x.v === it.swing);
