@@ -3603,7 +3603,9 @@ if (!EMBED && 'serviceWorker' in navigator && location.protocol !== 'file:') {
 if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) $('#file-open').removeAttribute('accept');
 // インストールしたアプリ: .lsc2 のファイルをダブルクリックで開いたとき
 if (!EMBED && 'launchQueue' in window) {
-  const open1 = async (get, h) => { try { await onFileChosen(await get(), h); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); } };
+  // このあとのファイル（images.js など）も読み終わってから開く（早すぎると「ファイルを開けませんでした」になる）
+  const loaded = new Promise((ok) => (document.readyState === 'complete' ? ok() : addEventListener('load', ok, { once: true })));
+  const open1 = async (get, h) => { try { await loaded; await onFileChosen(await get(), h); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); } };
   window.launchQueue.setConsumer(async (q) => {
     try { if (await launchPass(q, '../cad3d/', (n) => go3d(!n))) return; } catch (e) { console.error(e); toast('ファイルを開けませんでした'); return; }   // 3D のアイコン・.lsc3 が押された
     for (const h of q.files || []) await open1(() => h.getFile(), h);
