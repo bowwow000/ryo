@@ -833,6 +833,7 @@ function save(data, name, type) { const a = document.createElement('a'); a.href 
 const saveFile = () => { save(JSON.stringify(D), D.name + '.lsc3', 'application/octet-stream'); toast('ファイルに保存しました'); };
 const reset = (d) => { if (cmd) endCmd(false, true); sect = null; sel = []; D = d; commit(); view.home(); };
 const openDesign = async (f) => { const s = await f.text(), d = load(s); if (!d) { let q = null; try { q = JSON.parse(s); } catch { /* */ } toast(q?.pts && q.ents ? 'これは 2D 版の図面（.lsc2）です。LOCKSMITHCAD（2D）で開いてください' + (EDITION ? '。DXF に書き出せば、ここでも読み込めます' : '') : 'LOCKSMITHCAD 3D のファイルではありません'); return; } if (D.feats.length) newTab({ ...d, uid: tabs.length && d.uid === D.uid ? blank().uid : d.uid }); else reset(d); };
+async function openLaunched(get) { try { const old = D; await openDesign(await get()); if (D !== old && old.feats.length) toast('新しいタブで開きました'); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); } }
 const openFile = () => pickFile(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? '' : '.lsc3', openDesign);
 $('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => newTab()], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], ...(localStorage.getItem(BROKEN) ? [['開けなかったデザインを保存', () => saveBroken()]] : []), null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ...(EDITION ? [] : [['2D 版に切り替える', go2d]]), null, ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
 // 2D 版へ切り替える。デザインはブラウザに残る。描きかけのスケッチは、終了して残してから移る
@@ -958,7 +959,9 @@ try {
   if ('serviceWorker' in navigator) for (const u of ['./sw.js', '../cad/sw.js']) navigator.serviceWorker.register(u).catch((e) => console.warn('SW登録失敗', u, e));
   // インストールしたアプリ: .lsc3 のファイルをダブルクリックで開いたとき
   if ('launchQueue' in window) window.launchQueue.setConsumer(async (q) => {
+    try { if (await launchPass(q, '../cad/', go2d)) return; } catch (e) { console.error(e); toast('ファイルを開けませんでした'); return; }   // 2D のアイコン・.lsc2 が押された
     const h = q.files?.[0]; if (!h) return; if (sketching) { toast('先にスケッチを終了してから、ファイルを開き直してください'); return; }
-    try { const old = D; await openDesign(await h.getFile()); if (D !== old && old.feats.length) toast('新しいタブで開きました'); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); }
+    await openLaunched(() => h.getFile());
   });
+  if ('launchQueue' in window) launchTake().then((l) => { if (l[0]) return openLaunched(() => l[0].file); }).catch((e) => console.error(e));   // 2D の画面・「合うか調べる」から渡されたファイル
 } catch (e) { console.error(e); $('busy').innerHTML = '<p>3D を表示できませんでした。</p><p class="s">通信を確かめて読み込み直すか、別のブラウザで開いてください。</p>'; }

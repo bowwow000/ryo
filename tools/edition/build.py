@@ -24,6 +24,10 @@ def mark(path, ed):
     edit(path, [('<html lang="ja">', f'<html lang="ja" data-edition="{ed}">')])
 
 
+def own_scope(path):   # インストールしたときの範囲。両方そろった版は 2D・3D をまたぐので、自分だけに戻す
+    edit(path, [('"scope": "../cad"', '"scope": "./"')])
+
+
 def door(out, to):   # 一番上を開いたら、アプリへ
     (out / 'index.html').write_text(f'<!doctype html><html lang="ja"><meta charset="utf-8"><title>LOCKSMITHCAD</title><meta http-equiv="refresh" content="0;url={to}"><a href="{to}">開く</a></html>\n', encoding='utf8')
 
@@ -39,6 +43,7 @@ def copy(src, dst):
 def build2d(out):
     copy(REPO / 'cad', out / 'cad')
     mark(out / 'cad/index.html', '2d')
+    own_scope(out / 'cad/manifest.webmanifest')
     door(out, 'cad/')
 
 
@@ -48,6 +53,7 @@ def build3d(out):
         copy(REPO / 'cad' / f, out / 'cad' / f)
     mark(out / 'cad3d/index.html', '3d')
     mark(out / 'cad3d/fit.html', '3d')
+    own_scope(out / 'cad3d/manifest.webmanifest')
     # スケッチ画面: 単独で開いたら 3D へ移す。説明書とリリースノートは 3D のものを開く
     mark(out / 'cad/index.html', '3d')
     edit(out / 'cad/index.html', [

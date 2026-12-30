@@ -3538,7 +3538,7 @@ function renderTabs() {
   bar.querySelector('.tab-how').addEventListener('click', () => helpDialog());
 }
 // 3D 版へ切り替える。図面はブラウザに残るので、戻ってくると続きから
-function go3d() { if (textDraft) closeTextEditor(true); closeMenu(); closeNewDialog(); saveTabDoc(); saveTabIndex(); try { if (!sessionStorage.getItem(TO3D_KEY)) sessionStorage.setItem(TO3D_KEY, '{"ask":1}'); } catch { /* */ } location.href = '../cad3d/'; }
+function go3d(ask = true) { if (textDraft) closeTextEditor(true); closeMenu(); closeNewDialog(); saveTabDoc(); saveTabIndex(); try { if (ask && !sessionStorage.getItem(TO3D_KEY)) sessionStorage.setItem(TO3D_KEY, '{"ask":1}'); } catch { /* */ } location.href = '../cad3d/'; }
 // 選んだ図形（なければ全部）を 3D 版へ渡す。受け取りは cad3d/js/app.js
 // 選んでいる図形を覚えておく（3D 版の「選択中だけ」で使う）。画面を離れるとき・ほかの窓に移るときに書く
 function keepSel() {
@@ -3606,7 +3606,14 @@ if (!EMBED && 'serviceWorker' in navigator && location.protocol !== 'file:') {
 if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) $('#file-open').removeAttribute('accept');
 // インストールしたアプリ: .lsc2 のファイルをダブルクリックで開いたとき
 if (!EMBED && 'launchQueue' in window) {
-  window.launchQueue.setConsumer(async (q) => { for (const h of q.files || []) try { await onFileChosen(await h.getFile(), h); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); } });
+  // このあとのファイル（images.js など）も読み終わってから開く（早すぎると「ファイルを開けませんでした」になる）
+  const loaded = new Promise((ok) => (document.readyState === 'complete' ? ok() : addEventListener('load', ok, { once: true })));
+  const open1 = async (get, h) => { try { await loaded; await onFileChosen(await get(), h); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); } };
+  window.launchQueue.setConsumer(async (q) => {
+    try { if (await launchPass(q, '../cad3d/', (n) => go3d(!n))) return; } catch (e) { console.error(e); toast('ファイルを開けませんでした'); return; }   // 3D のアイコン・.lsc3 が押された
+    for (const h of q.files || []) await open1(() => h.getFile(), h);
+  });
+  launchTake().then(async (l) => { for (const x of l) await open1(() => x.file, x.h); }).catch((e) => console.error(e));   // 3D の画面から渡されたファイル
 }
 // ---------- 図解の説明書（PDF）。タブの右端・「操作方法」・F1 ----------
 window.addEventListener('keydown', (ev) => { if (ev.key !== 'F1') return; ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat) window.open('manual.pdf', '_blank', 'noopener'); }, true);
