@@ -49,8 +49,9 @@ const KT_SYMS = [
   { group: 'リーダー', items: [['box', 'CR', 'カードリーダー'], ['box', 'R', 'テンキーカードリーダー'], ['box', 'QR', 'QRリーダー'], ['box', 'T', 'テンキーリーダー'], ['box', 'TC', 'テンキーコントローラー'], ['box', 'C', '磁気カードリーダー'], ['box', 'CT', 'テンキー付き磁気カードリーダー'], ['box', 'X', '非接触カードリーダー'], ['box', 'XT', 'テンキー付き非接触カードリーダー'], ['box', 'M', 'マイフェアカードリーダー'], ['box', 'MT', 'テンキー付きマイフェアカードリーダー'], ['box', 'F', '指紋リーダー'], ['box', 'FT', 'テンキー付き指紋リーダー'], ['box', 'N', 'ノンタッチリーダー'], ['box', '3', 'スリーキー'], ['box', 'T3', 'T-3820']] },
   { group: 'その他', items: [['box', 'ELV', 'エレベーター'], ['box', 'TB', '宅配ボックス'], ['box', 'TB/IF', '宅配ボックス（IF）'], ['box', '火', '火災報知器'], ['box', 'P', 'プリンター'], ['box', 'KS', 'コンバーター'], ['box', '?', '（自由に決める）']] },
 ].map((g) => ({ ...g, items: g.items.map(([k, t, n]) => ({ k, t, n, m: '', ...(k === 'hub' || k === 'pc' ? { nl: true } : {}) })) }));   // HUB とパソコンは見れば分かるので、凡例には出さない
-const ktShape = (e) => KT_SHAPES[e.k] || KT_SHAPES.box;
-const ktAt = (e) => e.at || (e.k === 'box' ? 'd' : 'u');   // 図に出す文字の位置。四角は上に配線が出ることが多いので下
+const ktShape = (e) => KT_SHAPES[e.k] || (kmIs(e.k) ? kmShape(e.k) : KT_SHAPES.box);   // my: = 自分で作った記号（keito-my.js）
+const ktSq = (e) => { const S = ktShape(e); return e.k === 'box' || (!!S.my && S.w === S.h); };   // 四角の記号（盤ではない）
+const ktAt = (e) => e.at || (ktSq(e) ? 'd' : 'u');   // 図に出す文字の位置。四角は上に配線が出ることが多いので下
 const ktKey = (e) => JSON.stringify([e.k, e.t || '', e.n || '', e.m || '', !!e.old]);
 const ktLines = (s) => String(s || '').split('\n').filter((x) => x.trim());
 
@@ -222,9 +223,10 @@ function ktSymParts(e, c, z, o = ktEmpty()) {
   const S = ktShape(e), P = (x, y) => ({ x: c.x + x * z, y: c.y + y * z }), w = S.w / 2, h = S.h / 2;
   if (!S.open) for (const [a, b, d, f] of [[-w, -h, w, -h], [w, -h, w, h], [w, h, -w, h], [-w, h, -w, -h]]) o.lines.push([P(a, b), P(d, f)]);
   for (const [a, b, d, f] of S.ln) o.lines.push([P(a, b), P(d, f)]);
+  for (const t of S.fi || []) o.tris.push(t.map(([a, b]) => P(a, b))); for (const [a, b, r] of S.dt || []) o.dots.push({ c: P(a, b), r: r * z });
   if (e.t) {
-    if (S.num) { const p = P(S.num[0], S.num[1]); o.texts.push({ ...p, s: e.t, h: 2.6 * z, al: S.num[2] }); } else {
-      const l = e.t.split('/'), th = Math.min(4, 8.4 / Math.max(0.1, ...l.map(textWidth)), 7 / (l.length * 1.25)); l.forEach((s, i) => o.texts.push({ ...P(0, ((l.length - 1) / 2 - i) * th * 1.25 - th * 0.37), s, h: th * z, al: 'c' }));
+    if (S.num) { const p = P(S.num[0], S.num[1]); o.texts.push({ ...p, s: e.t, h: (S.num[3] || 2.6) * z, al: S.num[2] }); } else {
+      const l = e.t.split('/'), th = Math.min(4 * Math.min(1, S.h / 10), S.w * 0.84 / Math.max(0.1, ...l.map(textWidth)), S.h * 0.7 / (l.length * 1.25)); l.forEach((s, i) => o.texts.push({ ...P(0, ((l.length - 1) / 2 - i) * th * 1.25 - th * 0.37), s, h: th * z, al: 'c' }));
     }
   }
   const lb = ktLines(e.lb), H = 3, G0 = 1.45;
@@ -296,7 +298,7 @@ function ktLegendParts(e, p, z) {
     y += cells[0].h + 2 + n * R + 3;
   };
   const dashed = [];
-  row('【凡例】', syms.map((s) => ({ w: ktShape(s).w, h: 13, l: [s.n, ...ktLines(s.m)].filter(Boolean), put: (c) => { const q = ktSymParts({ ...s, lb: '' }, c, z); (s.old ? dashed : o.lines).push(...q.lines); o.texts.push(...q.texts); } })));
+  row('【凡例】', syms.map((s) => ({ w: ktShape(s).w, h: 13, l: [s.n, ...ktLines(s.m)].filter(Boolean), put: (c) => { const q = ktSymParts({ ...s, lb: '' }, c, z); (s.old ? dashed : o.lines).push(...q.lines); o.texts.push(...q.texts); o.tris.push(...q.tris); o.dots.push(...q.dots); } })));
   row('【配線種】', cables.map((c) => ({ w: 20, h: 7, l: [c.n, c.note].filter(Boolean), put: (q) => { const a = { x: q.x - 10 * z, y: q.y - 1 * z }, b = { x: q.x + 10 * z, y: q.y - 1 * z }; o.lines.push([a, b]); ktMark(o, a, b, c, z); } })));
   const kinds = ktKinds().filter((k) => Object.values(doc.ents).some((x) => entVisible(x) && (x.kb === k.id || ktIns(x).some((v) => v.kb === k.id))));
   o.sub = kinds.map((k) => ({ ...ktEmpty(), aci: k.aci }));
@@ -311,7 +313,7 @@ const KT_WORK_W = 170, KT_JOB = '　手配・取付・結線・調整';
 function ktWorkAuto() {
   const m = new Map(), put = (src, s, kb, id, i) => { if (!m.has(src)) m.set(src, { s, k: new Set(), ids: [], qs: [] }); const r = m.get(src); r.k.add(kb); if (i === undefined) r.ids.push(id); else r.qs.push({ id, i }); }, l = Object.values(doc.ents).filter((e) => entVisible(e) && ktKind(e.kb));
   for (const e of l) if (e.type === 'sym') { const n = ktLines(e.n)[0] || e.t; if (n) put(n, n + KT_JOB, e.kb, e.id); }
-  for (const { e, x } of ktInAll()) if (entVisible(e) && ktKind(x.kb)) { const n = KT_SHAPES[x.k].label; put(n, n + KT_JOB, x.kb, e.id, ktIns(e).indexOf(x)); }
+  for (const { e, x } of ktInAll()) if (entVisible(e) && ktKind(x.kb)) { const n = ktInName(x); put(n, n + KT_JOB, x.kb, e.id, ktIns(e).indexOf(x)); }
   for (const e of l) if (e.type === 'wire') { if (/^AC/i.test(e.to || '')) put('#ac', `電源（${ktLines(e.to)[0]}）　手配・設置`, e.kb, e.id); else put('#wire', '各種配管・配線工事', e.kb, e.id); }
   return m;
 }

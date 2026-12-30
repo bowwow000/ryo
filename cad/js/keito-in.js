@@ -1,14 +1,17 @@
 'use strict';
 // ============================================================
 // 系統図: 線の途中に入れる小さい記号（通電金具・2線変換アダプター）
-//   wire.in = [{ k(形。KT_SHAPES の in), end('a' / 'b' どちらの端から数えるか), d(端から記号の中心まで。紙の mm), kb(施工区分) }]
+//   wire.in = [{ k(形。ktShape の in), n・t(自分で作った記号の名前・文字), end('a' / 'b' どちらの端から数えるか), d(端から記号の中心まで。紙の mm), kb(施工区分) }]
 //   線は 1 本のまま、記号の所だけ切って描く。端から数えるので、電気錠を動かしても、すぐそばに付いてくる
 //   配列は書き換えずに、いつも新しく作る（増やした配線と同じ物を指さないように）
 // ============================================================
 const KT_IN_H = 2.5, KT_IN_GAP = 1.5;   // 記号の半分の大きさ・記号とのあき（紙の mm）
-const ktIns = (e) => (e && e.type === 'wire' && Array.isArray(e.in) ? e.in.filter((x) => KT_SHAPES[x.k]?.in) : []);
+const ktIns = (e) => (e && e.type === 'wire' && Array.isArray(e.in) ? e.in.filter((x) => ktShape(x).in) : []);
 const ktInFlip = (e) => ktIns(e).map((x) => ({ ...x, end: x.end === 'a' ? 'b' : 'a' }));   // 線の始めと終わりを入れ替えたとき
-const ktInSym = (x) => ({ type: 'sym', k: x.k, t: '', n: KT_SHAPES[x.k].label, m: '' });
+const ktInName = (x) => x.n || ktShape(x).label;
+const ktInSym = (x) => ({ type: 'sym', k: x.k, t: x.t || '', n: ktInName(x), m: '' });
+const ktInOf = (s) => ({ k: s.k, ...(kmIs(s.k) ? { n: s.n, ...(s.t ? { t: s.t } : {}) } : {}) });   // 選んだ記号 → 線の途中に入れる形
+const ktInSame = (x, y) => ktKey(ktInSym(x)) === ktKey(ktInSym(y));
 const ktInAll = () => Object.values(doc.ents).flatMap((e) => ktIns(e).map((x) => ({ e, x })));
 function ktInSet(id, l) { const e = ENT(id); if (l.length) e.in = l; else delete e.in; }
 const ktInKb = (x, kb) => { const { kb: _, ...r } = x; return kb ? { ...r, kb } : r; };
@@ -48,15 +51,15 @@ function ktInClear(e, pts, z, mk) {
 const ktInWires = (sid) => { const p = ENT(sid)?.p; return Object.values(doc.ents).filter((e) => e.type === 'wire' && entVisible(e) && entEditable(e)).flatMap((e) => [...(!e.ja && e.a === p ? [{ id: e.id, end: 'a' }] : []), ...(e.sb && e.b === p ? [{ id: e.id, end: 'b' }] : [])]); };
 const ktInNext = (e, end) => { const l = ktIns(e).filter((x) => x.end === end); return l.length ? Math.max(...l.map((x) => x.d)) + 2 * KT_IN_H + KT_IN_GAP : KT_IN_GAP + KT_IN_H; };
 // 指している所 { id(配線), x(入れる記号) } / { no: 置けない理由 } / null = 線も記号もない所
-function ktInAim(k, sx, sy) {
-  const w = toW(sx, sy), z = ktZ(), s = ktSymHit(sx, sy);
+function ktInAim(sym, sx, sy) {
+  const v = ktInOf(sym), w = toW(sx, sy), z = ktZ(), s = ktSymHit(sx, sy);
   if (s) {
     const l = ktInWires(s); if (!l.length) return { no: 'この記号には、まだ線がありません。先に「配線」でつないでから押してください' };
     const R = ktRoutes(), at = (o) => { const p = R.get(o.id)?.pts; return p ? G.dist(w, p[o.end === 'a' ? 0 : p.length - 1]) : Infinity; }, o = l.reduce((a, b) => (at(b) < at(a) ? b : a)), e = ENT(o.id);
-    if (ktIns(e).some((x) => x.k === k && x.end === o.end)) return { no: `${KT_SHAPES[k].label}は、もう付いています` };
-    return { id: o.id, x: { k, end: o.end, d: ktInNext(e, o.end) } };
+    if (ktIns(e).some((x) => ktInSame(x, v) && x.end === o.end)) return { no: `${ktInName(v)}は、もう付いています` };
+    return { id: o.id, x: { ...v, end: o.end, d: ktInNext(e, o.end) } };
   }
-  const T = ktWireT(sx, sy); if (!T) return null; return { id: T.wire, x: { k, ...ktInAt(T.wire, w, z) } };
+  const T = ktWireT(sx, sy); if (!T) return null; return { id: T.wire, x: { ...v, ...ktInAt(T.wire, w, z) } };
 }
 // 配線の上の、w にいちばん近い所を { end, d } に。近い方の端から数える
 function ktInAt(id, w, z, end) {
@@ -88,14 +91,15 @@ function ktInDelete(q) { ktInSel = null; return commit(() => ktInSet(q.id, ktIns
 function ktInMenu(q, x, y) {
   sel = new Set(['e:' + q.id]); ktInSel = q; redraw(); const it = ktIns(ENT(q.id))[q.i];
   popMenu({ getBoundingClientRect: () => ({ left: x, bottom: y }) }, [{ row: '施工区分', opts: [...ktKinds(), { id: '', n: 'なし' }].map((c) => ({ label: c.n, on: (ktKind(it.kb)?.id || '') === c.id, act: () => commit(() => ktInPaint([q], c.id)) })) },
-    { sep: true }, { label: `${KT_SHAPES[it.k].label}を消す`, danger: true, act: () => ktInDelete(q) }]);
+    { sep: true }, { label: `${ktInName(it)}を消す`, danger: true, act: () => ktInDelete(q) }]);
 }
 // 施工区分を付ける。qs = [{ id, i }]
 function ktInPaint(qs, kb) { for (const id of new Set(qs.map((q) => q.id))) ktInSet(id, ktIns(ENT(id)).map((x, i) => (qs.some((q) => q.id === id && q.i === i) ? ktInKb(x, kb) : x))); }
-const ktInAlike = (q) => { const k = ktIns(ENT(q.id))[q.i].k; return Object.values(doc.ents).filter((e) => e.type === 'wire' && entEditable(e)).flatMap((e) => ktIns(e).flatMap((x, i) => (x.k === k ? [{ id: e.id, i }] : []))); };
+const ktInAlike = (q) => { const k = ktIns(ENT(q.id))[q.i]; return Object.values(doc.ents).filter((e) => e.type === 'wire' && entEditable(e)).flatMap((e) => ktIns(e).flatMap((x, i) => (ktInSame(x, k) ? [{ id: e.id, i }] : []))); };
 // 右クリックで、選んだ電気錠にまとめて付ける・外す
 function ktInRow(ids) {
   const ws = ids.map((id) => ktInWires(id)[0]).filter(Boolean); if (!ws.length) return [];
-  const has = (o, k) => ktIns(ENT(o.id)).some((x) => x.k === k && x.end === o.end);
-  return [{ row: '線の途中', opts: Object.keys(KT_SHAPES).filter((k) => KT_SHAPES[k].in).map((k) => { const all = ws.every((o) => has(o, k)); return { label: KT_SHAPES[k].label, title: all ? '押すと外します' : '押すと、つないだ線の、記号のすぐそばに入ります', on: all, act: () => commit(() => { for (const o of ws) { const e = ENT(o.id); if (all) ktInSet(o.id, ktIns(e).filter((x) => !(x.k === k && x.end === o.end))); else if (!has(o, k)) ktInSet(o.id, [...ktIns(e), { k, end: o.end, d: ktInNext(e, o.end) }]); } }) }; }) }];
+  const has = (o, k) => ktIns(ENT(o.id)).some((x) => ktInSame(x, k) && x.end === o.end), all = [{ k: 'tk' }, { k: 'ad' }];
+  for (const s of kmSyms()) if (ktShape(s).in && all.length < 8 && !all.some((x) => ktInSame(x, s))) all.push(ktInOf(s));   // 自分で作った小さい記号も
+  return [{ row: '線の途中', opts: all.map((k) => { const on = ws.every((o) => has(o, k)); return { label: ktInName(k), title: on ? '押すと外します' : '押すと、つないだ線の、記号のすぐそばに入ります', on, act: () => commit(() => { for (const o of ws) { const e = ENT(o.id); if (on) ktInSet(o.id, ktIns(e).filter((x) => !(ktInSame(x, k) && x.end === o.end))); else if (!has(o, k)) ktInSet(o.id, [...ktIns(e), { ...k, end: o.end, d: ktInNext(e, o.end) }]); } }) }; }) }];
 }
