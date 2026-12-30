@@ -2,6 +2,8 @@
 // 各ページを画像（キャンバス）として描き、それを並べた PDF ファイルを作る。
 // 日本語フォントを埋め込まなくても端末の文字がそのまま使えるので、ファイルが軽く確実。
 
+import { swingOf, drawSwing } from './swing.js';
+
 const A4 = { w: 595.28, h: 841.89 }; // pt
 const K = 2;                          // 1pt あたりのピクセル数（約144dpi）
 const M = 28;                         // 余白
@@ -341,25 +343,27 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
   const tw = w - L.cropW - 10;
   const dims = [it.w && `W${it.w}`, it.h && `H${it.h}`, it.t && `t${it.t}`].filter(Boolean).join(' × ');
   const mm = [it.maker, it.model].filter(Boolean).join(' ');
-  // 行 = [見出し, 中身, 折り返してよい行数]
+  const sw = dev ? null : swingOf(it);
+  // 行 = [見出し, 中身, 折り返してよい行数, 右に入れる図]
   const rows = dev ? [
     ['種類', it.kind],
     ['メーカー・型番', mm],
     ['場所', it.room],
     ['つながる扉', it._links, 3],
   ] : [
-    ['種別 / 開き方', [it.kind, it.openType].filter(Boolean).join(' / ')],
-    // 機器があるときは、メモの場所がせまくならないように、寸法と防火を 1 行にする
-    ...(it._links ? [['寸法 / 防火', [dims, it.fire && (it.fire === 'なし' ? '防火なし' : it.fire)].filter(Boolean).join(' / ')], ['この扉の機器', it._links]] : [['寸法 (mm)', dims], ['防火', it.fire]]),
+    ['種別 / 開き方', [[it.kind, it.openType].filter(Boolean).join(' / '), sw?.text].filter(Boolean).join('\n'), 3, sw],
+    // 機器や開く向きの図があるときは、メモの場所がせまくならないように、寸法と防火を 1 行にする
+    ...(it._links || sw ? [['寸法 / 防火', [dims, it.fire && (it.fire === 'なし' ? '防火なし' : it.fire)].filter(Boolean).join(' / ')], ...(it._links ? [['この扉の機器', it._links]] : [])] : [['寸法 (mm)', dims], ['防火', it.fire]]),
     ['メーカー・品番', [mm, it.bs && `BS${it.bs}`].filter(Boolean).join(' / ')],
     ['変更予定', [it.newLock, it.newBs && (it.newBs === '同じ' ? 'BS 同じ' : `BS${it.newBs}`), it.newNote].filter(Boolean).join(' / ')],
     ['その他金物', it.otherHw],
   ];
   let ry = by;
-  for (const [k, v, n = 1] of rows) {
+  for (const [k, v, n = 1, fig] of rows) {
+    const fw = fig ? 62 : 0;   // 開く向きの図の幅
     ctx.font = font(8.5);
-    const ls = n > 1 ? wrap(ctx, v || '—', tw - 80, n) : [fitText(ctx, v || '—', tw - 80)];
-    const rh = 17 + (ls.length - 1) * 11;
+    const ls = n > 1 ? wrap(ctx, v || '—', tw - 80 - fw, n) : [fitText(ctx, v || '—', tw - 80)];
+    const rh = Math.max(17 + (ls.length - 1) * 11, fig ? 38 : 0);
     ctx.fillStyle = '#f1f3f5';
     ctx.fillRect(tx, ry, 72, rh);
     ctx.font = font(8, true);
@@ -368,6 +372,7 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
     ctx.font = font(8.5);
     ctx.fillStyle = '#111';
     ls.forEach((l, i) => ctx.fillText(l, tx + 77, ry + 4 + i * 11));
+    if (fig) drawSwing(ctx, fig, tx + tw - fw - 1, ry + 1, fw, font);
     ry += rh;
     line(ctx, tx, ry, tx + tw, ry, '#ddd', 0.5);
   }

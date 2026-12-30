@@ -493,3 +493,16 @@ body.nolog #bar { padding-bottom: 30px; }
 .day-e > input { width: 100%; margin: 0 0 6px; background: var(--card); }
 .day-none { padding: 12px 0; color: var(--sub); font-size: 14px; }
 .day-hint { color: var(--sub); font-size: 12px; }
+
+/* 開く向き（図で選ぶ） */
+.fld small { font-size: 12px; color: var(--sub); line-height: 1.5; }
+.swings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.swing { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 2px solid var(--line, #d0d0d5); border-radius: 10px; background: #fff; color: #111; text-align: center; min-width: 0; }
+.swing svg, .swing-cur svg { display: block; width: 100%; height: auto; border-radius: 5px; }
+.swing b { font-size: 13px; line-height: 1.35; }
+.swing.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.swing-cur { display: flex; gap: 12px; align-items: center; padding: 8px; border: 1px solid var(--line, #d0d0d5); border-radius: 10px; }
+.swing-cur svg { flex: 0 0 140px; width: 140px; }
+.swing-cur > div { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }
+.swing-cur b { font-size: 14px; line-height: 1.45; }
+.r-swing svg { display: block; width: 130px; height: auto; margin-bottom: 2px; }

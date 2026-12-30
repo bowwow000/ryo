@@ -2,6 +2,7 @@ import * as db from './db.js';
 import * as cloud from './cloud.js';
 import { makeReportPdf } from './report-pdf.js';
 import { dayReportDialog } from './day-report.js';
+import { swingList, swingOf, swingText, swingSvg, miwaName, miwaNote } from './swing.js';
 
 // ============================================================
 // 設定
@@ -51,6 +52,7 @@ const FIELDS = [
   { k: 'room', label: '室名・場所', ph: '例: 1F 事務室', full: true },
   { k: 'openType', label: '開き方', options: OPEN_TYPES },
   { k: 'fire', label: '防火', options: FIRE },
+  { k: 'swing', label: '開く向き', swing: true },   // 図で選ぶ（swing.js）。CSV では右端
   { k: 'w', label: 'W (mm)', num: true, third: true },
   { k: 'h', label: 'H (mm)', num: true, third: true },
   { k: 't', label: '扉厚 (mm)', num: true, third: true },
@@ -729,7 +731,7 @@ async function viewProject(id, tab, stale) {
     logs.forEach((l) => { const c = (logN[l.of] ??= { n: 0, open: 0 }); c.n++; if (logRes(l).v === 'open') c.open++; });
     let fs = '', ft = '';
     // 検索の対象: 入力欄の中身と、図面の名前・つながる扉（機器）の符号
-    const hay = new Map(items.map((i) => [i.id, [...fieldsOf(i).filter((f) => !f.check && !f.doors).map((f) => (f.status ? statusOf(i.status).label : i[f.k] ?? '')), dName[i.drawingId] || '', linkText(i, allItems)].join('\n').toLowerCase()]));
+    const hay = new Map(items.map((i) => [i.id, [...fieldsOf(i).filter((f) => !f.check && !f.doors).map((f) => (f.status ? statusOf(i.status).label : f.swing ? `${swingText(i)} ${miwaName(i)}` : i[f.k] ?? '')), dName[i.drawingId] || '', linkText(i, allItems)].join('\n').toLowerCase()]));
     const render = () => {
       const q = $('#q').value.trim().toLowerCase();
       const list = items
@@ -1425,6 +1427,7 @@ function nextCode(code) {
 function fieldHtml(f, it) {
   const v = it[f.k] ?? '';
   if (f.doors) return `<div class="fld full"><span>${f.label}（押して選ぶ。いくつでも）</span><div class="doorpick" data-doors></div></div>`;
+  if (f.swing) return `<div class="fld full" data-swing></div>`;
   if (f.models) return `<label class="fld"><span>${f.label}</span><select name="${f.k}">${modelOptions(it)}</select></label>`;
   if (f.check) return `<label class="fld full check-row"><input type="checkbox" name="${f.k}" value="1" ${v ? 'checked' : ''}><span>${f.label}</span></label>`;
   if (f.status) {
@@ -1759,8 +1762,9 @@ function itemPane(it, host, opt) {
     if (dev && form.model.value && form.model.value !== (it.model || '') && !form.maker.value) form.maker.value = makerOfModel(form.model.value);   // 型番からメーカーを入れる
     const was = `${it.kind}|${it.maker}`;
     const fd = new FormData(form);
-    fields.forEach((f) => { if (!f.doors) it[f.k] = String(fd.get(f.k) ?? '').trim(); });
+    fields.forEach((f) => { if (!f.doors && !f.swing) it[f.k] = String(fd.get(f.k) ?? '').trim(); });
     if (dev && was !== `${it.kind}|${it.maker}`) form.model.innerHTML = modelOptions(it);
+    renderSwing();
     it.updatedAt = Date.now();
     await db.put('items', it);
     if (host.isConnected) {
@@ -1769,6 +1773,31 @@ function itemPane(it, host, opt) {
     }
     opt.onSaved?.(it);
   };
+  // ---- 開く向き（図を押して選ぶ）。選んだあとは、その図だけにする ----
+  let swingOpen = false, swingShown = null;
+  const renderSwing = () => {
+    const box = q('[data-swing]');
+    if (!box || (swingShown === it.openType && !swingOpen && box.dataset.v === (it.swing || ''))) return;
+    if (swingShown !== it.openType) swingOpen = false;
+    swingShown = it.openType; box.dataset.v = it.swing || '';
+    const l = swingList(it), cur = swingOf(it);
+    box.hidden = !l.length && !!it.openType;   // 向きのない開き方（その他）では出さない
+    const btn = (o) => `<button type="button" class="swing ${o === cur ? 'on' : ''}" data-sw="${o.v}" aria-pressed="${o === cur}">${swingSvg(o)}<b>${o.short.join('<br>')}</b></button>`;
+    const guide = '<small>上から見た図です。左右は、室外（廊下や外。シリンダーのある側）に立って見た向きです</small>';
+    box.innerHTML = '<span>開く向き</span>' + (!l.length ? '<small>「開き方」を選ぶと、ここに図が出ます</small>'
+      : cur && !swingOpen ? `<div class="swing-cur">${swingSvg(cur)}<div><b>${cur.text}</b>
+          ${miwaName(it) ? `<small>美和ロックの呼び方：${miwaName(it)}${miwaNote(it) ? `<br>※ ${miwaNote(it)}` : ''}</small>` : ''}
+          <button type="button" class="btn sm" data-swopen>向きを変える</button></div></div>`
+        : `${guide}<div class="swings">${l.map(btn).join('')}</div>${cur ? '<button type="button" class="btn sm" data-sw="">未定に戻す</button>' : ''}`);
+  };
+  q('[data-swing]')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-swopen]')) { swingOpen = true; return renderSwing(); }
+    const b = e.target.closest('[data-sw]');
+    if (!b) return;
+    it.swing = b.dataset.sw; swingOpen = false; swingShown = null;
+    clearTimeout(timer); save();
+  });
+  renderSwing();
   bindOther(form, fields, (k) => it[k], () => { clearTimeout(timer); save(); });
   form.addEventListener('input', (e) => { if (e.target.value === '__other') return; clearTimeout(timer); timer = setTimeout(save, 500); });
   form.addEventListener('change', () => { clearTimeout(timer); save(); });
@@ -2085,7 +2114,7 @@ async function viewReport(pid, stale) {
           <div class="r-item-head"><b>${esc(i.code || noCode(i))}</b><span class="st" style="--c:${statusOf(i.status).color}">${statusOf(i.status).label}</span></div>
           <div class="r-item-body">
             <canvas class="r-crop" data-item="${esc(i.id)}" data-drawing="${esc(d.id)}"></canvas>
-            <table>${fieldsOf(i).filter((f) => !f.status && !f.check && !f.doors && f.k !== 'code' && i[f.k]).map((f) => `<tr><th>${f.label}</th><td>${esc(i[f.k]).replace(/\n/g, '<br>')}</td></tr>`).join('')}
+            <table>${fieldsOf(i).filter((f) => !f.status && !f.check && !f.doors && f.k !== 'code' && (f.swing ? swingOf(i) : i[f.k])).map((f) => f.swing ? `<tr><th>${f.label}</th><td class="r-swing">${swingSvg(swingOf(i))}${esc(swingText(i))}</td></tr>` : `<tr><th>${f.label}</th><td>${esc(i[f.k]).replace(/\n/g, '<br>')}</td></tr>`).join('')}
               ${linkText(i, allItems) ? `<tr><th>${isDev(i) ? 'つながる扉' : 'この扉の機器'}</th><td>${esc(linkText(i, allItems))}</td></tr>` : ''}
               <tr><th>更新</th><td>${fmtDate(i.updatedAt)}</td></tr></table>
           </div>
@@ -2238,10 +2267,11 @@ async function exportCsv(p) {
   const pc = {};
   photos.forEach((ph) => { pc[ph.itemId] = (pc[ph.itemId] || 0) + 1; });
   const cell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const head = ['図面', ...FIELDS.map((f) => f.label), '写真枚数', '登録日時', '更新日時', '区分', 'つながる扉・機器'];   // 前からある列の並びは変えない（足すのは右端）
+  const F = FIELDS.filter((f) => !f.swing);
+  const head = ['図面', ...F.map((f) => f.label), '写真枚数', '登録日時', '更新日時', '区分', 'つながる扉・機器', '開く向き', '美和ロックの呼び方'];   // 前からある列の並びは変えない（足すのは右端）
   const rows = items
     .sort((a, b) => natural(dn[a.drawingId], dn[b.drawingId]) || isDev(a) - isDev(b) || natural(a.code, b.code))
-    .map((i) => [dn[i.drawingId], ...FIELDS.map((f) => (f.status ? statusOf(i.status).label : f.check ? (i[f.k] ? '○' : '') : i[f.k])), pc[i.id] || 0, fmtDate(i.createdAt), fmtDate(i.updatedAt), isDev(i) ? '機器' : '扉', linkText(i, allItems)]);
+    .map((i) => [dn[i.drawingId], ...F.map((f) => (f.status ? statusOf(i.status).label : f.check ? (i[f.k] ? '○' : '') : i[f.k])), pc[i.id] || 0, fmtDate(i.createdAt), fmtDate(i.updatedAt), isDev(i) ? '機器' : '扉', linkText(i, allItems), swingText(i), [miwaName(i), miwaNote(i) && `（${miwaNote(i)}）`].filter(Boolean).join('')]);
   const csv = '﻿' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
   await shareOrDownload(new Blob([csv], { type: 'text/csv' }), `${p.name}_一覧_${dateStamp()}.csv`);
 }
