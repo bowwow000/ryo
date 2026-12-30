@@ -536,7 +536,7 @@ function render() {
     tracePath(e);
     ctx.lineWidth = isSel ? 2 : 1.5;
     ctx.strokeStyle = isSel ? COL.sel : isHov ? COL.hover : e.cons ? COL.cons : lcol || (isFull(e) ? COL.full : COL.free);
-    ctx.setLineDash(e.cons ? [6, 4] : lay.dash ? [9, 5] : []);
+    ctx.setLineDash(e.cons ? [6, 4] : e.hid || lay.dash ? [9, 5] : []);
     ctx.stroke();
     for (const a of lineArrows(e)) drawEndS(a.at, a.dir, e.arwSt || 'arrow', ctx.strokeStyle, 1.5, e.arwSz);
   }

@@ -90,7 +90,7 @@ function exportDXF(opts) {
     if (e.cons && !opts.construction) continue;
     const layer = e.cons ? 'CONSTRUCTION' : lname(e);
     if (e.type === 'line') {
-      line(PT(e.a), PT(e.b), layer);
+      line(PT(e.a), PT(e.b), layer, e.hid && 'DASHED');
       for (const ar of lineArrows(e)) marks(endMarks(ar.at, ar.dir, e.arwSt || 'arrow', (opts.textH || 2.5) * 0.9 * (e.arwSz || 1)), layer);
     }
     else if (e.type === 'circle') { const c = PT(e.c); g(0, 'CIRCLE'); g(8, layer); g(10, num(c.x)); g(20, num(c.y)); g(30, 0); g(40, num(e.r)); }

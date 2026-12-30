@@ -173,7 +173,7 @@ TOOLS.place = () => {
       <div class="btns"><button class="go">図面に追加</button><button class="cancel">閉じる</button></div>
       <button type="button" class="next">おすすめエスカへ</button>
       <div class="note">ストライクは標準の品の寸法で比べています。枠の形と扉の下がりは、実物で確かめてください。</div>`;
-    pairBind(box, locks, (p) => { pair = p; panel(); });
+    pairBind(box, locks, (p) => { pair = p; seenNow(true); panel(); });
     placePanel(box.querySelector('.at'), a, b, opts, () => { again(); show(); });
     placeNudge(box.querySelector('.updown'), a, b, (what) => { again(); box?.querySelector(`.updown ${what}`)?.focus(); });
     box.querySelectorAll('[data-side]').forEach((x) => x.addEventListener('click', () => setSide(!!x.dataset.side)));
@@ -186,6 +186,11 @@ TOOLS.place = () => {
     // まだどの高さも選んでいなければ、いちばんのおすすめで重ねる
     box.querySelector('.go').addEventListener('click', () => { if (!sideOn && Math.abs(a.tip - b.tip) >= 0.5 && opts.length && !placeLock(a, b, opts[0])) return; setTool('select'); toast(`${b.short} をこの位置に決めました`); });
     box.querySelector('.cancel').addEventListener('click', () => { cancel(); setTool('select'); });
+  };
+  // もう重なっている錠を開いた・前と新しい錠の向きを変えたとき: 見える所のハッチを、今の向きで入れ直す
+  const seenNow = (turn) => {
+    const [a, b] = pair.map((i) => locks[i]), on = hatchOn() && !sideOn && Math.abs(a.tip - b.tip) < 0.5 && !!placeSeen(a, b, b.y)?.rects.length, has = doc.layers.some((l) => l.name === SEEN_LAYER);
+    if (on ? turn || !has : turn && has) { commit(() => placeHatch(a, b, b.y, on)); renderLayers(); redraw(); }
   };
   // 何もせず閉じる: 試しに動かした分を、開く前に戻す（「元に戻す」で、動かした状態にもできる）
   const cancel = () => {
@@ -208,7 +213,7 @@ TOOLS.place = () => {
   const again = () => { lockPair = pair.map((i) => locks[i].id); locks = findLocks(); if (locks.length < 2) { setTool('select'); return; } pair = pairOf(locks); panel(); redraw(); };
   return {
     hint: 'おすすめ配置: 前の錠 → 新しい錠の向きを選び、高さの候補を押すと、新しい錠が重なります。「上下にずらす」で高さを変えられます（Esc・「閉じる」で、開く前に戻して閉じる）',
-    start() { locks = findLocks(); if (locks.length < 2) { toast(LOCK_NEED, 6000); setTool('select'); return; } sel.clear(); base = snapshot(); pair = pairOf(locks); if (isOver(...pair.map((i) => locks[i]))) sideOn = false; side0 = sideOn; panel(); redraw(); },
+    start() { locks = findLocks(); if (locks.length < 2) { toast(LOCK_NEED, 6000); setTool('select'); return; } sel.clear(); base = snapshot(); pair = pairOf(locks); if (isOver(...pair.map((i) => locks[i]))) sideOn = false; side0 = sideOn; seenNow(); panel(); redraw(); },
     stop() { if (box) box.remove(); box = null; },
     cancel,   // Esc も「閉じる」と同じ
     reset: () => { if (!box) return; locks = findLocks(); if (locks.length > 1 && isOver(...pairOf(locks).map((i) => locks[i]))) sideOn = false; again(); },

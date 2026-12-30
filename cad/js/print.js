@@ -95,7 +95,7 @@ function buildPrintSVG(L, color = {}) {
   }
   for (const e of ents) {
     ink = inkOf(entLayer(e)); const lw = entLayer(e).frame ? PRINT_LW.frame : PRINT_LW.shape;
-    dash = entLayer(e).dash ? ' stroke-dasharray="3 1.8"' : '';   // 破線のレイヤー（紙の上の mm）
+    dash = e.hid || entLayer(e).dash ? ' stroke-dasharray="3 1.8"' : '';   // 破線のレイヤー（紙の上の mm）
     if (e.type === 'line') {
       lineEl(PT(e.a), PT(e.b), lw); dash = '';
       for (const a of lineArrows(e)) marks(endMarks(a.at, a.dir, e.arwSt || 'arrow', th * 0.9 * (e.arwSz || 1)), lw);

@@ -27,7 +27,7 @@ function curves(d) {
   const lay = new Map((d.layers || []).map((l) => [l.id, l])), base = d.layers?.[0], out = [];
   for (const id in d.ents) {
     const e = d.ents[id], l = lay.get(e.layer) || base;
-    if (e.cons || !['line', 'circle', 'arc'].includes(e.type) || l?.visible === false || l?.frame) continue;
+    if (e.cons || e.hid || !['line', 'circle', 'arc'].includes(e.type) || l?.visible === false || l?.frame) continue;
     const P = (k) => { const p = d.pts[e[k]]; return { x: p.x, y: p.y }; };
     if (e.type === 'line') { const a = P('a'), b = P('b'), len = G.dist(a, b); if (len > TOL) out.push({ id, a, b, len }); continue; }
     const c = P('c');

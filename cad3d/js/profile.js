@@ -126,7 +126,7 @@ export function docShapes(d, layer) {
   const lay = new Map((d.layers || []).map((l) => [l.id, l])), base = d.layers && d.layers[0], out = [];
   for (const id in d.ents) {
     const e = d.ents[id], l = lay.get(e.layer) || base;
-    if (e.cons || !['line', 'circle', 'arc'].includes(e.type)) continue;
+    if (e.cons || e.hid || !['line', 'circle', 'arc'].includes(e.type)) continue;
     if (layer ? !l || l.id !== layer : l && l.visible === false) continue;
     const P = (k) => { const p = d.pts[e[k]]; return p && { x: p.x, y: p.y }; };
     if (e.type === 'line') { if (P('a') && P('b')) out.push({ type: 'line', a: P('a'), b: P('b') }); }

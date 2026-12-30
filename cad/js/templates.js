@@ -321,10 +321,10 @@ function buildStrike(q, K, { v, hd, vd, con, right }) {
   vd(lb, lt, left - 24, true);
   if (k.box) buildTrough(q, K, { hd, vd, con, ax, y0, y1, lb, lt, sc });
 }
-// トロヨケ: ストライクの正面には裏の箱を破線（別のレイヤー）で重ね、その左に、横から見たストライクの板とトロヨケの深さを描く
-//   破線のレイヤーは外装と同じく l.of で錠ケースにつなぐ。上下はストライクの真ん中。MIWA はカタログに数字がないので「目安」と書く
+// トロヨケ: ストライクの正面には裏の箱を破線で重ね、その左に、横から見たストライクの板とトロヨケの深さを描く
+//   破線の印（e.hid）は線ごとに付け、レイヤーは錠と同じ（消す・隠す・動かすが一緒になる）。3D は e.hid を形として数えない。上下はストライクの真ん中。MIWA はカタログに数字がないので「目安」と書く
 function buildTrough(q, K, { hd, vd, con, ax, y0, y1, lb, lt, sc }) {
-  const { P, L, dim, made, box } = K, k = q.strike, [H, W, D, T] = k.box, m = (y0 + y1) / 2, b0 = m - H / 2, b1 = m + H / 2, wl = k.bl ?? W / 2, face = ax - 82, keep = doc.curLayer, own = layerById(keep), mid = P(ax, m, { user: true });
+  const { P, L, dim, made, box } = K, k = q.strike, [H, W, D, T] = k.box, m = (y0 + y1) / 2, b0 = m - H / 2, b1 = m + H / 2, wl = k.bl ?? W / 2, face = ax - 82, mid = P(ax, m, { user: true });
   con('mid', { p: mid, e: L(sc[0], sc[1], true) });
   // 横から見た図。表（扉の側）が右
   const pl = box(face - T, y0, face, y1), bx = box(face - D, b0, face - T, b1), c = P(face - T, m, { user: true });
@@ -333,10 +333,7 @@ function buildTrough(q, K, { hd, vd, con, ax, y0, y1, lb, lt, sc }) {
   if (!troAbout(q)) vd(pl.pts[0], bx.pts[0], face - D - 7, true);
   made.push(addText(P(face - D - 14, y1 + 8, { anno: true, follow: pl.pts[3], fx: T - D - 14, fy: 8 }), 'トロヨケ' + (troAbout(q) ? `（上下の位置は目安${k.step ? '。上の方は浅い' : ''}）` : ''), 3.5));
   // 正面に重ねる箱
-  const base = (own?.name || q.name).replace(/ ケース/, '') + ' トロヨケ'; let name = base; for (let n = 2; doc.layers.some((l) => l.name === name); n++) name = `${base} (${n})`;
-  const l = layerByName(name, own?.aci ?? 7); l.dash = true; if (own) { l.of = own.id; l.ref = true; }   // ref: 3D が形として数えない
-  doc.curLayer = l.id;
-  const f = box(ax - wl, b0, ax - wl + W, b1); doc.curLayer = keep;
+  const f = box(ax - wl, b0, ax - wl + W, b1); for (const e of f.lines) ENT(e).hid = true;
   con('hor', { p: f.pts[0], q: bx.pts[0] }); con('hor', { p: f.pts[3], q: bx.pts[3] });
   if (k.bl) { hd(f.pts[3], sc[1], y1 + 7); hd(sc[1], f.pts[2], y1 + 7); }
   else { const t = P(ax, b1, { user: true }); con('mid', { p: t, e: f.lines[2] }); con('ver', { p: t, q: sc[1] }); hd(f.pts[3], f.pts[2], y1 + 7); }
@@ -605,7 +602,7 @@ function templateShapes(t) {
       const e = doc.ents[k];
       if (isKt(e)) { for (const [a, b] of ktParts(e).lines) out.push({ t: 'l', a: { ...a }, b: { ...b } }); continue; }
       if (e.cons || !['line', 'circle', 'arc'].includes(e.type)) continue;
-      if (e.type === 'line') out.push({ t: 'l', a: { ...PT(e.a) }, b: { ...PT(e.b) }, ...(entLayer(e)?.dash && { dash: true }) });
+      if (e.type === 'line') out.push({ t: 'l', a: { ...PT(e.a) }, b: { ...PT(e.b) }, ...((e.hid || entLayer(e)?.dash) && { dash: true }) });
       else { const g = arcInfo(e); out.push({ t: e.type === 'circle' ? 'c' : 'a', c: { ...g.c }, r: g.r, a0: g.a0, a1: g.a1 }); }
     }
   } catch (err) { console.error(err); out = []; }
