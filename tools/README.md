@@ -25,18 +25,38 @@ bash tools/test/run.sh r6j      # 名前で絞る
 
 ## 図解の説明書（PDF）を作る道具（`manual/`）
 
-作業用のフォルダに写して使う（画像がたくさんできるため）。中のフォントは IPAPGothic。
+画像がたくさんできるので、リポジトリの中では動かさない（`all.sh` は自分で作業用のフォルダに写す）。
 
-### `cad/` — 2D・3D（2D は Ver. 0.53.0 のときの道具）
+### `cad/` — 2D・3D（公開中の PDF と同じもの。2D は Ver. 0.57.2、3D は 0.33.0 の画面）
 
-公開中の PDF（2D は 0.57.2、3D は 0.33.0 の画面）は、このあと別のチャットで直したもの。作り直す前に、公開中の PDF と文章を比べて、新しい方に合わせる。
+```
+bash tools/manual/cad/all.sh         # 画面を撮って PDF を作る（1 分ほど）→ /tmp/lsc-manual/2d.pdf・3d.pdf
+bash tools/manual/cad/all.sh text    # 撮り直さず、文だけ直したとき
+```
 
-1. `mkdir -p img small`、アプリを `localhost:8123` で動かす
-2. `node cap.js`（`cap.js 名前` で一部だけ）→ `img/` に画面の写真、`marks.json` に印の位置
-3. `node cap4.js`（2D→3D のページ）、`node cap3.js`（3D）
-4. `node build.js` → 2D の PDF。`python3 shrink.py 元.pdf 先.pdf 256` で小さくする
-5. 3D は `node build3.js` → `python3 join3.py`（公開中の PDF のページを差し替える。ページ番号は中に書いてある）
-6. `python3 n.py 列数 画像…` で見比べ用の一覧画像を作る
+- できた PDF は、全ページを目で確かめてから `cad/manual.pdf`・`cad3d/manual.pdf` に写す。Google ドライブと Notion のリンクも直す（CLAUDE.md）
+- 「はみ出し []」なら、ページからこぼれた所はない。「撮れていない図がある」と出たら、画面の変更に合わせて `cap2.js`・`cap3.js` を直す
+- 表紙の版の番号は `cad/js/geom.js` から、日付は作った日が入る
+- 作業用のフォルダは `LSC_MANUAL` で変えられる。フォント（Noto Sans JP）は npm から取る
+
+| ファイル | 中身 |
+|---|---|
+| `pdf3.py`・`cap3.js` | 3D の全 16 ページの文と並び・画面の写真 |
+| `pdf2.py`・`cap2.js` | 2D のうち 8 ページ（表紙と 1・2・5・9・20・27・28 章）の文と並び・画面の写真 |
+| `join.py` | 2D は、公開中の PDF の 8 ページだけを入れ替える（ページの番号は中に書いてある） |
+| `lib.js`・`pdf.js`・`start.json` | 共通の部品、PDF にする道具、図に使う見本の板 |
+
+20 章（取り込んだ DXF どうしを比べる）の 3 枚は、公開中の PDF から取り出して使う。撮り直すにはメーカーの DXF が要る（リポジトリに入れない）。
+
+**2D のほかの 21 ページ**（Ver. 0.53.0 のときの道具。直すときだけ使う）
+
+「寸法」の欄が前の位置のままの写真が残っている。上の 8 ページは `pdf2.py` の方が新しい。
+
+1. 作業用のフォルダに写し、`mkdir -p img small`、アプリを `localhost:8123` で動かす
+2. `node cap.js`（`cap.js 名前` で一部だけ）、`node cap4.js`（2D→3D の図）→ `img/` に画面の写真、`marks.json` に印の位置
+3. `node build.js` → 2D の PDF（全ページ）。`python3 shrink.py 元.pdf 先.pdf 256` で小さくする（`pikepdf` が要る）
+4. `python3 n.py 列数 画像…` で見比べ用の一覧画像を作る
+5. 使うページだけを、公開中の PDF と差し替える。`scan.jpg` は自作の見本の図
 
 ### `gate/` — LOCKSMITH GATE（全部を最初から作る）
 
