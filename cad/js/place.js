@@ -92,7 +92,7 @@ function placeOptions(old, neu) {
   const base = opts[0], lever = base.names.includes('ハンドル'), seen = placeSeen(old, neu, base.y);
   if (seen && seen.out.length) { const h = placeHide(old, neu, base.y); if (h && Math.abs(h.y - base.y) > 0.05 && h.left < seen.level) put(null, h.y, { hide: HIDE_NAME[h.left], off: h.y - base.y, from: base.names[0] }); }
   opts.forEach((o, i) => {
-    o.x = neu.x + old.tip - neu.tip; o.i = i; o.esc = recommendEsc(old, { ...neu, x: o.x, y: o.y, tip: old.tip })[0] || null; o.rank = o.esc ? o.esc.rank : 3; o.seen = placeSeen(old, neu, o.y);
+    o.x = neu.x + old.tip - neu.tip; o.i = i; o.esc = recommendEsc(old, { ...neu, x: o.x, y: o.y, tip: old.tip })[0] || null; o.none = escNone(old, { ...neu, x: o.x, y: o.y, tip: old.tip }); o.rank = o.none ? -1 : o.esc ? o.esc.rank : 3; o.seen = placeSeen(old, neu, o.y);
     o.first = lever ? (o === base ? 0 : o.hide ? 1 : 2) : 0; o.bad = o.seen ? o.seen.level : 0;
   });
   opts.sort((a, b) => a.first - b.first || a.bad - b.bad || a.rank - b.rank || a.i - b.i); opts.lever = lever;
@@ -154,7 +154,7 @@ function placePanel(box, old, neu, opts, done) {
   const span = opts.length ? placeSpan(old, neu, opts) : null;
   box.innerHTML = opts.length ? `<div class="rec-list pics">${opts.map((o, i) => {
     const t = [o.names.length ? `${placeNames(o.names)}で合わせる` : '', o.hide ? `${o.hide}（${o.from}から ${fmtNum(Math.abs(o.off), 1)} mm ${o.off > 0 ? '上' : '下'}）` : ''].filter(Boolean).join(' = ');
-    return `<button data-at="${i}" class="${at(o) ? 'on' : ''}">${placeIcon(old, neu, o, span)}<div><b>${escHtml(t)}${i ? '' : ` <em>${opts.lever ? '基本' : 'おすすめ'}</em>`}${at(o) ? '（いまの位置）' : ''}</b>${placeSeenHtml(o.seen)}<span>エスカッション: ${escHtml(o.rank < 2 ? `${o.esc.t.name}（${o.rank ? '穴の加工が要る' : 'そのまま合いそう'}）` : '合う品なし → 自作')}</span></div></button>`;
+    return `<button data-at="${i}" class="${at(o) ? 'on' : ''}">${placeIcon(old, neu, o, span)}<div><b>${escHtml(t)}${i ? '' : ` <em>${opts.lever ? '基本' : 'おすすめ'}</em>`}${at(o) ? '（いまの位置）' : ''}</b>${placeSeenHtml(o.seen)}<span>エスカッション: ${escHtml(o.none ? '要らない見込み（前の穴は新しい座の下）' : o.rank < 2 ? `${o.esc.t.name}（${o.rank ? '穴の加工が要る' : 'そのまま合いそう'}）` : '合う品なし → 自作')}</span></div></button>`;
   }).join('')}</div>${placeShort(old, neu)}`
     : '<div class="note">2 つの錠の左右の向きが逆です。「ミラー」で向きをそろえると、置き方を選べます。</div>';
   box.querySelectorAll('[data-at]').forEach((x) => x.addEventListener('click', () => {

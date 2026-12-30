@@ -30,9 +30,9 @@ function kjPair() {
   const old = kjLock(kj.old, kj.obs), n0 = kjLock(kj.neu, kj.nbs), opts = placeOptions(old, n0), op = opts.find((o) => kj.y !== null && Math.abs(o.y - kj.y) < 0.05) || opts[0], neu = { ...n0, y: op.y };
   kj.y = op.y; const k2 = [kj.old, kj.obs, kj.neu, kj.nbs, kj.dir, kj.y].join();
   if (kj.own && kj.own.key !== k2) kj.own = { key: k2, v: ownAuto(old, neu, { ord: kj.own.v.ord }) };
-  kjCalc = { key: k2, old, neu, opts, op, D: kokanData(old, neu), bod: bodyFits(old, neu), res: recommendEsc(old, neu), st: null };
+  kjCalc = { key: k2, old, neu, opts, op, D: kokanData(old, neu), bod: bodyFits(old, neu), res: recommendEsc(old, neu), none: escNone(old, neu), st: null };
   const c = kjCalc, ok = kj.esc === 'own' || kj.esc === 'none' || c.bod.some((b) => 'body:' + b.type === kj.esc) || c.res.some((r) => 'tpl:' + r.t.id === kj.esc);
-  if (!ok) { const b = c.bod.find((v) => v.ok), r = c.res[0]; kj.esc = b ? 'body:' + b.type : r && r.rank === 0 ? 'tpl:' + r.t.id : 'own'; }
+  if (!ok) { const b = c.bod.find((v) => v.ok), r = c.res[0]; kj.esc = b ? 'body:' + b.type : c.none ? 'none' : r && r.rank === 0 ? 'tpl:' + r.t.id : 'own'; }
   return c;
 }
 // 「新しい錠」の画面で使う軽い計算。高さの候補（市販のエスカとの組み合わせ）は、次の画面へ進んだときに調べる
@@ -50,6 +50,7 @@ function kjEsc() {
   if (kj.esc === 'own') { const s = kjOwn(), bad = s.res.err.length > 0; return { name: '自作エスカ', parts: bad ? [] : [{ t: s.t, at: s.at }], care: [...s.res.err, ...s.res.care], bad }; }
   const b = c.bod.find((v) => 'body:' + v.type === kj.esc); if (b) return { name: `エスカなし（${b.t.name}）`, body: b, parts: b.parts, care: b.sides.filter((s) => s.bad.length).map(bodyText) };
   const r = c.res.find((v) => 'tpl:' + v.t.id === kj.esc); if (r) return { name: r.t.name, parts: [{ t: r.t, at: r.at }], care: [...r.todo.map((s) => 'エスカの' + s), ...r.care, ...(r.t.est || r.t.read ? [tplEstText(r.t)] : [])], tpl: r.t };
+  if (c.none) return { name: 'エスカなし', parts: [], care: c.none.care };
   return { name: 'エスカなし', parts: [], care: ['エスカで隠さないので、前の穴が見えないかを確かめる'] };
 }
 const kjWarn = () => { const c = kjNow(); return [...(kj.T > 0 ? [] : ['扉の厚みが入っていない']), ...kokanCares(c.D, { T: kj.T, gap: kj.gap }), ...[c.old, c.neu].filter((l) => l.t.read || l.t.est).map((l) => `${l.short} は、はっきりしない寸法がある。実物で測る`)]; };
@@ -155,10 +156,10 @@ function kjSide() {
     const c = kjPair(), todo = kokanRows(c.D, kj.gap).filter((r) => r[3]), good = c.res.filter((r) => r.rank < 2), list = (kjMore ? c.res : (good.length ? good : c.res).slice(0, 3)), cur = c.res.find((r) => 'tpl:' + r.t.id === kj.esc), rows = cur && !list.includes(cur) ? [cur, ...list] : list, HEAD = ['そのまま合いそう', '穴の加工をすれば使えそう', '合わない所がある'];
     return `<h2>足す加工と、前の穴を隠すエスカ</h2>${c.opts.length > 1 ? `<label>高さの合わせ方<select data-v="y">${kjOpt(c.opts.map((o) => [o.y, (o.names.length ? placeNames(o.names) + 'を合わせる' : `前の跡を${o.hide || '隠す'}`) + (Math.abs(o.y - c.opts[0].y) > 0.05 ? `（${o.y > c.opts[0].y ? '上' : '下'}へ ${kn(Math.abs(o.y - c.opts[0].y))}）` : '')]), c.op.y)}</select></label>` : ''}
       <h3>扉と枠に足す加工</h3><dl>${todo.map((r) => `<dt>${escHtml(r[0])}</dt><dd>${escHtml(r[2])}<small>${escHtml(r[1])}</small></dd>`).join('') || '<dd>足す加工はありません</dd>'}</dl>${kjList(kjWarn(), '')}
-      <h3>エスカ</h3>${c.bod.map((b) => kjPick(`data-esc="body:${b.type}"`, kj.esc === 'body:' + b.type, `エスカなし（${b.t.name}）`, [b.ok ? '錠の本体だけで、前の穴が隠れる' : '本体だけでは、前の穴が隠れない'])).join('')}
+      <h3>エスカ</h3>${c.none ? kjPick('data-esc="none"', kj.esc === 'none', 'エスカは要らない見込み', [c.none.why, ...c.none.care]) + '<p class="sub">付けたいとき</p>' : ''}${c.bod.map((b) => kjPick(`data-esc="body:${b.type}"`, kj.esc === 'body:' + b.type, `エスカなし（${b.t.name}）`, [b.ok ? '錠の本体だけで、前の穴が隠れる' : '本体だけでは、前の穴が隠れない'])).join('')}
       ${rows.map((r) => kjPick(`data-esc="tpl:${r.t.id}"`, r === cur, r.t.name, [HEAD[r.rank], [`先端まで ${kn(r.gap)} mm`, ...r.todo, ...r.care].join('・')], tplBadge(r.t))).join('')}${c.res.length > rows.length ? '<button type="button" class="link" data-more>ほかの市販品も見る</button>' : ''}
       ${kjPick('data-esc="own"', kj.esc === 'own', '自作する', ['寸法を決めて、金物屋に作ってもらう'])}${kj.esc === 'own' ? '<div class="own"></div>' : ''}
-      ${c.bod.length ? '' : kjPick('data-esc="none"', kj.esc === 'none', 'エスカなし', ['前の穴が、新しい錠で隠れるとき'])}`;
+      ${c.bod.length || c.none ? '' : kjPick('data-esc="none"', kj.esc === 'none', 'エスカなし', ['前の穴が、新しい錠で隠れるとき'])}`;
   }
   if (kj.i === 3) {
     const E = kjEsc(); return `<h2>付けたときの形を確かめる</h2><p class="note">図は、つかむと回ります。ホイールか 2 本の指で、大きさが変わります。</p><p><b>${escHtml(E.name)}</b></p>${kjList([...E.care, ...kjWarn()], '寸法の上では、気をつける所はありません')}
@@ -221,7 +222,7 @@ function kokanStart() {
     if (k === 'old') { kj.old = e.value; kj.obs = kjBs(kj.old, kj.obs); if (kj.neu === kj.old) kj.neu = CASE_TPL.find((t) => t.id !== kj.old && tplShown(t) && kjSets(t.id).includes(kj.obs))?.id || CASE_TPL.find((t) => t.id !== kj.old).id; kj.nbs = kjBs(kj.neu, kj.obs); kjNewLock(); }
     else if (k === 'obs') { kj.obs = +e.value; kj.nbs = kjBs(kj.neu, kj.obs); kjNewLock(); }
     else if (k === 'nbs') { kj.nbs = +e.value; kjNewLock(); }
-    else if (k === 'y') { kj.y = +e.value; if (!/^(own|none)$/.test(kj.esc)) kj.esc = null; }
+    else if (k === 'y') { if (kj.esc !== 'own' && !(kj.esc === 'none' && !kjPair().none)) kj.esc = null; kj.y = +e.value; }   // 高さが変われば、エスカのおすすめも選び直す（自分で選んだ「自作」「なし」は残す）
     kjDraw();
   });
   kjDraw();

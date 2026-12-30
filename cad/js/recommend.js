@@ -167,6 +167,21 @@ function sideDiscs(l, side) {
     return k ? lockDiscs(k, l.x, l.y + m.y).map((d) => ({ ...d, h, nm: lb.replace(/（.*/, '').replace(/^\d-φ.*/, '') })) : [];
   });
 }
+// 前の錠の扉の穴が、新しい錠の丸座とシリンダーの座の下に全部入るか。入ればエスカッションは要らない見込み（本体のある錠は bodyFits で見る）
+//   返り値 { why 説明, care: [確かめること] }。隠れない穴があれば null。シリンダーの座の径がデータにない品（GOAL）は、同じ位置のシリンダーの穴だけ隠れるとみなし、確かめるように書く
+function escNone(old, neu) {
+  const q = neu.q; if (q.bodies?.length || Math.sign(old.x - old.tip) !== Math.sign(neu.x - neu.tip)) return null;
+  const isH = (m) => /ハンドル|ノブ/.test(m.label || ''), isC = (m) => /シリンダー/.test(m.label || 'シリンダー'), at = (l, m) => ({ x: l.x + (m.dx || 0), y: l.y + m.y }), covers = [], care = [];
+  for (const m of q.main) { const r = isH(m) ? q.seat / 2 : isC(m) ? q.ring / 2 : 0; if (r) covers.push({ ...at(neu, m), r }); }
+  for (const m of [...old.q.main, ...(old.q.holes || [])]) {
+    const p = at(old, m), ds = lockDiscs(m, old.x, old.y + m.y); if (m.tap) for (const k of [-1, 1]) ds.push({ x: p.x, y: p.y + k * m.tap / 2, r: 2 });
+    if (ds.every((d) => covers.some((c) => Math.hypot(d.x - c.x, d.y - c.y) + d.r <= c.r - 0.5))) continue;
+    if (!q.ring && m.d && m.d <= 38 && !m.pair && !m.pill && isC(m) && q.main.some((n) => n.d && isC(n) && !isH(n) && Math.hypot(at(neu, n).x - p.x, at(neu, n).y - p.y) < 0.5)) { care.push(`新しいシリンダーの座が、前の穴 φ${fmtNum(m.d)} より大きいかを確かめる（座の径はデータにない）`); continue; }
+    return null;
+  }
+  if (old.q.seat > q.seat) care.push(`丸座が φ${fmtNum(old.q.seat)} から φ${fmtNum(q.seat)} に小さくなるので、前の座の跡が見えることがある`);
+  return { why: '前の錠の穴は、新しい錠の丸座とシリンダーの座の下に入る', care };
+}
 // 点がカバーのどれだけ内側か（外なら負）。body = [幅, 下, 上, 角の丸み]
 function bodyDepth(b, seats, x, y) {
   const [W, y0, y1, r] = b, qx = Math.abs(x) - W / 2 + r, qy = Math.abs(y - (y0 + y1) / 2) - (y1 - y0) / 2 + r;
@@ -212,12 +227,12 @@ function pairBind(box, locks, fn) {
 const LOCK_NEED = '「テンプレ」から前の錠と新しい錠のケースを 2 つ入れてから押してください';
 
 TOOLS.recommend = () => {
-  let locks = [], pair = [0, 1], res = [], bod = [], cur = 0, box = null, own = null;   // own = 自作中（esc-own.js）{ v, t, at, res }
+  let locks = [], pair = [0, 1], res = [], bod = [], none = null, cur = 0, box = null, own = null;   // own = 自作中（esc-own.js）{ v, t, at, res }
   const HEAD = ['そのまま合いそう', '穴の加工をすれば使えそう', '合わない所がある'], COL = ['#2b8a3e', '#1c7ed6', '#c26a00'];
   // 仮表示の色 = 追加したときのレイヤーの色。図面でまだ使っていない色から選ぶ
   const color = () => freeLayerColor([3, 6, 200, 94, 4, 30, 2, 1, 5]);
   const two = () => pair.map((i) => locks[i]), now = () => (own ? (own.res && !own.res.err.length ? own : null) : [...bod, ...res][cur]);   // now = いま図面に重ねて見せる品
-  const run = () => { res = recommendEsc(...two()); bod = bodyFits(...two()); cur = 0; if (own) own = { v: ownAuto(...two(), { ord: own.v.ord }) }; };
+  const run = () => { res = recommendEsc(...two()); bod = bodyFits(...two()); none = escNone(...two()); cur = none ? -1 : 0; if (own) own = { v: ownAuto(...two(), { ord: own.v.ord }) }; };
   const panel = () => {
     if (!box) { box = document.createElement('div'); box.id = 'tidy-opts'; box.className = 'cmp rec'; stage.appendChild(box); }
     const [a, b] = pair.map((i) => locks[i]), axis = (l) => l.q.main[l.q.main.length - 1], dy = b.y + axis(b).y - a.y - axis(a).y, dt = Math.abs(b.tip - a.tip), show = res.filter((r) => r.rank < 2), rows = show.length >= 3 ? res.slice(0, Math.max(show.length, 8)) : res.slice(0, 8);
@@ -227,12 +242,12 @@ TOOLS.recommend = () => {
       <div class="note">いまの位置: 扉の先端の差 ${fmtNum(dt, 1)} mm、${escHtml((axis(a).label || '軸').replace(/（.*/, ''))}の高さの差 ${fmtNum(Math.abs(dy), 1)} mm${dt > 0.5 ? '<br><b>扉の先端がそろっていません。「おすすめ配置」で合わせると正しく調べられます</b>' : ''}</div>
       ${dt > 0.5 ? '<div class="lv"><button data-goto>おすすめ配置を開く</button></div>' : ''}
       <div class="lv own-tab"><button data-own="0" class="${own ? '' : 'on'}">品から選ぶ</button><button data-own="1" class="${own ? 'on' : ''}">自作する</button></div>
-      ${own ? '<div class="own"></div>' : `<div class="rec-list">${bodyHtml(bod, cur)}${rows.map((r, j) => [r, j + bod.length]).map(([r, i]) => `${r.rank !== last ? (last = r.rank, `<div class="rec-h" style="color:${COL[r.rank]}">${HEAD[r.rank]}</div>`) : ''}<button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}</b>${r.t ? tplBadge(r.t) : ''}<span>${[`先端まで ${fmtNum(r.gap, 1)} mm`, ...r.todo, ...r.care].map(escHtml).join('・')}</span></button>`).join('') || '<p class="note">前の錠の穴がすべて隠れて、扉の先端からはみ出さない品は見つかりませんでした。「自作する」で板を作れます。</p>'}</div>`}
-      <div class="btns"><button class="go" ${res.length || bod.length ? '' : 'disabled'}>図面に追加</button><button class="cancel">閉じる</button></div>
+      ${own ? '<div class="own"></div>' : `<div class="rec-list">${none ? `<div class="rec-h" style="color:#2b8a3e">エスカッションは要らない見込み</div><p class="note">${[none.why, ...none.care].map(escHtml).join('。')}。</p>${rows.length ? '<p class="note">付けたいときは、下の品から選べます。</p>' : ''}` : ''}${bodyHtml(bod, cur)}${rows.map((r, j) => [r, j + bod.length]).map(([r, i]) => `${r.rank !== last ? (last = r.rank, `<div class="rec-h" style="color:${COL[r.rank]}">${HEAD[r.rank]}</div>`) : ''}<button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}</b>${r.t ? tplBadge(r.t) : ''}<span>${[`先端まで ${fmtNum(r.gap, 1)} mm`, ...r.todo, ...r.care].map(escHtml).join('・')}</span></button>`).join('') || '<p class="note">前の錠の穴がすべて隠れて、扉の先端からはみ出さない品は見つかりませんでした。「自作する」で板を作れます。</p>'}</div>`}
+      <div class="btns"><button class="go" ${now() ? '' : 'disabled'}>図面に追加</button><button class="cancel">閉じる</button></div>
       <div class="kp"><span>出力</span><button data-paper="cut" ${dt > 0.5 ? 'disabled' : ''}>切り欠き図</button>${own ? '<button data-paper="esc">エスカ図面</button>' : ''}</div>
       <div class="note">${own ? '扉と錠の寸法だけで決めた板です。' : '寸法だけで選んだ候補です。「目安あり」「要実測」は、はっきりしない寸法がある品です。'}座の大きさ・ドア枠・内外の向きは、実物とメーカーの資料で確かめてください。</div>`;
     pairBind(box, locks, (p) => { pair = p; run(); panel(); redraw(); }); box.querySelector('[data-goto]')?.addEventListener('click', () => setTool('place'));
-    box.querySelectorAll('[data-i]').forEach((x) => x.addEventListener('click', () => { cur = +x.dataset.i; box.querySelectorAll('[data-i]').forEach((y) => y.classList.toggle('on', y === x)); redraw(); }));
+    box.querySelectorAll('[data-i]').forEach((x) => x.addEventListener('click', () => { cur = +x.dataset.i; box.querySelector('.go').disabled = !now(); box.querySelectorAll('[data-i]').forEach((y) => y.classList.toggle('on', y === x)); redraw(); }));
     box.querySelectorAll('[data-own]').forEach((x) => x.addEventListener('click', () => { own = +x.dataset.own ? own || { v: { ...ownAuto(...two()), ...kokanOf(...two())?.own } } : null; panel(); redraw(); }));
     if (own) ownForm(box.querySelector('.own'), own, ...two(), () => { box.querySelector('.go').disabled = box.querySelector('[data-paper="esc"]').disabled = !now(); redraw(); });
     box.querySelectorAll('[data-paper]').forEach((x) => x.addEventListener('click', () => kokanDialog(x.dataset.paper, ...two(), own && now())));
