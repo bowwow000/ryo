@@ -484,6 +484,7 @@ body.nolog #bar { padding-bottom: 30px; }
 
 /* 作業報告書（日報） */
 .day-chips { flex-wrap: wrap; }
+.day-form .row2 .fld { grid-column: auto; }
 .day-list { display: flex; flex-direction: column; background: var(--bg); border-radius: 10px; padding: 4px 10px; }
 .day-e { padding: 4px 0; }
 .day-e + .day-e { border-top: 1px solid var(--line); }
