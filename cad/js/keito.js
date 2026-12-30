@@ -69,7 +69,8 @@ function ktPath(A, B, rt, m, oa = 0, ob = 0, sh = [0, 0], da, db, pa, pb) {
   const right = B.x >= A.x, gap = right ? (B.x - B.w) - (A.x + A.w) : (A.x - A.w) - (B.x + B.w), z = ktZ(), flat = Math.abs(A.y - B.y) < 0.02 * z;
   if (flat && gap > 0) return { pts: [out(A, right, A.y + oa), out(B, !right, A.y + oa)], sa: right ? 'r' : 'l', sb: right ? 'l' : 'r' };
   let X = Number.isFinite(m) ? A.x + m : gap > 2 * z ? (right ? A.x + A.w + gap / 2 : A.x - A.w - gap / 2) + (right ? 1 : -1) * Math.max(-gap / 2, Math.min(gap / 2, sh[1] - sh[0])) : Math.max(A.x + A.w, B.x + B.w) + 6 * z + Math.max(...sh);
-  for (let i = 0; i < 2; i++) for (const R of [A, B]) if (Math.abs(X - R.x) < R.w + 2 * z) X = X >= R.x ? R.x + R.w + 2 * z : R.x - R.w - 2 * z;
+  const mg = !Number.isFinite(m) && gap > 2 * z ? Math.min(2 * z, gap / 4) : 2 * z;   // 記号の辺からあける量。記号の間が狭ければ少なめに
+  for (let i = 0; i < 2; i++) for (const R of [A, B]) if (Math.abs(X - R.x) < R.w + mg) X = X >= R.x ? R.x + R.w + mg : R.x - R.w - mg;
   const ra = X >= A.x, rb = X >= B.x, ya = A.y + oa, yb = B.y + ob;
   return { pts: [out(A, ra, ya), { x: X, y: ya }, { x: X, y: yb }, out(B, rb, yb)], sa: ra ? 'r' : 'l', sb: rb ? 'r' : 'l', bend: true };
 }
@@ -172,7 +173,13 @@ function ktRoutes() {
       if (own.some((u) => Math.abs(u * z - put[i]) < 0.7 * z)) { const f = ktSlots(half / z, [...own, ...put.filter((_, n) => n !== i).map((n) => n / z)]); put[i] = z * f.reduce((p, q) => (Math.abs(q * z - put[i]) < Math.abs(p * z - put[i]) ? q : p)); }
       if (o.end === 'a' || !straight(o)) o.r[o.end === 'a' ? 'oa' : 'ob'] = put[i];
     });
-    for (const up of [true, false]) l.filter((o) => !straight(o) && far(o) > c === up).sort((p, q) => Math.abs(far(p) - c) - Math.abs(far(q) - c)).forEach((o, i) => { (o.r.sh ||= [0, 0])[o.end === 'a' ? 0 : 1] = i * 3 * z; });
+    // 折れる位置: 遠くへ行く線ほど手前で折る。3mm おきで入りきらないときは、相手の記号の側へも広げる（印を置く所が残るよう、2mm おきで足りるうちは手前まで）。それでも足りなければ間を詰める（重ねない）
+    const OP = { l: 'r', r: 'l', u: 'd', d: 'u' }, gap = (o) => (o.r.sb === OP[o.r.sa] ? (lr ? Math.abs(o.r.A.x - o.r.B.x) - o.r.A.w - o.r.B.w : Math.abs(o.r.A.y - o.r.B.y) - o.r.A.h - o.r.B.h) : 0);
+    for (const up of [true, false]) {
+      const t = l.filter((o) => !straight(o) && far(o) > c === up).sort((p, q) => Math.abs(far(p) - c) - Math.abs(far(q) - c)), put = (o, v) => { (o.r.sh ||= [0, 0])[o.end === 'a' ? 0 : 1] = v; }; t.forEach((o, i) => put(o, i * 3 * z));
+      const f = t.filter((o) => gap(o) > 0), G0 = Math.min(...f.map(gap)), room = G0 / 2 - Math.min(2 * z, G0 / 4), n = f.length - 1; if (n < 1 || n * 3 * z <= room || new Set(f.map((o) => Math.round(far(o) / z))).size * 2 <= n) continue;   // 行き先がほとんど同じ列なら、詰めても重なるのでそのまま
+      const st = Math.min(3 * z, Math.max(room + G0 * 0.2, Math.min(2 * room, n * 2 * z)) / n); f.forEach((o, i) => put(o, gap(o) / 2 - G0 / 2 + room - (n - i) * st));
+    }
   }
   const map = run((r, da, db) => { const keep = da || db || r.pa !== undefined || r.pb !== undefined; return { ...ktPath(r.A, r.B, r.rt, r.e.m, r.oa || 0, r.ob || 0, r.sh, keep ? (r.e.ja ? da : r.sa) : undefined, keep ? (r.e.jb ? db : ktTied(r.e) ? r.sb : undefined) : undefined, r.pa ?? r.e.pa, r.pb ?? r.e.pb), rt: r.rt, A: r.A }; });
   ktMarkSpots(map, z); _kt = { sig, map }; return map;
