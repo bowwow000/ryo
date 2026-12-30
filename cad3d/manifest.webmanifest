@@ -4,7 +4,7 @@
   "description": "錠前・エスカッションを立体にして取付を確かめる 3D CAD",
   "lang": "ja",
   "start_url": "./",
-  "scope": "./",
+  "scope": "../cad",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#1d6ad6",
