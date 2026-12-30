@@ -18,6 +18,13 @@ function strikeRects(k) {
   if (t) out.push(t < 0 ? [t, -k.l, te - h, h - te] : [k.r, t, te - h, h - te]);
   return out;
 }
+// ストライクの板の外形を 1 周 [x, y, 角の R]（0 = strikeRects と同じ）
+function strikeLoop(k) {
+  const h = k.H / 2, te = k.te ?? k.screw?.[0] ?? 0, t = k.tongue || 0, R = k.cr?.lip || 0, r = k.cr?.out || 0, l = k.l > k.r;
+  if (!t) return [[-k.l, -h, l ? R : r], [k.r, -h, l ? r : R], [k.r, h, l ? r : R], [-k.l, h, l ? R : r]];
+  const s = Math.sign(t), a = s > 0 ? k.r : -k.l, z = s > 0 ? -k.l : k.r;
+  return [[z, -h, 0], [a, -h, 0], [a, te - h, 0], [t, te - h, R], [t, h - te, R], [a, h - te, 0], [a, h, 0], [z, h, 0]];
+}
 const strikeSpan = (k) => [Math.max(k.l, -(k.tongue || 0)), Math.max(k.r, k.tongue || 0)];   // 軸から左右の端まで
 const strikeLip = (k) => { const [l, r] = strikeSpan(k); return Math.abs(l - r) < 1 ? 0 : Math.sign(r - l); };   // リップ（L 寸法）の側
 // 前のストライクの跡（受座の外形・トロヨケの穴・ビス穴）が、新しいストライクの板からはみ出して見える所。y = 新しい錠の下端の高さ
@@ -59,10 +66,17 @@ function placeHatch(old, neu, y, on) {
   const z = on ? placeSeen(old, neu, y) : null, k = old.q.strike, at = k && { x: lockSplit(old).at.strike }, l0 = doc.layers.find((l) => l.name === SEEN_LAYER), keep = doc.curLayer;
   if (l0) { const mine = (e) => e && e.layer === l0.id; for (const c of Object.values(doc.cons)) if (conEnts(c).some((e) => mine(doc.ents[e]))) delete doc.cons[c.id]; for (const e of Object.values(doc.ents)) if (mine(e)) delete doc.ents[e.id]; }
   if (!z || at?.x === undefined || !z.rects.length) { if (l0) { doc.layers = doc.layers.filter((l) => l !== l0); if (keep === l0.id) doc.curLayer = neu.id; } return; }
-  doc.curLayer = layerByName(SEEN_LAYER, freeLayerColor([30, 6, 200, 94, 4, 3])).id; const cy = old.y + placeStrike(old);
+  doc.curLayer = layerByName(SEEN_LAYER, freeLayerColor([30, 6, 200, 94, 4, 3])).id; const cy = old.y + placeStrike(old), dir = Math.sign(old.x - old.tip) || 1, cs = strikeLoop(k);
   for (const [a, b, c, d] of z.rects) {
-    const p = [[a, c], [b, c], [b, d], [a, d]].map(([x, v]) => addPt(at.x + x, cy + v)), ls = p.map((q, i) => addLine(q, p[(i + 1) % 4])); ls.forEach((e, i) => addCon({ type: i % 2 ? 'ver' : 'hor', e }));
-    addHatch([ls.map((e) => ({ e, r: 0 }))], 'line', 45, 2);
+    // 前の板の丸い角に当たる所は、ハッチも同じ R にする（細くて R が入らない所は四角のまま）
+    const p = [[a, c], [b, c], [b, d], [a, d]].map(([x, v], i) => {
+      const r0 = cs.find((q) => Math.abs(q[0] - x) < 0.01 && Math.abs(q[1] - v) < 0.01)?.[2] || 0, r = 2 * r0 < Math.min(b - a, d - c) - 0.05 ? r0 : 0, u = i === 0 || i === 3 ? 1 : -1, w = i < 2 ? 1 : -1, X = at.x + x * dir, Y = cy + v, pt = (m, n) => addPt(X + m * u * dir, Y + n * w);
+      if (r < 0.05) { const o = pt(0, 0); return { in: o, out: o }; }
+      const c0 = pt(r, r), h = pt(r, 0), z = pt(0, r), ccw = i % 2 ? [h, z] : [z, h]; return { in: ccw[0], out: ccw[1], c0 };
+    });
+    const loop = []; p.forEach((q, i) => { if (q.c0) loop.push({ e: dir > 0 ? addArc(q.c0, q.in, q.out) : addArc(q.c0, q.out, q.in), r: dir > 0 ? 0 : 1 }); const e = addLine(q.out, p[(i + 1) % 4].in); addCon({ type: i % 2 ? 'ver' : 'hor', e }); loop.push({ e, r: 0 }); });
+    loop.forEach(({ e }, i) => { if (ENT(e).type === 'arc') for (const k of [i - 1, i + 1]) addCon(makeTan(loop[(k + loop.length) % loop.length].e, e)); });   // 角は両どなりの辺になめらかにつなぐ
+    addHatch([loop], 'line', 45, 2);
   }
   doc.curLayer = keep;
 }

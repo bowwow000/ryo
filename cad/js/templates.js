@@ -302,23 +302,30 @@ function buildCase(t, K) {
 }
 // ストライクの正面。フロントの正面の左に、取り付く高さをそろえて置く。左右の間隔は決めない
 function buildStrike(q, K, { v, hd, vd, con, right }) {
-  const { P, L, C, dim, made, box } = K, k = q.strike, H = q.front.H, y1 = H - k.down, y0 = y1 - k.H, e = k.screw[0], te = k.te ?? e, out = k.tongue || 0;   // te = 出っぱりが始まる所（ストライクの端から）
+  const { P, L, C, dim, made, box, roundBox } = K, cr = q.strike.cr || {}, rounds = [], k = q.strike, H = q.front.H, y1 = H - k.down, y0 = y1 - k.H, e = k.screw[0], te = k.te ?? e, out = k.tongue || 0;   // te = 出っぱりが始まる所（ストライクの端から）
   const ax = right - Math.max(k.r, out), left = ax - Math.max(k.l, -out), sc = [y0 + e, y1 - e].map((y) => P(ax, y)), cs = sc.map((p) => C(p, k.screw[1] / 2)); con('ver', { p: sc[0], q: sc[1] }); con('equal', { e: cs[1], f: cs[0] });
   let lb, rb, rt, lt;   // 本体の四隅
-  if (!out) [lb, rb, rt, lt] = box(ax - k.l, y0, ax + k.r, y1).pts;
+  if (!out) {
+    const b = box(ax - k.l, y0, ax + k.r, y1), s = k.r > k.l ? 1 : -1, side = (u) => (u > 0 ? [0, 1] : [3, 2]); [lb, rb, rt, lt] = b.pts;
+    if (cr.lip) rounds.push(() => roundBox(b, cr.lip, () => ({ x: s > 0 ? ax + k.r + 4 : left - 4, y: y0 - 4 }), side(s))); if (cr.out) rounds.push(() => roundBox(b, cr.out, () => ({ x: s > 0 ? left - 4 : ax + k.r + 5, y: y0 - 3 }), side(-s)));
+  }
   else {   // ねじの高さの間だけ、受けの舌が出っぱる形
     const s = Math.sign(out), a = ax + s * (s > 0 ? k.r : k.l), z = ax - s * (s > 0 ? k.l : k.r), w = ax + out;
     const p = [[z, y0], [z, y1], [a, y1], [a, y1 - te], [w, y1 - te], [w, y0 + te], [a, y0 + te], [a, y0]].map((c) => P(...c));
-    p.forEach((c, i) => con(i % 2 ? 'hor' : 'ver', { e: L(c, p[(i + 1) % 8]) })); con('ver', { p: p[3], q: p[6] }); if (te === e) { con('hor', { p: sc[1], q: p[3] }); con('hor', { p: sc[0], q: p[6] }); } else { vd(p[3], p[2], w + s * 15.5); vd(p[7], p[6], w + s * 15.5); }
+    const ls = p.map((c, i) => { const e = L(c, p[(i + 1) % 8]); con(i % 2 ? 'hor' : 'ver', { e }); return e; });
+    if (cr.lip) rounds.push(() => roundBox({ lines: ls.slice(3, 6) }, cr.lip, () => ({ x: w + s * 5, y: y0 + te - 4 }), [1, 0]));   // 出っぱりの先の 2 つの角
+    con('ver', { p: p[3], q: p[6] }); if (te === e) { con('hor', { p: sc[1], q: p[3] }); con('hor', { p: sc[0], q: p[6] }); } else { vd(p[3], p[2], w + s * 15.5); vd(p[7], p[6], w + s * 15.5); }
     [lb, rb, rt, lt] = s > 0 ? [p[0], p[7], p[2], p[1]] : [p[7], p[0], p[1], p[2]];
     if (s > 0) hd(sc[0], p[5], y0 - 14); else hd(p[5], sc[0], y0 - 14);
   }
   hd(lb, sc[0], y0 - 7); hd(sc[0], rb, y0 - 7); vd(rt, v.pts[3], right + 26);
   dim({ type: 'dia', e: cs[1] }, { x: ax + 9, y: y1 - e + 5 });
   const ys = [[y0, lb], [y0 + e, sc[0]]];
-  for (const [a, b, l, r] of k.open) { const o = box(ax - l, y0 + a, ax + r, y0 + b); hd(o.pts[3], sc[1], y0 + b + 4); hd(sc[1], o.pts[2], y0 + b + 4); ys.push([y0 + a, o.pts[0]], [y0 + b, o.pts[3]]); }
+  for (const [a, b, l, r] of k.open) { const o = box(ax - l, y0 + a, ax + r, y0 + b); hd(o.pts[3], sc[1], y0 + b + 4); hd(sc[1], o.pts[2], y0 + b + 4); ys.push([y0 + a, o.pts[0]], [y0 + b, o.pts[3]]); const [ol, or] = cr.open || [];
+    if (or) rounds.push(() => roundBox(o, or, () => ({ x: ax + r - or - 4, y: y0 + a + or + 4 }), ol === or ? [0, 1, 2, 3] : [0, 1])); }
   ys.push([y1 - e, sc[1]], [y1, lt]); for (let i = 1; i < ys.length; i++) vd(ys[i - 1][1], ys[i][1], left - 7);
   vd(lb, lt, left - 24, true);
+  for (const f of rounds) f();
   if (k.box) buildTrough(q, K, { hd, vd, con, ax, y0, y1, lb, lt, sc });
 }
 // トロヨケ: ストライクの正面には裏の箱を破線で重ね、その左に、横から見たストライクの板とトロヨケの深さを描く
