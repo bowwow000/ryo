@@ -91,3 +91,5 @@ dialog input[type=text] { width: 100%; padding: 7px 9px; border: 1px solid #aeb8
 .d23 a, .d23 b { display: grid; place-items: center; min-width: 34px; min-height: 24px; padding: 0 4px; box-sizing: border-box; font-weight: 700; text-decoration: none; }
 .d23 b { background: #1d6ad6; color: #fff; } .d23 a { color: #1d5fbf; cursor: pointer; } .d23 a:hover { background: #e2edfc; } .d23 a:focus-visible { outline: 2px solid #1d6ad6; outline-offset: -2px; }
 .pivot { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; border-radius: 50%; background: #1d6ad6; border: 1.5px solid #fff; box-shadow: 0 0 3px rgba(0,0,0,.4); pointer-events: none; }   /* 回しているときの支点 */
+/* テンプレートの寸法の確かさの印（geom.js の tplBadge） */
+i.est { font-style: normal; font-size: 11px; line-height: 1.5; padding: 0 5px; border-radius: 3px; white-space: nowrap; background: #fff1dc; color: #8a4300; } i.est.need { background: #fde4e1; color: #b3261e; }

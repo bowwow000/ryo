@@ -74,6 +74,6 @@ const DEVICE_DATA = (() => {
     id: 'art' + q.n.split('・')[0].replace(/[^A-Za-z0-9]/g, ''), kind, dev: q, name: `ART ${q.n} ${q.s}`, layer: `ART ${q.n}`, code: q.code, screws: false, cornerR: 0, features: [],
     outline: { type: 'rect', W: q.W, H: q.H },
     notes: [`幅 ${q.W}×高さ ${q.H}×奥行 ${q.D}`, ...q.notes, ...(q.back ? ['背面図は裏から見た向き。壁に写すときは左右が逆になる', ...(q.back.some((f) => f[0] === 'm') ? ['背面図の φ4 の丸は、ねじの位置の印（実際の穴の形・径ではない）'] : [])] : [])],
-    memo: '角の丸み・画面や鍵などの位置は、公式の外形図の図形を測った値（図面に数字がない所）。その寸法は画面だけに出て、紙と DXF には出ない。細かい部品は省略',
+    est: '灰色の寸法 = 角の丸み・画面や鍵の位置など（図面に数字がなく、公式の外形図の図形を測った値。紙と DXF には出ない）', memo: '細かい部品は省略',
   }));
 })();

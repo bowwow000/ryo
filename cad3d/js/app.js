@@ -729,7 +729,7 @@ function putCylinder(t, plane) {
   const skip = [...K.runHistory(D.feats)[D.feats.indexOf(rv)].state.bodies.keys()].filter((b) => b !== id), add = (name, s, q) => insert({ type: 'extrude', name, profiles: pro(s), all: false, dist2: 0, op: 'join', skip, ...q });
   add('耳 ' + nm, sk('lug'), { mode: 'two', dist: h.bot + c.lug.h, dist2: -h.bot });
   if (c.knob) add('つまみ ' + nm, sk('knob', 'y'), { mode: 'sym', dist: c.knob.w });
-  return '※ ' + t.memo;
+  return tplMemo(t);
 }
 function tplSvg(t) {
   if (t.cyl) return cylSvg(t.cyl);
@@ -744,10 +744,10 @@ function tplSvg(t) {
 function tplDialog() {
   if (!SK) { toast('準備中です。少し待ってからもう一度押してください'); return; }
   const lock = [...D.feats.slice(0, end())].reverse().find((f) => f.type === 'lockset' && !f.off); let where = lock ? 'out' : 'flat';
-  dlg.innerHTML = `<h3>テンプレートから板を作る</h3>${tplMakerSelect(TPL)}<input type="text" class="wide" placeholder="絞り込み（例: AU、LA、90×250、φ38）" aria-label="絞り込み"><div class="row"><span>置く所</span>${[['flat', '寝かせる（XY）'], ...(lock ? [['out', '扉の外側'], ['in', '扉の内側']] : [])].map(([v, l]) => `<button data-w="${v}" class="${v === where ? 'on' : ''}">${l}</button>`).join('')}</div><div class="grid"></div><p class="note">寸法つきのスケッチと押し出しが履歴に入るので、あとから寸法も厚みも変えられます。${lock ? '扉に置くと、板の穴がハンドルかシリンダーの中心に合います。' : '「扉・錠を置く」を先に使うと、扉に合わせて置けます。'}</p><div class="btns"><button class="cancel">閉じる</button></div>`;
+  dlg.innerHTML = `<h3>テンプレートから板を作る</h3>${tplMakerSelect(TPL)}<input type="text" class="wide" placeholder="絞り込み（例: AU、LA、90×250、φ38）" aria-label="絞り込み"><div class="row"><span>置く所</span>${[['flat', '寝かせる（XY）'], ...(lock ? [['out', '扉の外側'], ['in', '扉の内側']] : [])].map(([v, l]) => `<button data-w="${v}" class="${v === where ? 'on' : ''}">${l}</button>`).join('')}</div><div class="grid"></div><p class="note">寸法つきのスケッチと押し出しが履歴に入るので、あとから寸法も厚みも変えられます。${lock ? '扉に置くと、板の穴がハンドルかシリンダーの中心に合います。' : '「扉・錠を置く」を先に使うと、扉に合わせて置けます。'}</p><p class="note">テンプレートは参考です。加工の前に、実際の図面や実物と照らし合わせてください。<i class="est">目安あり</i>は一部の寸法がはっきりしない品、<i class="est need">要実測</i>は穴の位置や外形まで推定の品です。</p><div class="btns"><button class="cancel">閉じる</button></div>`;
   const g = dlg.querySelector('.grid'), hay = (t) => `${t.kind} ${t.name} ${t.code || ''} ${tplSize(t.outline)} ${(t.features || []).map((f) => (f.d ? 'φ' + f.d : '')).join(' ')}`.toLowerCase().replace(/x/g, '×');
   const relabel = tplFoldInit(g, dlg.querySelector('.tpl-fold'), () => !!dlg.querySelector('input').value.trim());
-  const list = (q) => { const w = q.toLowerCase().replace(/[x*]/g, '×').split(/\s+/).filter(Boolean); g.innerHTML = tplGroups(TPL.filter((t) => tplMakerHit(t) && w.every((x) => hay(t).includes(x))), (t) => `<button data-t="${t.id}">${tplSvg(t)}<span>${esc(t.name)}<br>${tplSize(t.outline)}</span></button>`, w.length > 0, 'display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;padding:8px 0') || '<p class="note">見つかりません</p>'; relabel(); };
+  const list = (q) => { const w = q.toLowerCase().replace(/[x*]/g, '×').split(/\s+/).filter(Boolean); g.innerHTML = tplGroups(TPL.filter((t) => tplMakerHit(t) && w.every((x) => hay(t).includes(x))), (t) => `<button data-t="${t.id}">${tplSvg(t)}<span>${esc(t.name)}<br>${tplSize(t.outline)}</span>${tplBadge(t)}</button>`, w.length > 0, 'display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;padding:8px 0') || '<p class="note">見つかりません</p>'; relabel(); };
   dlg.querySelector('input').addEventListener('input', (e) => list(e.target.value)); list(''); dlg.querySelector('.tpl-maker').addEventListener('change', (e) => { tplMaker = e.target.value; list(dlg.querySelector('input').value); });
   for (const b of dlg.querySelectorAll('[data-w]')) b.addEventListener('click', () => { where = b.dataset.w; for (const c of dlg.querySelectorAll('[data-w]')) c.classList.toggle('on', c === b); });
   g.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) { dlg.close(); addTemplate(TPL.find((t) => t.id === b.dataset.t), where, lock); } }); dlg.showModal();
@@ -773,7 +773,7 @@ function putTemplate(t, where, lock, o2 = {}) {
     insert({ type: 'extrude', name: '縁 ' + sk.name, profiles: [{ sk: sk.id, ents: r.ents, pt: r.pt }], mode: 'one', all: false, dist: o.rim.h, dist2: 0, op: 'join', skip });
   }
   cskHoles(sk, ex, T, scr.map(([x, y]) => ({ x, y, d: sd, D: sc })));
-  const memo = [t.material ? '' : '板厚は図面になく仮の 1.5', t.memo].filter(Boolean).join('。'); return memo ? '※ ' + memo : `${sk.name}（t${T}）を入れました`;
+  const memo = [t.material ? '' : '板厚は図面になく仮の 1.5', tplMemo(t)].filter(Boolean).join('。'); return memo ? memo : `${sk.name}（t${T}）を入れました`;
 }
 // 皿 = 下穴の表側の角の面取り（90°）。l = [{ x, y, d 下穴, D 皿 }]
 function cskHoles(sk, ex, T, l) {
@@ -900,7 +900,7 @@ function aboutDialog() {
     <p>錠前・エスカッションなどの部品を立体で作り、扉への取付を確かめて、3D プリント用に書き出す CAD です。</p>
     <h4>作成</h4><p>${esc(APP_OWNER)}</p>
     <h4>データの扱い</h4><p>作ったデザインは、お使いのブラウザの中だけに保存されます。作成者やほかの場所には送られません。ブラウザのデータを消すとデザインも消えるので、残したいものは「ファイル」→「保存」（.lsc3）でファイルにしてください。</p>
-    <h4>ご注意</h4><p>テンプレートや錠前ケースの寸法には、図面から読み取った値や推定の値（「仮」や ※ の印）が含まれます。加工や印刷の前に、必ず実物・メーカーの資料で確かめてください。このアプリや、作ったデータを使ったことによる損害について、作成者は責任を負いません。</p>
+    <h4>ご注意</h4><p>テンプレートや錠前ケースの寸法は参考です。図面から読み取った値や推定の値（「仮」「目安あり」「要実測」の印）も含まれます。加工や印刷の前に、必ず実際の図面・実物と照らし合わせてください。このアプリや、作ったデータを使ったことによる損害について、作成者は責任を負いません。</p>
     <p class="note">MIWA・NLS・JL などの名前は、各社の商品名・商標です。このアプリは各社の公式のものではありません。</p>
     <p class="copy">© ${new Date().getFullYear()} ${esc(APP_OWNER)}</p></div><div class="btns"><button class="cancel primary">閉じる</button></div>`;
   dlg.showModal();
