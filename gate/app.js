@@ -1782,7 +1782,7 @@ function itemPane(it, host, opt) {
     swingShown = it.openType; box.dataset.v = it.swing || '';
     const l = swingList(it), cur = swingOf(it);
     box.hidden = !l.length && !!it.openType;   // 向きのない開き方（その他）では出さない
-    const btn = (o) => `<button type="button" class="swing ${o === cur ? 'on' : ''}" data-sw="${o.v}" aria-pressed="${o === cur}">${swingSvg(o)}<b>${o.short.join('<br>')}</b></button>`;
+    const btn = (o) => `<button type="button" class="swing ${o === cur ? 'on' : ''}" data-sw="${o.v}" aria-pressed="${o === cur}">${swingSvg(o)}</button>`;
     const guide = '<small>上から見た図です。左右は、室外（廊下や外。シリンダーのある側）に立って見た向きです</small>';
     box.innerHTML = '<span>開く向き</span>' + (!l.length ? '<small>「開き方」を選ぶと、ここに図が出ます</small>'
       : cur && !swingOpen ? `<div class="swing-cur">${swingSvg(cur)}<div><b>${cur.text}</b>
