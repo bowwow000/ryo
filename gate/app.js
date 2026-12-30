@@ -8,6 +8,10 @@ import { swingList, swingOf, swingText, swingSvg, miwaName, miwaNote } from './s
 // 設定
 // ============================================================
 const APP_NAME = 'LOCKSMITH GATE';
+// 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
+// APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
+const APP_VER = '0.42.0';
+const APP_AT = '202612301400';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -2575,6 +2579,16 @@ async function migrateItems() {
   route();
   cloud.syncAll();
 })();
+
+// 版の表示（どの版を開いているか確かめるため。現場一覧と現場の画面の右下。形は LOCKSMITHCAD と同じ）
+{
+  const [, y, mo, d, h, mi] = APP_AT.match(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/);
+  const at = new Date(Date.UTC(+y, mo - 1, +d, +h, +mi)).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const el = document.createElement('div');
+  el.id = 'ver';
+  el.textContent = `Ver. ${APP_VER}（${at}）`;
+  document.body.append(el);
+}
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // 新しいバージョンが入ったら自動で再読み込み（初回インストール時は除く）

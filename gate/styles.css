@@ -86,6 +86,15 @@ main {
   max-width: 920px; margin: 0 auto;
 }
 
+/* 版の表示（右下。青いボタンの下のすき間に入る大きさ） */
+#ver {
+  display: none; position: fixed; z-index: 9; pointer-events: none;
+  right: max(8px, env(safe-area-inset-right)); bottom: calc(2px + var(--safe-b));
+  padding: 0 5px; border-radius: 4px; font-size: 11px; line-height: 15px; color: var(--sub); white-space: nowrap;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+}
+body[data-view="home"] #ver, body[data-view="p"] #ver { display: block; }
+
 /* ---------- 共通部品 ---------- */
 .cloud-line {
   display: block; width: 100%; text-align: left; font-size: 13px; color: var(--sub);
@@ -355,7 +364,7 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
   .r-crop { width: 100%; height: auto; aspect-ratio: 220 / 160; }
 }
 @media print {
-  #bar, .fab, #toast { display: none !important; }
+  #bar, .fab, #toast, #ver { display: none !important; }
   body, html { background: #fff; }
   main { padding: 0; max-width: none; }
   .report { border-radius: 0; padding: 0; }
