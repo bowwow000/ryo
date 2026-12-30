@@ -3,6 +3,7 @@
 // 作図する所の右ボタン
 //   短く押す: 図形の上ならその図形のメニュー、何もない所なら「よく使う道具」のメニュー（中身と順番は自分で選べる）
 //   押したまま（長押し・ドラッグ）: 画面をつかんで動かす
+// 指の長押しは、右ボタンを短く押したのと同じメニュー
 // ============================================================
 const RIGHT_HOLD = 300, RIGHT_MOVE = 5;   // 長押しとみなす時間（ミリ秒）・ドラッグとみなす動き（px）
 let rightBtn = null, rightSeen = false;   // rightBtn = { ev, sx, sy, grab, timer }
@@ -31,6 +32,26 @@ function rightClick({ ev, sx, sy }) {
   const keep = new Set(sel); if (tool.esc && tool.esc()) { sel = keep; redraw(); return; }
   if (['con', 'dim'].includes(tool.name) && conMenu(sx, sy, ev.clientX, ev.clientY)) return;
   quickMenu(ev.clientX, ev.clientY);
+}
+// ---------- 指の長押し = 右ボタンを短く押したのと同じメニュー ----------
+// 描いている途中と、下の一覧にない道具では出さない（これまでどおり、押した所がすぐ効く）
+const HOLD_MS = 500, HOLD_MOVE = 8, HOLD_TOOLS = ['select', 'line', 'rect', 'circle', 'arc', 'point', 'text', 'dim', 'trim', 'offset', 'fillet', 'con'];
+let holdEnd = -1e9;   // 長押しの指を離した時刻（すぐあとのタップと合わせて、ダブルクリックにしない）
+const touchHoldOk = () => !!tool && HOLD_TOOLS.includes(tool.name) && !tool.n && !textDraft && !dimEdit && !spaceDown;
+// 押している間は、離したら何を押すことになるかだけ見せる（まだ押さない）
+function touchHoldWait() {
+  const p = touchPending; if (!p) return;
+  mouse.sx = p.x; mouse.sy = p.y; tool.move?.(p.x, p.y, p.ev);
+  p.timer = setTimeout(touchHold, HOLD_MS - 90);
+}
+function touchHold() {
+  const p = touchPending; if (!p) return;
+  touchPending = null; lastTap = null; touchRest = true;   // 離すまで、指の動きは使わない
+  hoverKey = snapNow = null; if (tool.name === 'trim') tool.reset(); redraw();
+  rightClick({ ev: p.ev, sx: p.x, sy: p.y });
+  const m = $('#pop-menu'); m?.classList.add('held');   // 押したままの指を離したとき、下に出た項目が押されないように
+  const free = () => { holdEnd = performance.now(); setTimeout(() => m?.classList.remove('held'), 60); };
+  for (const k of ['pointerup', 'pointercancel']) addEventListener(k, free, { once: true, capture: true });
 }
 // 図形の上のメニュー（寸法 → 点 → 線・円の順に探す）。false = 出すものがない
 function shapeMenu(sx, sy, x, y) {
@@ -88,7 +109,7 @@ function ctxDialog() {
   let l = saved.filter((id) => all.some((it) => it.id === id)); const rest = saved.filter((id) => !l.includes(id));   // rest = ここでは使えないが、2D 版で登録してあるもの
   const dlg = document.createElement('div'); dlg.id = 'new-dlg';
   dlg.innerHTML = `<form class="ctx"><h3>右クリックのメニューの中身</h3><div class="ctx-b"><section><h4>出すもの（上から順）</h4><div class="ctx-l"></div></section><section><h4>押すと、足す・外す</h4><div class="ctx-r"></div></section></div>
-    <p class="note">図形のない所で、右ボタンを短く押すと出るメニューです。2D と、3D のスケッチで共通です。</p>
+    <p class="note">図形のない所で、右ボタンを短く押す（スマホは指で長押しする）と出るメニューです。2D と、3D のスケッチで共通です。</p>
     <div class="btns"><button type="button" class="first">最初に戻す</button><button type="button" class="no">やめる</button><button type="submit" class="ok">決定</button></div></form>`;
   const L = dlg.querySelector('.ctx-l'), R = dlg.querySelector('.ctx-r'), ic = (it) => (it.icon ? icon(it.icon) : '<svg></svg>');
   const draw = () => {

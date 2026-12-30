@@ -58,7 +58,7 @@ button { font: inherit; color: inherit; }
 @media (max-width: 640px) { #tabs .tab-notes .l { display: none; } #tabs .tab-notes .s { display: inline; } }
 #palette .manual { display: block; margin: 6px 0; padding: 5px 8px; border: 1px solid #c8d1da; border-radius: 5px; text-align: center; color: #1d5fbf; text-decoration: none; } #palette .manual:hover { background: #e8f0fc; }
 #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-#cv { display: block; outline: none; cursor: crosshair; touch-action: none; }
+#cv { display: block; outline: none; cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
 #hint {
   position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
@@ -245,6 +245,8 @@ button { font: inherit; color: inherit; }
 #new-dlg .ctx-c button { padding: 4px 9px; border: 1px solid #d5dce3; border-radius: 4px; background: #fff; font: inherit; font-size: 12px; cursor: pointer; } #new-dlg .ctx-c button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
 #new-dlg .ctx .first { margin-right: auto; }
 @media (max-width: 560px) { #new-dlg .ctx-b { grid-template-columns: 1fr; } #new-dlg .ctx-l, #new-dlg .ctx-r { height: 27vh; } }
+#pop-menu.held { pointer-events: none; }
+@media (pointer: coarse) { #pop-menu { font-size: 14px; max-height: calc(100dvh - 12px); max-width: calc(100vw - 12px); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } #pop-menu button { padding: 9px 10px; } #pop-menu .row { gap: 5px; } #pop-menu .row button.chip { padding: 7px 9px; } #pop-menu kbd { display: none; } }
 #pop-menu hr { border: 0; border-top: 1px solid #edf0f3; margin: 3px 0; }
 #st-layer { color: var(--text); }
 
