@@ -94,3 +94,18 @@ dialog table { border-collapse: collapse; width: 100%; } dialog td { padding: 4p
   body.sketching #b-file, body.sketching #dname, #ver { display: none; } #links { margin-left: auto; gap: 3px; padding-left: 4px; } #links a { padding: 2px 5px; } .b-notes .l { display: none; } .b-notes .s { display: inline; } .app-title .wm { display: none; } .finish { margin-left: auto; } .finish:not([hidden]) ~ #links { margin-left: 0; }
 }
 .pivot { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; border-radius: 50%; background: #1d6ad6; border: 1.5px solid #fff; box-shadow: 0 0 3px rgba(0,0,0,.4); pointer-events: none; }   /* 回しているときの支点 */
+/* スケッチ中: 「スケッチを終了」はいつも右端に出す。幅が足りないときは、ほかのボタンを隠す（元に戻すは、スケッチのメニューにある） */
+.finish { position: sticky; right: 0; z-index: 3; flex: none; }
+@media (max-width: 1300px) { .finish:not([hidden]) ~ #links, .finish:not([hidden]) + #ver { display: none; } }
+@media (max-width: 1000px) { #top:has(.finish:not([hidden])) :is(.ur, #dname) { display: none; } }
+@media (max-width: 400px) { #top:has(.finish:not([hidden])) { gap: 4px; padding: 4px 5px; } #top .finish { padding: 7px 10px; } }
+/* スマホの横向きなど、高さが低いとき: スケッチ中はタブと履歴を隠して描く所を広く。コマンドの欄は、ツールの列の上に重ねて OK まで見えるようにする */
+@media (max-height: 480px) {
+  body:has(#b-finish:not([hidden])) :is(#tabs3, #tl) { display: none; }
+  #cmd { position: fixed; z-index: 6; left: auto; right: 6px; top: 46px; bottom: auto; width: 268px; max-height: calc(100% - 52px); }
+  #cmd .row { min-height: 32px; } #cmd header, #cmd footer { padding-top: 5px; padding-bottom: 5px; }
+}
+/* 指の長押しでメニューを出す所では、iPhone の文字選びや拡大を出さない */
+#cv, #viewcube, #browser, #tl, #tabs3, #menu { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#menu.held { pointer-events: none; } #menu { max-height: calc(100dvh - 12px); max-width: calc(100vw - 12px); }
+@media (pointer: coarse) { #menu { font-size: 14px; } #menu button { padding: 9px 12px; } #menu kbd:not(.on) { display: none; } }

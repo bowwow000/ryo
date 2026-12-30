@@ -28,7 +28,7 @@ export class View {
     padNav(cv, { ok: () => c.enabled, pan: (x, y) => this.panBy(x, y), rotate: (x, y) => { this.rotateBy(x, y); this.onturn?.(); }, zoom: (f, e) => { this.zoomAt(f, e); this.onturn?.(); } });
     this.half = 150; this.pickList = []; this.regions = []; this.planes = []; this.points = [];
     this.buildCube(cubeEl); this.buildGrid();
-    new ResizeObserver(() => { this.frustum(); this.draw(); }).observe(this.stage);
+    new ResizeObserver(() => { this.frustum(); this.onsize?.(); this.draw(); }).observe(this.stage);
     this.frustum();
   }
   // ---------- カメラ ----------
@@ -83,6 +83,7 @@ export class View {
       if (!this.ctl.enabled) return; const o = this.cam.position.clone().sub(this.ctl.target), r = o.length(); let az = Math.atan2(o.y, o.x) - dx * 0.012, el2 = Math.asin(Math.max(-1, Math.min(1, o.z / r))) + dy * 0.012; el2 = Math.max(-1.5706, Math.min(1.5706, el2));
       this.cam.position.copy(this.ctl.target).add(new TH.Vector3(Math.cos(el2) * Math.cos(az), Math.cos(el2) * Math.sin(az), Math.sin(el2)).multiplyScalar(r)); this.ctl.update(); this.draw();
     });
+    box.addEventListener('pointercancel', () => { st = null; });
     box.addEventListener('pointerup', () => {
       if (st && !st.moved && st.f && this.ctl.enabled) { const s = 56, k = (o) => (o < s * 0.24 ? -1 : o > s * 0.76 ? 1 : 0), a = k(st.ox), b = -k(st.oy); this.look(V.add(st.f.n, V.add(V.mul(st.f.r, a), V.mul(st.f.u, b)))); }
       st = null;

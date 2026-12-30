@@ -2,7 +2,7 @@
 // 3D 版（cad3d/）との受け渡し。3D 版は ?embed=1 で開いた iframe の SKETCH を直接呼ぶ
 // ============================================================
 if (EMBED) {
-  document.documentElement.classList.add('embed'); if (innerWidth <= 760) document.getElementById('palette').classList.add('collapsed');
+  document.documentElement.classList.add('embed'); if (innerWidth <= 760 || innerHeight <= 420) document.getElementById('palette').classList.add('collapsed');
   const draw0 = render;
   // 描くたびに見ている位置を知らせる（3D 側がカメラを合わせる）
   render = function () { draw0(); if (window.SKETCH?.onview) { const r = stage.getBoundingClientRect(); window.SKETCH.onview({ cx: view.cx, cy: view.cy, s: view.s, px: r.left + W / 2, py: r.top + H / 2, w: W, h: H }); } };
