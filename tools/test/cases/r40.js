@@ -22,7 +22,11 @@ await tap(d0);A.deepEqual(await st(),['100','100',true]);await p.keyboard.type('
 // 選択ツール: ダブルクリック→別の寸法をダブルクリックしても閉じない→外をクリックで閉じる
 await p.evaluate(()=>setTool('select'));await W();
 if(!touch){await p.mouse.dblclick(...await box(1));await W();A.equal((await st())[0],'55');await p.mouse.click(...await box(0));await W();A.equal((await st())[0],'80');await p.screenshot({path:'shots/r40.png'});
-await p.mouse.click(...await scr(0,0));await W();A.equal(await st(),null);A.deepEqual(await vals(),[80,55]);A.equal(await p.evaluate(()=>dimEdit),null);
-await p.evaluate(()=>undo());await W();A.deepEqual(await vals(),[100,55]);}
+await p.mouse.click(...await scr(0,0));await W();A.equal(await st(),null);A.deepEqual(await vals(),[80,80]);A.equal(await p.evaluate(()=>dimEdit),null);   // 0.57.4: 外をクリックしたら、入れた値を使う（黙って捨てない）
+await p.evaluate(()=>undo());await W();A.deepEqual(await vals(),[80,55]);await p.evaluate(()=>undo());await W();A.deepEqual(await vals(),[100,55]);
+// Esc ならやめる
+await p.mouse.dblclick(...await box(1));await W(600);await p.keyboard.type('33');await p.keyboard.press('Escape');await W();A.deepEqual(await vals(),[100,55]);
+// 開いて 0.5 秒より後に入力欄をクリックしても全体が選ばれたまま。Enter を押さずに外をクリックで入る
+await p.mouse.dblclick(...await box(1));await W(700);const ib=await p.locator('#dim-edit').boundingBox();await p.mouse.click(ib.x+ib.width/2,ib.y+ib.height/2);await W();A.deepEqual(await st(),['55','55',true]);await p.keyboard.type('60');await p.mouse.click(...await scr(0,0));await W(120);A.deepEqual(await vals(),[100,60]);}
 await cx.close();}
 console.log('ok');await b.close()})().catch(e=>{console.log(e.message,e.stack.split('\n').find(l=>/r40/.test(l)));process.exit(1)})

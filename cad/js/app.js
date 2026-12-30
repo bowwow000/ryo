@@ -68,8 +68,12 @@ function restore(s) { doc = JSON.parse(s); }
 function reanalyze() {
   geoVer++;
   // 図枠のある図面は、図面の縮尺を DXF の縮尺設定にも使う（開く・元に戻すでも合わせる）
-  if (doc.sheet && doc.sheet.scale && settings.scale !== doc.sheet.scale) {
-    settings.scale = doc.sheet.scale; saveSettings();
+  //   図枠のない図面に戻ったら、図枠に合わせる前の縮尺に戻す（1/5 の図枠を使ったあと、枠なしの図面の DXF で寸法の文字が 5 倍にならないように）
+  const sc0 = settings.scale;
+  if (doc.sheet && doc.sheet.scale) { if (settings.scale !== doc.sheet.scale) { if (settings.scaleOwn == null) settings.scaleOwn = settings.scale; settings.scale = doc.sheet.scale; } }
+  else if (settings.scaleOwn != null) { settings.scale = settings.scaleOwn; delete settings.scaleOwn; }
+  if (settings.scale !== sc0) {
+    saveSettings();
     const sc = document.querySelector('[data-setting="scale"]'); if (sc) sc.value = settings.scale;
   }
   for (const id in doc.cons) { const c = doc.cons[id]; if (c.ref && isDim(c)) try { measureDim(c); } catch { /* */ } }
@@ -1119,6 +1123,7 @@ function insertDimValue(k) {
   i.focus();
 }
 function editDim(cid) {
+  if (dimEdit) dimEdit.finish();   // 前の入力欄が開いていたら、入れかけの値を先に反映する
   const c = doc.cons[cid]; if (!c) return;
   const old = $('#dim-edit'); if (old) old.remove();
   const s = toS(dimGeom(c, px(1)).text);
@@ -1126,22 +1131,44 @@ function editDim(cid) {
   inp.id = 'dim-edit'; inp.type = 'text'; inp.inputMode = 'decimal'; inp.value = fmtNum(c.v, 4);
   inp.style.left = (s.x - 45) + 'px'; inp.style.top = (s.y - 13) + 'px';
   stage.appendChild(inp);
-  const me = dimEdit = { cid, inp }, t0 = performance.now();
+  const init = inp.value, t0 = performance.now();
   setHint('値を入力して Enter（1200/2 のような式も可）。ほかの寸法をクリックすると、その数値が入ります');
-  let done = false;
-  // 開いた直後のクリック（配置のダブルクリックなど）とダブルクリックでは、数字全体を選んだままにする
-  inp.addEventListener('mousedown', (ev) => { if (performance.now() - t0 < 500) { ev.preventDefault(); inp.focus(); inp.select(); } });
+  let done = false, clicked = false;
+  // 開いた直後のクリック（配置のダブルクリックなど）と、開いてから最初のクリック、ダブルクリックでは、数字全体を選んだままにする
+  // （入力欄をもう一度クリックしただけで選択が外れ、打った数字が元の数字に混ざるのを防ぐ。2 回目からのクリックは、その位置にカーソル）
+  inp.addEventListener('mousedown', (ev) => {
+    const first = !clicked && inp.value === init; clicked = true;
+    if (performance.now() - t0 < 500 || first) { ev.preventDefault(); inp.focus(); inp.select(); }
+  });
   inp.addEventListener('dblclick', () => inp.select());
+  let overInp = false;   // 入力欄の上にマウスがある（閉じたとき、その下の図形を光らせる）
+  inp.addEventListener('pointermove', (ev) => { const q = evPos(ev); mouse.sx = q.sx; mouse.sy = q.sy; overInp = true; });
+  inp.addEventListener('pointerleave', () => { overInp = false; });
   // クリック直後はキャンバスにフォーカスが戻るので少し待ってから
-  setTimeout(() => { inp.focus(); inp.select(); inp.addEventListener('blur', close); }, 0);
+  setTimeout(() => { if (done) return; inp.focus(); inp.select(); inp.addEventListener('blur', finish); }, 0);
   const close = () => { if (!done) { done = true; inp.remove(); if (dimEdit === me) { dimEdit = null; hoverKey = null; setHint(tool.hint); redraw(); } cv.focus(); } };
+  const valid = (v) => isFinite(v) && v > 0 && !(c.type === 'ang' && v >= 180);
+  // 閉じたあと、マウスを動かさなくても、下にあるものが光るようにする
+  const over = () => mouse.inside || overInp || mouse.onEdit || inp.matches(':hover');   // 閉じる前に聞く
+  const rehover = (on) => { mouse.onEdit = false; if (!dimEdit && on && tool && tool.move && !pan) { try { tool.move(mouse.sx, mouse.sy, { shiftKey: mouse.shift, buttons: 0 }); } catch {} } };
+  // Enter を押さずにほかの所をクリックしたとき: 書き換えてあれば、その値を使う（黙って捨てない）
+  const finish = () => {
+    if (done) return;
+    const txt = inp.value.trim(), on = over();
+    if (txt === '' || txt === init) { close(); rehover(on); return; }
+    const v = evalExpr(txt);
+    close();
+    if (valid(v)) setDimValue(cid, v); else toast('入力した値は使えないので、元の値のままにしました');
+    rehover(on);
+  };
+  const me = dimEdit = { cid, inp, finish };
   inp.addEventListener('keydown', (ev) => {
     ev.stopPropagation();
     if (ev.key === 'Enter') {
-      const v = evalExpr(inp.value);
-      if (!isFinite(v) || v <= 0 || (c.type === 'ang' && v >= 180)) { toast('正しい値を入力してください'); return; }
-      close(); setDimValue(cid, v);
-    } else if (ev.key === 'Escape') close();
+      const v = evalExpr(inp.value), on = over();
+      if (!valid(v)) { toast('正しい値を入力してください'); return; }
+      close(); setDimValue(cid, v); rehover(on);
+    } else if (ev.key === 'Escape') { const on = over(); close(); rehover(on); }
   });
 }
 function setDimValue(cid, v) {
@@ -2688,7 +2715,7 @@ function sheetDialog(edit) {
     if (!edit && Object.keys(doc.ents).length && !confirm('現在の図面を破棄して新規作成しますか？\n（保存していない変更は失われます）')) return;
     closeNewDialog();
     settings.sheet = { size, scale };
-    if (size !== 'none') { settings.author = fields.author; settings.company = fields.company; settings.scale = scale; }
+    if (size !== 'none') { settings.author = fields.author; settings.company = fields.company; if (settings.scale !== scale && settings.scaleOwn == null) settings.scaleOwn = settings.scale; settings.scale = scale; }
     saveSettings();
     const sc = document.querySelector('[data-setting="scale"]'); if (sc) sc.value = settings.scale;
     if (edit) {
@@ -2729,7 +2756,7 @@ async function onFileChosen(file, h) {
     if (!shapes.length) { toast('読み込める図形がありませんでした' + skippedNote(shapes)); return; }
     useTabFor(name);   // 新しいタブで開く（今のタブが空ならそこに）
     let n = 0;
-    commit(() => { doc = newDoc(); n = addShapes(shapes); });
+    if (!commit(() => { doc = newDoc(); n = addShapes(shapes); })) { fileName = name; autosave(); toast('DXF を読み込めませんでした（図形を取り込む途中で止まりました）'); return; }   // 失敗したのに「読み込みました」と出さない
     fileName = name; autosave();
     toast(`DXF から ${n} 個の図形を読み込みました（別のタブへはコピー＆貼り付けで）${skippedNote(shapes)}`);
     sel.clear(); fitView();
@@ -3275,7 +3302,7 @@ const setShift = (on) => { if (mouse.shift === on) return; mouse.shift = on; if 
 addEventListener('keydown', (ev) => { if (ev.key === 'Shift') setShift(true); }, true);
 addEventListener('keyup', (ev) => { if (ev.key === 'Shift') setShift(false); }, true);
 addEventListener('blur', () => setShift(false));
-cv.addEventListener('pointerleave', () => { mouse.inside = false; });
+cv.addEventListener('pointerleave', (ev) => { mouse.inside = false; mouse.onEdit = !!(dimEdit && ev.relatedTarget === dimEdit.inp); });   // onEdit = 寸法の入力欄の上へ出ただけ
 cv.addEventListener('dblclick', (ev) => { if (dimEdit) return; const { sx, sy } = evPos(ev); if (tool && tool.dbl) tool.dbl(sx, sy); });
 // 右ボタンは押した時間で動きが変わるので、離したときに処理する（ctx-menu.js）。ここに来るのは Mac の Ctrl+クリック・メニューキー・指の長押し
 cv.addEventListener('contextmenu', (ev) => {
@@ -3390,13 +3417,31 @@ function saveTabDoc() {
   if (el) el.hidden = ok;
   if (!ok && !was) setTimeout(() => toast('ブラウザの保存容量がいっぱいで、自動保存できません。「保存」でファイルに残すか、使わないタブを閉じてください'), 0);
 }
-// 同じ図面を別の窓でも直しているとき: あとから保存した方だけが残るので知らせる
+// 同じ図面を別の窓でも開いているとき: 別の窓で変わった分を、この窓も受け取る
+//   古い控えのまま 1 か所でも直すと、別の窓で描いた分を上書きして消してしまうため
 window.addEventListener('storage', (ev) => {
-  const t = tabs[tabIdx];
-  if (!EMBED && t && ev.key === tabDocKey(t) && ev.newValue && ev.newValue !== snapshot()) toast('この図面は別の窓でも変更されています。両方で直すと片方の変更が消えるので、どちらかを閉じてください');
+  if (EMBED || !ev.key || !ev.newValue) return;
+  const i = tabs.findIndex((x) => tabDocKey(x) === ev.key); if (i < 0) return;
+  const d = safeJSON(ev.newValue); if (!d || !d.pts || !d.ents || !d.cons) return;
+  const t = tabs[i];
+  if (i !== tabIdx) { ensureLayers(d); t.doc = d; t.undo = []; t.redo = []; return; }   // 開いていないタブ: 控えを新しくするだけ
+  if (ev.newValue === snapshot()) return;
+  // 今見ているタブ: この窓を使っていない間（別の窓で作業中）なら、新しい方に合わせる
+  if (!document.hasFocus() && !textDraft) {
+    if (dimEdit) dimEdit.finish();
+    setTool('select');
+    doc = d; undoStack.length = 0; redoStack.length = 0;
+    laySelReset(); sel.clear(); hoverKey = null; ensureLayers();
+    reanalyze(); renderLayers(); redraw();
+    return;
+  }
+  toast('この図面は別の窓でも変更されています。両方で直すと片方の変更が消えるので、どちらかを閉じてください');
 });
 // 今のタブの中身をしまう
 function stashTab() {
+  // 入力の途中なら、今のタブの中で終わらせてからしまう（文字が、切り替えた先の図面に入らないように）
+  if (dimEdit) dimEdit.finish();
+  if (textDraft) closeTextEditor(true);
   const t = tabs[tabIdx]; if (!t) return;
   t.name = fileName; t.doc = doc; t.view = { ...view };
   t.undo = undoStack.splice(0); t.redo = redoStack.splice(0);

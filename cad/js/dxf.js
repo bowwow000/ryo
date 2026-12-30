@@ -207,6 +207,9 @@ function parseDXF(text) {
     if (l.name !== null) layers.push(l);
   }
   ents.layers = layers;
+  // 図面の単位（$INSUNITS: 1 = インチ、2 = フィート、4 = mm、5 = cm、6 = m。0 や無しは決めていない）
+  const iu = pairs.findIndex((p) => p[0] === 9 && p[1] === '$INSUNITS');
+  ents.units = iu >= 0 && pairs[iu + 1] && pairs[iu + 1][0] === 70 ? parseInt(pairs[iu + 1][1], 10) || 0 : 0;
   return ents;
 }
 
@@ -236,22 +239,26 @@ function importDXF(text) {
     const e = raw[k];
     const n0 = shapes.length;
     const lay = e.g.find((p) => p[0] === 8)?.[1] ?? '0';
+    // 裏返しに描かれた図形（押し出し方向が -Z）: 円・円弧・ポリライン・文字は、左右を逆にした座標で書かれている
+    const flip = first(e, 230, 1) < 0 && Math.abs(first(e, 210)) < 1e-6 && Math.abs(first(e, 220)) < 1e-6;
+    const fx = (x) => (flip ? -x : x);
     switch (e.type) {
       case 'LINE':
         shapes.push({ type: 'line', a: { x: first(e, 10), y: first(e, 20) }, b: { x: first(e, 11), y: first(e, 21) } });
         break;
       case 'CIRCLE':
-        shapes.push({ type: 'circle', c: { x: first(e, 10), y: first(e, 20) }, r: first(e, 40) });
+        shapes.push({ type: 'circle', c: { x: fx(first(e, 10)), y: first(e, 20) }, r: first(e, 40) });
         break;
       case 'ARC': {
-        const a0 = first(e, 50) * Math.PI / 180, a1 = first(e, 51) * Math.PI / 180;
-        shapes.push({ type: 'arc', c: { x: first(e, 10), y: first(e, 20) }, r: first(e, 40), a0, a1 });
+        let a0 = first(e, 50) * Math.PI / 180, a1 = first(e, 51) * Math.PI / 180;
+        if (flip) [a0, a1] = [Math.PI - a1, Math.PI - a0];
+        shapes.push({ type: 'arc', c: { x: fx(first(e, 10)), y: first(e, 20) }, r: first(e, 40), a0, a1 });
         break;
       }
       case 'TEXT': {
         const str = dxfText(e.g.find((p) => p[0] === 1)?.[1] || '');
         // 揃え位置が指定されている場合も、まずは 10/20（左下）を使う
-        if (str) shapes.push({ type: 'text', p: { x: first(e, 10), y: first(e, 20) }, h: first(e, 40, 2.5), ang: first(e, 50), str });
+        if (str) shapes.push({ type: 'text', p: { x: fx(first(e, 10)), y: first(e, 20) }, h: first(e, 40, 2.5), ang: flip ? 180 - first(e, 50) : first(e, 50), str });
         break;
       }
       case 'MTEXT': {
@@ -281,21 +288,21 @@ function importDXF(text) {
         const closed = (first(e, 70) & 1) === 1;
         const vs = [];
         for (const [code, val] of e.g) {
-          if (code === 10) vs.push({ x: parseFloat(val), y: 0, b: 0 });
+          if (code === 10) vs.push({ x: fx(parseFloat(val)), y: 0, b: 0 });
           else if (code === 20 && vs.length) vs[vs.length - 1].y = parseFloat(val);
-          else if (code === 42 && vs.length) vs[vs.length - 1].b = parseFloat(val);
+          else if (code === 42 && vs.length) vs[vs.length - 1].b = flip ? -parseFloat(val) : parseFloat(val);
         }
         for (let j = 0; j + 1 < vs.length; j++) bulgeSeg(vs[j], vs[j + 1], vs[j].b);
-        if (closed && vs.length > 2) bulgeSeg(vs[vs.length - 1], vs[0], vs[vs.length - 1].b);
+        if (closed && (vs.length > 2 || vs.length === 2 && (vs[0].b || vs[1].b))) bulgeSeg(vs[vs.length - 1], vs[0], vs[vs.length - 1].b);   // 2 点でも、ふくらみがあれば閉じる（半円 2 つの丸・長丸）
         break;
       }
       case 'POLYLINE': {
         const closed = (first(e, 70) & 1) === 1;
         const vs = [];
-        while (k + 1 < raw.length && raw[k + 1].type === 'VERTEX') { k++; const v = raw[k]; vs.push({ x: first(v, 10), y: first(v, 20), b: first(v, 42) }); }
+        while (k + 1 < raw.length && raw[k + 1].type === 'VERTEX') { k++; const v = raw[k]; vs.push({ x: fx(first(v, 10)), y: first(v, 20), b: flip ? -first(v, 42) : first(v, 42) }); }
         if (k + 1 < raw.length && raw[k + 1].type === 'SEQEND') k++;
         for (let j = 0; j + 1 < vs.length; j++) bulgeSeg(vs[j], vs[j + 1], vs[j].b);
-        if (closed && vs.length > 2) bulgeSeg(vs[vs.length - 1], vs[0], vs[vs.length - 1].b);
+        if (closed && (vs.length > 2 || vs.length === 2 && (vs[0].b || vs[1].b))) bulgeSeg(vs[vs.length - 1], vs[0], vs[vs.length - 1].b);   // 2 点でも、ふくらみがあれば閉じる（半円 2 つの丸・長丸）
         break;
       }
       default:
@@ -303,14 +310,16 @@ function importDXF(text) {
     }
     for (let q = n0; q < shapes.length; q++) shapes[q].layer = lay;
   }
-  shapes.layers = raw.layers; shapes.skipped = skipped;
+  shapes.layers = raw.layers; shapes.skipped = skipped; shapes.units = raw.units;
   return shapes;
 }
 // 読み込めなかった種類の知らせ（なければ空）。抜けたまま気づかないのを防ぐ
 const DXF_NAMES = { INSERT: 'ブロック', ELLIPSE: '楕円', DIMENSION: '寸法', HATCH: 'ハッチング', LEADER: '引出線', '3DFACE': '面' };
+const DXF_UNITS = { 1: 'インチ', 2: 'フィート', 5: 'cm', 6: 'm' };
 function skippedNote(shapes) {
-  const l = Object.entries(shapes.skipped || {}); if (!l.length) return '';
-  return `※ 読み込めない図形があります: ${l.map(([k, n]) => `${DXF_NAMES[k] || k} ${n} 個`).join('・')}。元の図面と見比べてください`;
+  const l = Object.entries(shapes.skipped || {}), u = DXF_UNITS[shapes.units];
+  return (l.length ? `※ 読み込めない図形があります: ${l.map(([k, n]) => `${DXF_NAMES[k] || k} ${n} 個`).join('・')}。元の図面と見比べてください` : '')
+    + (u ? `※ この DXF の単位は${u}です。数字はそのまま mm として読み込んだので、大きさを確かめてください` : '');
 }
 
 // 読み込んだ図形をスケッチに追加（同じ位置の端点は共有）
