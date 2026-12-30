@@ -42,6 +42,20 @@ export function logout(id) { provider(id).logout(); setStatus(id, 'off'); }
 // ------------------------------------------------------------
 const ID_OK = /^[A-Za-z0-9_.\-]{1,100}$/;
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
+// 使う商品（goods.js）。印（u）・品名・数がそろった形にする
+const GOOD_LEN = { u: 40, id: 60, m: 60, n: 200, code: 60, bs: 20, col: 200 };
+const goodsClean = (l) => l.filter((g) => g && typeof g === 'object' && typeof g.n === 'string' && g.n.trim()).slice(0, 200).map((g, i) => ({
+  ...Object.fromEntries(Object.entries(GOOD_LEN).map(([k, n]) => [k, String(g[k] ?? '').slice(0, n)])), u: String(g.u || `g${i}`).slice(0, 40), k: Math.min(999, Math.max(1, Math.round(+g.k) || 1)),
+}));
+// 2 人が同じ扉の商品を直したとき: 品ごとに合わせる（同じ品を 2 人とも直したときだけ、あとから直した方）
+function goodsMerge(L, B, R, newerLocal) {
+  const by = (l) => new Map((Array.isArray(l) ? l : []).map((g) => [g.u, g])), l = by(L), b = by(B), r = by(R), out = [];
+  for (const u of new Set([...r.keys(), ...l.keys()])) {
+    const a = J(l.get(u)), o = J(b.get(u)), c = J(r.get(u)), g = a === o ? r.get(u) : c === o || newerLocal ? l.get(u) : r.get(u);
+    if (g) out.push(g);
+  }
+  return out;
+}
 // store の 1 件を確かめて返す。使えない形なら null。id・projectId は呼び出し側の値を優先する
 export function clean(store, raw, id, pid) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -79,6 +93,7 @@ export function clean(store, raw, id, pid) {
     } else delete r.log;
     if (r.type === 'memo' && r.dev) r.dev = 1; else delete r.dev;
     if (Array.isArray(r.doors)) r.doors = r.doors.filter((x) => typeof x === 'string' && ID_OK.test(x)).slice(0, 500); else delete r.doors;
+    if (Array.isArray(r.goods)) r.goods = goodsClean(r.goods); else delete r.goods;
     for (const k of ['x', 'y']) r[k] = num(r[k]) ? Math.min(1, Math.max(0, r[k])) : 0.5;
     if (!num(r.lx) || !num(r.ly)) { delete r.lx; delete r.ly; }
   } else if (store === 'photos') {
@@ -106,6 +121,7 @@ function merge(loc, remote) {
     if (k === '_mtime' || k === 'updatedAt' || k === 'id') continue;
     const l = J(L[k]), b = J(base[k]), r = J(remote[k]);
     if (l === b || l === r) continue;        // この端末では変えていない / 同じ値
+    if (k === 'goods' && r !== b) { out[k] = goodsMerge(L[k], base[k], remote[k], newerLocal); changed = true; continue; }
     if (r !== b && !newerLocal) continue;    // 2 人とも変えた → あとから直した方
     if (L[k] === undefined) delete out[k]; else out[k] = L[k];
     changed = true;

@@ -121,3 +121,12 @@ bash tools/manual/gate/run.sh /tmp/gate-manual    # → /tmp/gate-manual/manual.
 - 画面を変えたら: `shoot.js` の操作と印の場所（`[セレクター, 番号, 置き方]`、置き方は `l` 左の外・`r` 右の外・`b` 下・`a` 上・`in` 中の左・`t` 左上・`tr` 右上）と、`build.js` のページの文章を直す。`build.js` の `tab(画面, 説明, 幅, [[元の番号, 出す番号]…])` で、印の番号を付け替えられる
 - できたら、ページの見た目を画像にして確かめる（`pdftoppm -r 45 -png manual.pdf m`）。印が文字に重なっていないか、ページからはみ出していないか
 - できた PDF は `gate/manual.pdf` に置き、Google ドライブ・Notion も新しくする（CLAUDE.md）
+
+## GATE の商品の一覧（`gate-goods.js`）
+
+```
+node tools/gate-goods.js     # 2D のテンプレートの図と品名を、gate/goods-data.js に書き出す
+```
+
+- 2D のテンプレートを足した・直したら動かし、GATE の番号を上げて公開する。2D の変更が main に出たあとで行う（GATE の公開は、2D の変更が混ざっていると止まる）
+- 名前が「A→B」の板を足したときは、どの錠用かを `gate-goods.js` の `USE` に書く。ないと書き出しが止まる

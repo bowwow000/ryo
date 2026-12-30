@@ -1,7 +1,8 @@
 import * as db from './db.js';
 import * as cloud from './cloud.js';
-import { makeReportPdf } from './report-pdf.js';
+import { makeReportPdf, NOTICE } from './report-pdf.js';
 import { dayReportDialog } from './day-report.js';
+import { goodsText, goodsCards, goodsSheet, goodsListSheet, ownGoods } from './goods.js';
 import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote } from './swing.js';
 
 // ============================================================
@@ -10,8 +11,8 @@ import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.44.0';
-const APP_AT = '202612301412';
+const APP_VER = '0.45.0';
+const APP_AT = '202612301432';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -739,7 +740,7 @@ async function viewProject(id, tab, stale) {
     logs.forEach((l) => { const c = (logN[l.of] ??= { n: 0, open: 0 }); c.n++; if (logRes(l).v === 'open') c.open++; });
     let fs = '', ft = '';
     // 検索の対象: 入力欄の中身と、図面の名前・つながる扉（機器）の符号
-    const hay = new Map(items.map((i) => [i.id, [...fieldsOf(i).filter((f) => !f.check && !f.doors).map((f) => (f.status ? statusOf(i.status).label : f.swing ? swingWords(i, f.k) : i[f.k] ?? '')), dName[i.drawingId] || '', linkText(i, allItems)].join('\n').toLowerCase()]));
+    const hay = new Map(items.map((i) => [i.id, [...fieldsOf(i).filter((f) => !f.check && !f.doors).map((f) => (f.status ? statusOf(i.status).label : f.swing ? swingWords(i, f.k) : i[f.k] ?? '')), dName[i.drawingId] || '', linkText(i, allItems), goodsText(i)].join('\n').toLowerCase()]));
     const render = () => {
       const q = $('#q').value.trim().toLowerCase();
       const list = items
@@ -841,6 +842,7 @@ async function projectMenu(p) {
     { label: '📄 報告書PDFを作成', value: 'pdf' },
     { label: '📝 作業報告書（日報）を作成', value: 'day' },
     { label: '写真付きレポートを画面で見る', value: 'report' },
+    { label: '🔩 使う商品の一覧（現場全体）', value: 'goods' },
     { label: '一覧をCSVで出力', value: 'csv' },
     { label: 'この現場をバックアップ', value: 'backup' },
     { label: '現場情報を編集', value: 'edit' },
@@ -872,6 +874,7 @@ async function projectMenu(p) {
   if (a === 'pdf') reportPdfDialog(p);
   if (a === 'day') dayReportDialog(p, TOOLS);
   if (a === 'report') go(`#/r/${p.id}`);
+  if (a === 'goods') showGoodsList(p.id);
   if (a === 'csv') exportCsv(p);
   if (a === 'backup') exportBackup(p);
   if (a === 'edit') {
@@ -1746,6 +1749,7 @@ function itemPane(it, host, opt) {
       <form class="form" autocomplete="off">${fields.map((f) => fieldHtml(f, it)).join('')}</form>
       <div class="meta">登録 ${fmtDate(it.createdAt)} ・ 更新 <span data-upd>${fmtDate(it.updatedAt)}</span></div>
     </section>
+    ${isDoor(it) ? `<section data-goods><div class="sec-head"><h2>使う商品</h2><button type="button" class="btn sm" data-goodslist>現場全体の一覧</button></div><div class="g-list"></div><p class="notice">${NOTICE}</p></section>` : ''}
     ${isDoor(it) ? '<section data-devs hidden><h2>この扉の機器</h2><div class="doorpick"></div></section>' : ''}
     ${opt.panel ? `<section><h2>写真 <small data-phcount></small></h2>${photoGroups(stages)}</section>` : ''}
     <div class="bottom-actions">${opt.actions || ''}</div>`;
@@ -1821,6 +1825,18 @@ function itemPane(it, host, opt) {
     clearTimeout(timer); save();
   }));
   renderSwing();
+  // ---- 使う商品（goods.js） ----
+  const renderGoods = () => { const box = q('.g-list'); if (box) box.innerHTML = goodsCards(it, esc); };
+  if (isDoor(it)) {
+    renderGoods();
+    const now = () => { clearTimeout(timer); return save(); };
+    q('[data-goodslist]').onclick = async () => { if (timer) await now(); showGoodsList(it.projectId); };
+    q('.g-list').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-good]'); if (!b) return;
+      const own = ownGoods(await db.all('items'));
+      goodsSheet(it, b.dataset.good, TOOLS, { own, set: (l) => { it.goods = l; renderGoods(); now(); }, setSwing: (k, v) => { it[k] = v; now(); } });
+    });
+  }
   bindOther(form, fields, (k) => it[k], () => { clearTimeout(timer); save(); });
   form.addEventListener('input', (e) => { if (e.target.value === '__other') return; clearTimeout(timer); timer = setTimeout(save, 500); });
   form.addEventListener('change', () => { clearTimeout(timer); save(); });
@@ -2123,7 +2139,7 @@ async function viewReport(pid, stale) {
 
   app.innerHTML = `<div class="report">
     <div class="r-head"><h1>${esc(p.name)}</h1><div>${esc(p.address || '')}</div>
-      <div class="r-sum">出力日 ${fmtDate(Date.now())} ・ 全 ${c.total} 件 ・ ${STATUSES.map((s) => `${s.label} ${items.filter((i) => (i.status || 'todo') === s.v).length}`).join(' ・ ')}</div>
+      <div class="r-sum">出力日 ${fmtDate(Date.now())} ・ 全 ${c.total} 件 ・ ${STATUSES.map((s) => `${s.label} ${items.filter((i) => (i.status || 'todo') === s.v).length}`).join(' ・ ')}</div><p class="notice">${NOTICE}</p>
     </div>
     ${drawings.map((d) => {
       const its = items.filter((i) => i.drawingId === d.id).sort((a, b) => isDev(a) - isDev(b) || natural(a.code, b.code));
@@ -2278,9 +2294,14 @@ async function buildReportPdf(p, drawings, opts) {
 // ============================================================
 // 作業報告書（day-report.js）に渡す道具
 const TOOLS = {
-  esc, natural, ymd, noCode, openSheet, toast, isDoor, isWork, isMemo, isLog, logDay, logRes, logAct, statusOf, sortPhotos, phStageLabel, loadImageFromBlob, pdfDone,
+  NOTICE, uid, esc, natural, ymd, noCode, openSheet, toast, isDoor, isWork, isMemo, isLog, logDay, logRes, logAct, statusOf, sortPhotos, phStageLabel, loadImageFromBlob, pdfDone,
   photoFor: async (ph) => { const b = await photoBlob(ph, true); return { blob: await boardedBlob(ph, b), small: !ph.blob && b === ph.thumb }; },
 };
+// 現場全体の「使う商品」の一覧（goods.js）
+async function showGoodsList(pid) {
+  const [p, items] = await Promise.all([db.get('projects', pid), db.by('items', 'projectId', pid)]);
+  if (p) goodsListSheet(p, doorsOf(items).sort(byCode), TOOLS);
+}
 async function exportCsv(p) {
   const [drawings, allItems, photos] = await Promise.all([
     db.by('drawings', 'projectId', p.id), db.by('items', 'projectId', p.id), db.by('photos', 'projectId', p.id),
@@ -2291,10 +2312,10 @@ async function exportCsv(p) {
   photos.forEach((ph) => { pc[ph.itemId] = (pc[ph.itemId] || 0) + 1; });
   const cell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const F = FIELDS.filter((f) => !f.swing), miwaCell = (x) => [miwaName(x), miwaNote(x) && `（${miwaNote(x)}）`].filter(Boolean).join('');
-  const head = ['図面', ...F.map((f) => f.label), '写真枚数', '登録日時', '更新日時', '区分', 'つながる扉・機器', '開く向き', '美和ロックの呼び方', '変更後の開く向き', '変更後の美和ロックの呼び方'];   // 前からある列の並びは変えない（足すのは右端）
+  const head = ['図面', ...F.map((f) => f.label), '写真枚数', '登録日時', '更新日時', '区分', 'つながる扉・機器', '開く向き', '美和ロックの呼び方', '変更後の開く向き', '変更後の美和ロックの呼び方', '使う商品'];   // 前からある列の並びは変えない（足すのは右端）
   const rows = items
     .sort((a, b) => natural(dn[a.drawingId], dn[b.drawingId]) || isDev(a) - isDev(b) || natural(a.code, b.code))
-    .map((i) => [dn[i.drawingId], ...F.map((f) => (f.status ? statusOf(i.status).label : f.check ? (i[f.k] ? '○' : '') : i[f.k])), pc[i.id] || 0, fmtDate(i.createdAt), fmtDate(i.updatedAt), isDev(i) ? '機器' : '扉', linkText(i, allItems), swingText(i), miwaCell(i), ...(swingAfter(i) ? [swingText(swingAfter(i)), miwaCell(swingAfter(i))] : [swingOf(i) ? '変更なし' : '', ''])]);
+    .map((i) => [dn[i.drawingId], ...F.map((f) => (f.status ? statusOf(i.status).label : f.check ? (i[f.k] ? '○' : '') : i[f.k])), pc[i.id] || 0, fmtDate(i.createdAt), fmtDate(i.updatedAt), isDev(i) ? '機器' : '扉', linkText(i, allItems), swingText(i), miwaCell(i), ...(swingAfter(i) ? [swingText(swingAfter(i)), miwaCell(swingAfter(i))] : [swingOf(i) ? '変更なし' : '', '']), goodsText(i)]);
   const csv = '﻿' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
   await shareOrDownload(new Blob([csv], { type: 'text/csv' }), `${p.name}_一覧_${dateStamp()}.csv`);
 }
