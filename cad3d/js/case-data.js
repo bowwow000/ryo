@@ -27,11 +27,16 @@ export const CASE_FIELDS = [
   ['levD', '扉のハンドル穴 φ'],
 ];
 // bs: 選べるバックセット（先頭が最初の値）/ lev: 丸でないハンドル穴。寸法 levD がこの d のままの間だけ、この形で開ける（数字を変えたら φ の丸穴）
+//   tri: 3 つ穴（中央 d と、左右 p の間隔に s）。levD がこの d の間、左右の穴も開ける
 export const CASES = [
   { id: 'miwaAU', name: 'MIWA AU', bs: [76, 100],   // MIWA 総合カタログ 第 34 版 716・717 ページ
-    dims: { pitch: 95, top: 124, bottom: 34, back: 28, thick: 25, frontW: 29, frontTop: 152, frontBottom: 88, frontT: 6, cylD: 38, levD: 55 },
-    lev: { type: 'diamond', d: 55, r: 5.5 }, provisional: [] },
+    dims: { pitch: 95, top: 124, bottom: 34, back: 28, thick: 25, frontW: 29, frontTop: 152, frontBottom: 88, frontT: 6, cylD: 38, levD: 30 },   // 717 ページの φ30・2-φ9（2D と同じ。上下のタップ穴は省略）
+    lev: { type: 'diamond', d: 55, r: 5.5 }, tri: { d: 30, p: 44, s: 9 }, provisional: [] },
 ];
+// 扉に開けるほかの穴（AU は、ハンドルの左右の穴を足す）
+export const extOf = (c, dims) => [...(c.ext || []), ...(c.tri && Math.abs(c.tri.d - dims.levD) < 1e-6 ? [-1, 1].map((g) => ({ y: 0, dx: g * c.tri.p / 2, side: '', d: c.tri.s })) : [])];
+// ケースのシリンダーの穴の径。扉の穴の径がケースに収まらない錠（LA）は、シリンダーの胴 φ33（総合カタログ 180 ページ）が通る穴にする。0 = 描かない
+export const caseCyl = (d, bs) => [d.cylD, ...(d.cylD > 33 ? [33] : [])].find((v) => d.pitch + v / 2 < d.top && d.pitch - v / 2 > -d.bottom && v / 2 < Math.min(d.back, bs - d.frontT)) || 0;
 const chainOf = (l) => (l.type === 'eye' ? eyeHole : l.type === 'pill' ? pillHole : diamondHole)(l).map((g) => (g.c ? { ...g, s: G.wrap2pi(G.ang(G.sub(g.b, g.c)) - G.ang(G.sub(g.a, g.c))) } : g));
 // ハンドル穴がひし形などなら輪郭（中心 x, y）、丸なら null
 export function levChain(cid, dims, x, y) {
@@ -52,7 +57,7 @@ export function caseFromTpl(t) {
   for (const m of q.main) put(m, m !== cyl && m !== lev); for (const m of q.holes || []) put(m, true);
   const au = CASES[0], eye = lev && lev.eye;
   return { id: q.id, name: t.layer.replace(/ ケース$/, ''), title: q.name, bs: (q.sets || [[q.bs]]).map((v) => v[0]), def: q.bs, sets: (q.sets || [[q.bs, q.bs + q.back]]).map((v) => [v[0], v[1] - v[0]]), cyl: !!cyl, lev: lev ? (AU ? au.lev : eye ? { type: 'eye', ...eye } : { side: side(lev) }) : false, ext,
-    upper: q.upper && { y0: q.upper.y + q.case.y0 - o, y1: q.upper.y + q.case.y1 - o, f0: q.upper.y - o, f1: q.upper.y + q.front.H - o, t: q.upper.t }, bodies: (q.bodies || []).length > 0, provisional: [],
+    upper: q.upper && { y0: q.upper.y + q.case.y0 - o, y1: q.upper.y + q.case.y1 - o, f0: q.upper.y - o, f1: q.upper.y + q.front.H - o, t: q.upper.t }, bodies: (q.bodies || []).length > 0, provisional: [], ...(AU && { tri: au.tri }),
     dims: { pitch: cyl ? cyl.y - o : 0, top: q.case.y1 - o, bottom: o - q.case.y0, back: q.back, thick: q.case.t, frontW: q.front.W, frontTop: q.front.H - o, frontBottom: o, frontT: q.front.T, cylD: cyl ? cyl.d : 38, levD: lev ? (AU ? au.dims.levD : eye ? eye.d : lev.d) : 20 } };
 }
 // 扉に開けるほかの穴の輪郭（x = 軸の位置）
@@ -67,7 +72,7 @@ export function caseStart(id, bs) { const c = caseBy(id), b = c.bs.includes(bs) 
 // バックセットを選び直したら、ケースの奥行きもその品の値にする（手で直した奥行きは変えない）
 export function caseBack(id, dims, bs) { const c = caseBy(id), b = backAt(c, bs); if (b !== undefined && [c.dims.back, ...c.sets.map((v) => v[1])].some((v) => Math.abs(v - dims.back) < 1e-6)) dims.back = b; }
 // 画面に出す寸法（ない軸のものは出さない）と、錠ケースの選択肢（一覧で隠した品は出さない）
-export const caseFields = (c) => CASE_FIELDS.filter(([k]) => (hasCyl(c) || (k !== 'cylD' && k !== 'pitch')) && (hasLev(c) || (k !== 'levD' && k !== 'pitch'))).map(([k, l]) => [k, (hasLev(c) ? l : l.replace('ハンドル中心', 'シリンダー中心')) + (k === 'levD' && c.lev?.type ? `（${c.lev.d} で${c.lev.type === 'eye' ? '左右がすぼまった形' : 'ひし形'}）` : '')]);
+export const caseFields = (c) => CASE_FIELDS.filter(([k]) => (hasCyl(c) || (k !== 'cylD' && k !== 'pitch')) && (hasLev(c) || (k !== 'levD' && k !== 'pitch'))).map(([k, l]) => [k, (hasLev(c) ? l : l.replace('ハンドル中心', 'シリンダー中心')) + (k === 'levD' && c.lev?.type ? `（${c.tri ? `${c.tri.d} で 3 つ穴・` : ''}${c.lev.d} で${c.lev.type === 'eye' ? '左右がすぼまった形' : 'ひし形'}）` : '')]);
 export const caseOptions = (id, hide) => [...new Set(CASES.map((c) => c.name.split(' ')[0]))].map((m) => `<optgroup label="${m}">${CASES.filter((c) => c.name.split(' ')[0] === m && (c.id === id || !hide.has(c.id === CASES[0].id ? 'caseAU' : c.id))).map((c) => `<option value="${c.id}" ${c.id === id ? 'selected' : ''}>${c.title.replace(' ケース', '')}</option>`).join('')}</optgroup>`).join('');
 
 // 3D モデル用: 扉・ケースの箱と穴（x = 横・先端が 0、y = 厚み方向・外側が −、z = 高さ・ハンドル中心が 0）
@@ -77,13 +82,13 @@ export function caseBoxes(q) {
   for (const [k, v] of Object.entries({ ...d, T, bs })) if (!(v > 0) && (k === 'T' || k === 'bs' || (use.has(k) && k !== 'pitch'))) throw new Error(`${use.get(k) || (k === 'T' ? '扉の厚み' : 'バックセット')}は 0 より大きい値にしてください`);
   if (Math.max(d.thick, u ? u.t : 0) + 2 * c >= T || d.frontW > T) throw new Error(`扉の厚み ${T} に、ケース（厚み ${Math.max(d.thick, u ? u.t : 0)}・フロント幅 ${d.frontW}）が収まりません`);
   const box = (x0, x1, y0, y1, z0, z1) => { const a = [x0 * g, x1 * g].sort((p, r) => p - r); return [[a[0], y0, z0], [a[1], y1, z1]]; };
-  const h = T / 2, t = d.thick / 2, w = d.frontW / 2, x = -bs * g, r = d.cylD / 2;
+  const h = T / 2, t = d.thick / 2, w = d.frontW / 2, x = -bs * g, cy = hasCyl(C) && caseCyl(d, bs);
   const bore = (z, dia, y, side) => ({ x, z, d: dia, y0: side === 'in' ? 0 : -y, y1: side === 'out' ? 0 : y });   // side: 片側だけの穴は扉の中心まで
   const pocket = (z0, z1, k) => box(-(bs + d.back + c), 1, -k / 2 - c, k / 2 + c, z0 - c, z1 + c), recess = (z0, z1) => box(-d.frontT, 1, -w, w, z0, z1);
   const doorBores = [], doorBoxes = [], ys = [-d.bottom, -d.frontBottom, d.top, d.frontTop, ...(u ? [u.f1] : [])];
   if (hasCyl(C)) doorBores.push(bore(d.pitch, d.cylD, h + 1));
   if (hasLev(C)) doorBores.push({ ...bore(0, d.levD, h + 1, C.lev && C.lev.side), chain: levChain(q.cid, d, x, 0) });
-  for (const e of C.ext || []) {
+  for (const e of extOf(C, d)) {
     const y = [e.side === 'in' ? 0 : -h - 1, e.side === 'out' ? 0 : h + 1]; ys.push(e.y - (e.d || 0) / 2, e.y + (e.box ? e.box[1] : (e.d || 0) / 2));
     if (e.box) doorBoxes.push([[x + e.dx * g - e.box[0] / 2, y[0], e.y], [x + e.dx * g + e.box[0] / 2, y[1], e.y + e.box[1]]]);
     else doorBores.push({ x: x + e.dx * g, z: e.y, d: e.d, y0: y[0], y1: y[1], chain: extLoop(e, x) });
@@ -92,7 +97,7 @@ export function caseBoxes(q) {
     door: box(-(bs + d.back + 65), 0, -h, h, Math.min(...ys) - 60, Math.max(...ys) + 60),
     pocket: pocket(-d.bottom, d.top, d.thick), recess: recess(-d.frontBottom, d.frontTop), doorBores, doorBoxes: [...(u ? [pocket(u.y0, u.y1, u.t), recess(u.f0, u.f1)] : []), ...doorBoxes],
     case: box(-(bs + d.back), -d.frontT, -t, t, -d.bottom, d.top), front: box(-d.frontT, 0, -w, w, -d.frontBottom, d.frontTop),
-    caseBores: hasCyl(C) && d.pitch + r < d.top && d.pitch - r > -d.bottom && r < Math.min(d.back, bs - d.frontT) ? [bore(d.pitch, d.cylD, t + 1)] : [], spindle: hasLev(C) && box(-bs - 4, -bs + 4, -t - 1, t + 1, -4, 4),
+    caseBores: cy ? [bore(d.pitch, cy, t + 1)] : [], spindle: hasLev(C) && box(-bs - 4, -bs + 4, -t - 1, t + 1, -4, 4),
     upper: u && { case: box(-(bs + d.back), -d.frontT, -u.t / 2, u.t / 2, u.y0, u.y1), front: box(-d.frontT, 0, -w, w, u.f0, u.f1) },
   };
 }
