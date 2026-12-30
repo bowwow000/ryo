@@ -1,4 +1,4 @@
-// 0.64.1: Esc で「選択」に戻る（どの道具でも・入力の印がどこにあっても）
+// 0.65.1: Esc で「選択」に戻る（どの道具でも・入力の印がどこにあっても）
 const {chromium}=require('playwright');const A=require('assert');(async()=>{const b=await chromium.launch();const errs=[];
 const open=async()=>{const p=await(await b.newContext({viewport:{width:1400,height:900}})).newPage();p.on('pageerror',e=>errs.push(e.message));p.setDefaultTimeout(4000);await p.goto('http://localhost:8123/cad/');await p.waitForTimeout(400);
 await p.evaluate(()=>{commit(()=>{buildSheet({size:'A4',scale:1,fields:{title:'t'}});const S=(n,x,y)=>ktAddSym(KT_SYMS.flatMap(g=>g.items).find(q=>q.n===n),{x,y});S('電気錠制御盤',110,165);window.E1=S('電気錠',150,125)});fitView()});return p};
