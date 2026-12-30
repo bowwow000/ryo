@@ -32,12 +32,12 @@ const strikeLip = (k) => { const [l, r] = strikeSpan(k); return Math.abs(l - r) 
 function placeSeen(old, neu, y) {
   const k = old.q.strike, n = neu.q.strike; if (!k || !n) return null;
   const off = y + placeStrike(neu) - old.y - placeStrike(old), hi = off + n.H / 2, lo = off - n.H / 2, out = [], flip = strikeLip(k) * strikeLip(n) < 0;   // flip: リップの側が逆に描いてある品どうしは、上下だけ比べる
-  const over = (h) => [h - hi, lo + h].map((v) => (v > 0.05 ? v : 0)), side = (l, r) => { if (flip) return 0; const w = strikeSpan(n), v = Math.max(l - w[0], r - w[1]); return v > 1 ? v : 0; };
-  const [bu, bd] = k.box ? over(k.box[0] / 2) : [0, 0], [su, sd] = k.screw ? over(k.H / 2 - k.screw[0] + k.screw[1] / 2) : [0, 0], [pu, pd] = over(k.H / 2), bw = k.box ? side(k.box[1] / 2, k.box[1] / 2) : 0, pw = side(...strikeSpan(k));
+  const over = (h, s = 0) => [h + s - hi, lo + h - s].map((v) => (v > 0.05 ? v : 0)), side = (l, r) => { if (flip) return 0; const w = strikeSpan(n), v = Math.max(l - w[0], r - w[1]); return v > 1 ? v : 0; };
+  const [bu, bd] = k.box ? over(k.box[0] / 2, k.by) : [0, 0], [su, sd] = k.screw ? over(k.H / 2 - k.screw[0] + k.screw[1] / 2, k.sy) : [0, 0], [pu, pd] = over(k.H / 2), bw = k.box ? side(k.box[1] / 2, k.box[1] / 2) : 0, pw = side(...strikeSpan(k));
   const say = (t, u, d, w) => { if (u || d || w) out.push(`${t}が${[u && `上に ${fmtNum(u, 1)}`, d && `下に ${fmtNum(d, 1)}`, w && `横に ${fmtNum(w, 1)}`].filter(Boolean).join('・')} mm`); };
   say('トロヨケの穴', bu, bd, bw); say('ビス穴', su, sd, 0); say('受座の外形', pu, pd, pw);
   // 前の板から新しい板を引いた残り: 辺で区切ったます目に分けて、縦に、次に横につなげる
-  const A = [...strikeRects(k), ...(k.box ? [[-k.box[1] / 2, k.box[1] / 2, -k.box[0] / 2, k.box[0] / 2]] : [])], B = strikeRects(n).map(([l, q, d, u]) => (flip ? [-999, 999, d + off, u + off] : [l, q, d + off, u + off]));
+  const A = [...strikeRects(k), ...(k.box ? [[-k.box[1] / 2, k.box[1] / 2, (k.by || 0) - k.box[0] / 2, (k.by || 0) + k.box[0] / 2]] : [])], B = strikeRects(n).map(([l, q, d, u]) => (flip ? [-999, 999, d + off, u + off] : [l, q, d + off, u + off]));
   const uniq = (i, j) => [...new Set([...A, ...B].flatMap((v) => [v[i], v[j]]).map((v) => +v.toFixed(3)))].sort((a, b) => a - b), X = uniq(0, 1), Y = uniq(2, 3), inn = (R, x, z) => R.some((v) => v[0] < x && x < v[1] && v[2] < z && z < v[3]);
   let rects = [];
   for (let i = 1; i < X.length; i++) for (let j = 1; j < Y.length; j++) {
@@ -98,10 +98,10 @@ function placeOptions(old, neu) {
   opts.sort((a, b) => a.first - b.first || a.bad - b.bad || a.rank - b.rank || a.i - b.i); opts.lever = lever;
   placeMemo = { key, opts }; return opts;
 }
-// 正面から見たフロント・ストライクの、上下の取付ねじの円。{ x, c: 中心の点 }
-function placeScrews(l, gap, r) {
+// 正面から見たフロント・ストライクの、上下の取付ねじの円。{ x, c: 中心の点 }。ねじの間隔が同じ品（UC-100 など）は、not = 先に見つけたフロントを除いて探す
+function placeScrews(l, gap, r, not) {
   const cs = Object.values(doc.ents).filter((e) => e.type === 'circle' && e.layer === l.id && !e.cons && Math.abs(e.r - r) < 0.05);
-  for (const a of cs) for (const b of cs) if (Math.abs(PT(b.c).y - PT(a.c).y - gap) < 0.05 && Math.abs(PT(a.c).x - PT(b.c).x) < 0.05) return { x: PT(a.c).x, c: a.c };
+  for (const a of cs) if (!not || Math.abs(PT(a.c).x - not.x) > 0.05) for (const b of cs) if (Math.abs(PT(b.c).y - PT(a.c).y - gap) < 0.05 && Math.abs(PT(a.c).x - PT(b.c).x) < 0.05) return { x: PT(a.c).x, c: a.c };
   return null;
 }
 // 新しい錠を候補 o の位置へ動かす。フロントとストライクの正面図は、前の錠の同じ部品に重ねる（o.keep なら上下だけ動かす）
@@ -134,7 +134,7 @@ function placeIcon(old, neu, o, span) {
   const one = (l, y, x, name) => {
     const c = col(l), q = l.q, s = q.strike, f = y + q.front.H, dead = q.bolts.find((b) => b.label === 'デッド');
     out.push(`<text x="${x + 17}" y="8" fill="${c}">${name}</text>`);
-    if (s) out.push(box(x, 8, f - s.down, f - s.down - s.H, c, hide || hit('ストライク')), !s.box ? '' : `<rect x="${x + 2.5}" y="${Y(f - s.down - s.H / 2 + s.box[0] / 2)}" width="3" height="${n1(s.box[0] * k)}" fill="${hide || hit('ストライク') ? c : G}"/>`);
+    if (s) out.push(box(x, 8, f - s.down, f - s.down - s.H, c, hide || hit('ストライク')), !s.box ? '' : `<rect x="${x + 2.5}" y="${Y(f - s.down - s.H / 2 + (s.by || 0) + s.box[0] / 2)}" width="3" height="${n1(s.box[0] * k)}" fill="${hide || hit('ストライク') ? c : G}"/>`);
     if (dead) out.push(`<rect x="${x + 10}" y="${n1(Y(y + dead.y) - 2)}" width="4" height="4" fill="${hit('デッド') ? c : G}"/>`);
     out.push(box(x + 14, 4, f, y, c, hit('フロント')));
     for (const m of q.main) {

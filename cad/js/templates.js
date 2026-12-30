@@ -285,8 +285,9 @@ function buildCase(t, K) {
   con('hor', { p: O, q: v.pts[1] }); con('hor', { p: f.pts[3], q: v.pts[2] }); con('mid', { p: top, e: v.lines[2] }); hd(v.pts[3], v.pts[2], F.H + 7);
   const sc = [low, F.H - low].map((y) => { const p = P(gx + F.W / 2, y); con('ver', { p: top, q: p }); ys.push([y, p]); return C(p, q.screw[1] / 2); });
   dim({ type: 'dia', e: sc[1] }, { x: -40 + 8, y: F.H - low + 6 }); con('equal', { e: sc[1], f: sc[0] });
+  const bp = [];
   for (const m of q.bolts) {
-    const mx = gx + F.W / 2, k = box(mx - m.w / 2, m.y - m.h / 2, mx + m.w / 2, m.y + m.h / 2), p = P(mx, m.y, { user: true }); con('mid', { p, e: L(k.pts[0], k.pts[2], true) }); con('ver', { p: top, q: p }); ys.push([m.y, p]);
+    const mx = gx + F.W / 2, twin = q.bolts.slice(0, q.bolts.indexOf(m)).findIndex((v) => v.y === m.y), k = box(mx - m.w / 2, m.y - m.h / 2, mx + m.w / 2, m.y + m.h / 2), p = twin < 0 ? P(mx, m.y, { user: true }) : bp[twin]; bp.push(p); con('mid', { p, e: L(k.pts[0], k.pts[2], true) }); if (twin < 0) { con('ver', { p: top, q: p }); ys.push([m.y, p]); }   // twin: 真ん中が同じ部品は点を共有する
     hd(k.pts[3], k.pts[2], m.y + m.h / 2 + 4); vd(k.pts[1], k.pts[2], -40 + 7);
   }
   ys.sort((m, n) => m[0] - n[0]); for (let i = 1; i < ys.length; i++) vd(ys[i - 1][1], ys[i][1], gx - 7); vd(ys[ys.length - 1][1], v.pts[3], gx - 7, true); vd(v.pts[0], v.pts[3], gx - 19, true);
@@ -303,7 +304,7 @@ function buildCase(t, K) {
 // ストライクの正面。フロントの正面の左に、取り付く高さをそろえて置く。左右の間隔は決めない
 function buildStrike(q, K, { v, hd, vd, con, right }) {
   const { P, L, C, dim, made, box, roundBox } = K, cr = q.strike.cr || {}, rounds = [], k = q.strike, H = q.front.H, y1 = H - k.down, y0 = y1 - k.H, e = k.screw[0], te = k.te ?? e, out = k.tongue || 0;   // te = 出っぱりが始まる所（ストライクの端から）
-  const ax = right - Math.max(k.r, out), left = ax - Math.max(k.l, -out), sc = [y0 + e, y1 - e].map((y) => P(ax, y)), cs = sc.map((p) => C(p, k.screw[1] / 2)); con('ver', { p: sc[0], q: sc[1] }); con('equal', { e: cs[1], f: cs[0] });
+  const ax = right - Math.max(k.r, out), left = ax - Math.max(k.l, -out), sy = k.sy || 0, sc = [y0 + e + sy, y1 - e + sy].map((y) => P(ax, y)), cs = sc.map((p) => C(p, k.screw[1] / 2)); con('ver', { p: sc[0], q: sc[1] }); con('equal', { e: cs[1], f: cs[0] });
   let lb, rb, rt, lt;   // 本体の四隅
   if (!out) {
     const b = box(ax - k.l, y0, ax + k.r, y1), s = k.r > k.l ? 1 : -1, side = (u) => (u > 0 ? [0, 1] : [3, 2]); [lb, rb, rt, lt] = b.pts;
@@ -320,10 +321,10 @@ function buildStrike(q, K, { v, hd, vd, con, right }) {
   }
   hd(lb, sc[0], y0 - 7); hd(sc[0], rb, y0 - 7); vd(rt, v.pts[3], right + 26);
   dim({ type: 'dia', e: cs[1] }, { x: ax + 9, y: y1 - e + 5 });
-  const ys = [[y0, lb], [y0 + e, sc[0]]];
+  const ys = [[y0, lb], [y0 + e + sy, sc[0]]];
   for (const [a, b, l, r] of k.open) { const o = box(ax - l, y0 + a, ax + r, y0 + b); hd(o.pts[3], sc[1], y0 + b + 4); hd(sc[1], o.pts[2], y0 + b + 4); ys.push([y0 + a, o.pts[0]], [y0 + b, o.pts[3]]); const [ol, or] = cr.open || [];
-    if (or) rounds.push(() => roundBox(o, or, () => ({ x: ax + r - or - 4, y: y0 + a + or + 4 }), ol === or ? [0, 1, 2, 3] : [0, 1])); }
-  ys.push([y1 - e, sc[1]], [y1, lt]); for (let i = 1; i < ys.length; i++) vd(ys[i - 1][1], ys[i][1], left - 7);
+    if (or) rounds.push(() => roundBox(o, or, () => ({ x: ax + r - or - 4, y: y0 + a + or + 4 }), ol === or ? [0, 1, 2, 3] : [0, 1])); if (ol && ol !== or) rounds.push(() => roundBox(o, ol, () => ({ x: ax - l + ol + 4, y: y0 + a + ol + 4 }), [2, 3])); }
+  ys.push([y1 - e + sy, sc[1]], [y1, lt]); for (let i = 1; i < ys.length; i++) vd(ys[i - 1][1], ys[i][1], left - 7);
   vd(lb, lt, left - 24, true);
   for (const f of rounds) f();
   if (k.box) buildTrough(q, K, { hd, vd, con, ax, y0, y1, lb, lt, sc });
@@ -331,13 +332,13 @@ function buildStrike(q, K, { v, hd, vd, con, right }) {
 // トロヨケ: ストライクの正面には裏の箱を破線で重ね、その左に、横から見たストライクの板とトロヨケの深さを描く
 //   破線の印（e.hid）は線ごとに付け、レイヤーは錠と同じ（消す・隠す・動かすが一緒になる）。3D は e.hid を形として数えない。上下はストライクの真ん中。MIWA はカタログに数字がないので「目安」と書く
 function buildTrough(q, K, { hd, vd, con, ax, y0, y1, lb, lt, sc }) {
-  const { P, L, dim, made, box } = K, k = q.strike, [H, W, D, T] = k.box, m = (y0 + y1) / 2, b0 = m - H / 2, b1 = m + H / 2, wl = k.bl ?? W / 2, face = ax - 82, mid = P(ax, m, { user: true });
-  con('mid', { p: mid, e: L(sc[0], sc[1], true) });
+  const { P, L, dim, made, box } = K, k = q.strike, [H, W, D, T] = k.box, by = k.by || 0, m = (y0 + y1) / 2 + by, b0 = m - H / 2, b1 = m + H / 2, wl = k.bl ?? W / 2, face = ax - 82, mid = P(ax, m, { user: true });
+  if (by || k.sy) { con('ver', { p: mid, q: sc[0] }); L(sc[0], sc[1], true); } else con('mid', { p: mid, e: L(sc[0], sc[1], true) });
   // 横から見た図。表（扉の側）が右
   const pl = box(face - T, y0, face, y1), bx = box(face - D, b0, face - T, b1), c = P(face - T, m, { user: true });
   con('hor', { p: pl.pts[0], q: lb }); con('hor', { p: pl.pts[3], q: lt }); con('on', { p: bx.pts[1], e: pl.lines[3] }); con('mid', { p: c, e: bx.lines[1] }); con('hor', { p: c, q: mid });
   vd(bx.pts[0], bx.pts[3], face - D - 7); hd(bx.pts[0], pl.pts[1], y0 - 14); hd(pl.pts[0], pl.pts[1], y0 - 7);
-  if (!troAbout(q)) vd(pl.pts[0], bx.pts[0], face - D - 7, true);
+  if (!troAbout(q)) vd(pl.pts[0], bx.pts[0], face - D - 7, !(by || k.sy));
   made.push(addText(P(face - D - 14, y1 + 8, { anno: true, follow: pl.pts[3], fx: T - D - 14, fy: 8 }), 'トロヨケ' + (troAbout(q) ? `（上下の位置は目安${k.step ? '。上の方は浅い' : ''}）` : ''), 3.5));
   // 正面に重ねる箱
   const f = box(ax - wl, b0, ax - wl + W, b1); for (const e of f.lines) ENT(e).hid = true;

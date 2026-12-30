@@ -23,7 +23,8 @@ function lockSplit(l) {
     if (!['hor', 'vdist', 'equal', 'rad', 'dia'].includes(c.type)) join([...ps, ...es.flatMap((e) => entPts(doc.ents[e]))]);
   }
   const side = new Set(Object.values(doc.ents).filter((e) => mine(e.id) && isCirc(e) && Math.abs(PT(e.c).x - l.x) < 0.05).map((e) => root(e.c))), name = new Map(), at = {}, q = l.q, k = q.strike;
-  for (const [n, s] of [['front', q.screw && placeScrews(l, q.front.H - 2 * q.screw[0], q.screw[1] / 2)], ['strike', k?.screw && placeScrews(l, k.H - 2 * k.screw[0], k.screw[1] / 2)]]) if (s && !side.has(root(s.c)) && !name.has(root(s.c))) { name.set(root(s.c), n); at[n] = s.x; }
+  const f0 = q.screw && placeScrews(l, q.front.H - 2 * q.screw[0], q.screw[1] / 2);
+  for (const [n, s] of [['front', f0], ['strike', k?.screw && placeScrews(l, k.H - 2 * k.screw[0], k.screw[1] / 2, f0)]]) if (s && !side.has(root(s.c)) && !name.has(root(s.c))) { name.set(root(s.c), n); at[n] = s.x; }
   lockViews(l, root, side, name, at);
   // ストライクより外側の図（トロヨケを横から見た形など）は、ストライクと一緒に動かす
   if (at.strike !== undefined) {
