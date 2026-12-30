@@ -229,7 +229,7 @@ TOOLS.recommend = () => {
       <div class="lv own-tab"><button data-own="0" class="${own ? '' : 'on'}">品から選ぶ</button><button data-own="1" class="${own ? 'on' : ''}">自作する</button></div>
       ${own ? '<div class="own"></div>' : `<div class="rec-list">${bodyHtml(bod, cur)}${rows.map((r, j) => [r, j + bod.length]).map(([r, i]) => `${r.rank !== last ? (last = r.rank, `<div class="rec-h" style="color:${COL[r.rank]}">${HEAD[r.rank]}</div>`) : ''}<button data-i="${i}" class="${i === cur ? 'on' : ''}"><b>${escHtml(r.t.name)}</b>${r.t ? tplBadge(r.t) : ''}<span>${[`先端まで ${fmtNum(r.gap, 1)} mm`, ...r.todo, ...r.care].map(escHtml).join('・')}</span></button>`).join('') || '<p class="note">前の錠の穴がすべて隠れて、扉の先端からはみ出さない品は見つかりませんでした。「自作する」で板を作れます。</p>'}</div>`}
       <div class="btns"><button class="go" ${res.length || bod.length ? '' : 'disabled'}>図面に追加</button><button class="cancel">閉じる</button></div>
-      <div class="kp"><span>渡す紙</span><button data-paper="cut" ${dt > 0.5 ? 'disabled' : ''}>切り欠き図</button>${own ? '<button data-paper="esc">エスカ図面</button>' : ''}</div>
+      <div class="kp"><span>出力</span><button data-paper="cut" ${dt > 0.5 ? 'disabled' : ''}>切り欠き図</button>${own ? '<button data-paper="esc">エスカ図面</button>' : ''}</div>
       <div class="note">${own ? '扉と錠の寸法だけで決めた板です。' : '寸法だけで選んだ候補です。「目安あり」「要実測」は、はっきりしない寸法がある品です。'}座の大きさ・ドア枠・内外の向きは、実物とメーカーの資料で確かめてください。</div>`;
     pairBind(box, locks, (p) => { pair = p; run(); panel(); redraw(); }); box.querySelector('[data-goto]')?.addEventListener('click', () => setTool('place'));
     box.querySelectorAll('[data-i]').forEach((x) => x.addEventListener('click', () => { cur = +x.dataset.i; box.querySelectorAll('[data-i]').forEach((y) => y.classList.toggle('on', y === x)); redraw(); }));
