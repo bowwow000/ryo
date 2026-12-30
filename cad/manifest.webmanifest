@@ -4,7 +4,7 @@
   "description": "錠前・エスカッションの図面を寸法と拘束で描く 2D CAD",
   "lang": "ja",
   "start_url": "./",
-  "scope": "./",
+  "scope": "../cad",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#1d6ad6",

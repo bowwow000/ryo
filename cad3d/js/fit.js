@@ -766,5 +766,9 @@ try {
   if (!applyLink()) syncParts(); setView('iso'); $('busy').hidden = true;
   const add = /^#add=(.+)/.exec(location.hash);
   if (add) { history.replaceState(null, '', location.pathname + location.search); const src = partsFrom3D(), q = src?.parts.find((x) => x.id === decodeURIComponent(add[1])); if (q && !st.plates.some((p) => p.from?.uid === src.uid && p.from.id === q.id)) add3D(q, src.uid); }
+  // インストールしたアプリ: この画面のときにアイコンやファイルが押されたら、その画面へ移る（3D のアイコンだけなら、このまま）
+  if ('launchQueue' in window) window.launchQueue.setConsumer(async (q) => {
+    try { if (await launchPass(q, '../cad/', () => { location.href = '../cad/'; }) || !q.files?.length) return; await launchPass(q, './', () => { location.href = './'; }); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); }
+  });
   window.cad3d = { get st() { return st; }, set st(v) { st = v; commit(); }, exportData, get bodies() { return bodies; }, P, S, TPL };   // 動作確認用
 } catch (e) { console.error(e); $('busy').textContent = '3D を表示できませんでした。ブラウザを新しくするか、別のブラウザで開いてください。'; }
