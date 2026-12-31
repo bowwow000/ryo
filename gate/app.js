@@ -4,6 +4,7 @@ import { makeReportPdf, NOTICE } from './report-pdf.js';
 import { dayReportDialog } from './day-report.js';
 import { goodsText, lockSets, goodsCards, goodsSheet, goodsListSheet, ownGoods, goodsRows } from './goods.js';
 import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote } from './swing.js';
+import './keyboard.js';
 
 // ============================================================
 // 設定
@@ -11,8 +12,8 @@ import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.49.1';
-const APP_AT = '202612310213';
+const APP_VER = '0.49.2';
+const APP_AT = '202612310231';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
