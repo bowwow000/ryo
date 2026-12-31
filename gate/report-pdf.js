@@ -355,11 +355,11 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
   // 見出し
   ctx.fillStyle = '#111';
   ctx.font = font(14, true);
-  const dev = deps.isDev(it);
-  const code = it.code || (dev ? '(番号なし)' : '(符号なし)');
+  const dev = deps.isDev(it), memo = deps.isMemo(it);   // memo = 図面のメモ。状態や錠の欄はなく、文と写真だけ
+  const code = memo ? `メモ ${it.code || ''}`.trim() : it.code || (dev ? '(番号なし)' : '(符号なし)');
   ctx.fillText(code, x, y);
   let hx = x + ctx.measureText(code).width + 10;
-  hx += pill(ctx, hx, y + 1, st.label, st.color, 8.5) + 10;
+  if (!memo) hx += pill(ctx, hx, y + 1, st.label, st.color, 8.5) + 10;
   ctx.font = font(10);
   ctx.fillStyle = '#444';
   ctx.fillText(fitText(ctx, [it.room, d.name].filter(Boolean).join('　/　'), x + w - hx), hx, y + 3);
@@ -385,9 +385,9 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
   const tw = w - L.cropW - 10;
   const dims = [it.w && `W${it.w}`, it.h && `H${it.h}`, it.t && `t${it.t}`].filter(Boolean).join(' × ');
   const mm = [it.maker, it.model].filter(Boolean).join(' ');
-  const sw = dev ? null : swingOf(it), chg = dev ? null : swingAfter(it), aft = chg && swingOf(chg);   // aft = 施工で変わる扉の、変更後の向き
+  const sw = dev || memo ? null : swingOf(it), chg = dev || memo ? null : swingAfter(it), aft = chg && swingOf(chg);   // aft = 施工で変わる扉の、変更後の向き
   // 行 = [見出し, 中身, 折り返してよい行数, 右に入れる図]
-  const rows = dev ? [
+  const rows = memo ? [] : dev ? [
     ['種類', it.kind],
     ['メーカー・型番', mm],
     ['場所', it.room],
@@ -466,7 +466,7 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
       ctx.fillStyle = '#eee';
       ctx.fillRect(px, pyy, cw, L.imgH);
     }
-    const tag = deps.phStageLabel ? deps.phStageLabel(ph) : '';
+    const tag = deps.phStageLabel && !memo ? deps.phStageLabel(ph) : '';
     if (tag) {   // 現場調査・施工前・施工後の札
       ctx.font = font(7, true); const tw2 = ctx.measureText(tag).width + 8;
       ctx.fillStyle = { 現場調査: '#495057', 施工前: '#c26a00', 施工後: '#2b8a3e', その他: '#5f3dc4' }[tag] || '#495057'; ctx.fillRect(px, pyy + L.imgH + 2, tw2, 11);
@@ -535,7 +535,7 @@ function buildPdf(pages, title) {
 
 // ------------------------------------------------------------
 // 公開関数
-// o = { project, sections: [{ d, its（扉）, devs（機器）, siblings, extra（メモ・文字）}], title, author, date, footer,
+// o = { project, sections: [{ d, its（扉）, devs（機器）, memos（写真を付けたメモ）, siblings, extra（メモ・文字）}], title, author, date, footer,
 //       logs（履歴の行 { date, code, room, trouble, act, res }）, cover, plan, list, detail, perPage(1|2), photos(bool), filterLabel }
 // deps = { STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, loadImageFromBlob, photosOf(itemId) }
 // ------------------------------------------------------------
@@ -551,7 +551,7 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
     const devs = sec.devs || [];
     if (o.list) for (let i = 0; i < devs.length; i += LIST_ROWS) plan.push({ type: 'devlist', sec, rows: devs.slice(i, i + LIST_ROWS) });
     if (o.detail) {
-      const all = [...sec.its, ...devs];
+      const all = [...sec.its, ...devs, ...(o.photos ? sec.memos || [] : [])];   // 写真を付けたメモも、最後に入れる
       for (let i = 0; i < all.length; i += o.perPage) plan.push({ type: 'detail', sec, its: all.slice(i, i + o.perPage) });
     }
   }
@@ -600,7 +600,7 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
         await drawDetail(pg.ctx, M, y, pg.w - 2 * M, it, p.sec.d, p.sec.siblings, photos, L, deps);
         y += L.blockH + 12;
       }
-      frame(pg, { title: `${p.sec.d.name}　詳細`, right: p.its.map((it) => it.code || '—').join('・'), ...meta });
+      frame(pg, { title: `${p.sec.d.name}　詳細`, right: p.its.map((it) => (deps.isMemo(it) ? `メモ ${it.code || ''}`.trim() : it.code || '—')).join('・'), ...meta });
     }
     const blob = await new Promise((res, rej) => pg.c.toBlob((b) => (b ? res(b) : rej(new Error('ページの画像化に失敗しました'))), 'image/jpeg', 0.88));
     pages.push({ bytes: new Uint8Array(await blob.arrayBuffer()), wPx: pg.c.width, hPx: pg.c.height, wPt: pg.w, hPt: pg.h });
