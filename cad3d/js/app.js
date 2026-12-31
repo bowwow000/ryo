@@ -169,9 +169,12 @@ function brokenDialog() {
   dlg.querySelector('.keep').addEventListener('click', () => { saveBroken(raw, name); dlg.close(); }); dlg.showModal();
 }
 function saveBroken(raw = localStorage.getItem(BROKEN), name = '') { if (!raw) return; if (!name) try { name = JSON.parse(raw)?.name || ''; } catch { /* */ } save(raw, `${name || 'デザイン'}（開けなかったデータ）.lsc3`, 'application/octet-stream'); toast('元のデータをファイルに保存しました'); }
-function rebuild() { if (!textReady() && hasText()) needText().then(() => { K.forget(); rebuild(); }, () => {}); hist = K.runHistory(D.feats); if (cmd) { const m = cmd; m.base = stateAt(m.at); } show(); panels(); }
+// 前のデザインの穴・面のスケッチも、板と一緒に動くようにする（形は変わらない）
+function anchor() { const now = JSON.stringify(D) === saved; if (K.anchorFeats(D.feats, hist) && now) { saved = JSON.stringify(D); store(); } }
+function rebuild() { if (!textReady() && hasText()) needText().then(() => { K.forget(); rebuild(); }, () => {}); hist = K.runHistory(D.feats); anchor(); if (cmd) { const m = cmd; m.base = stateAt(m.at); } show(); panels(); }
 function panels() { tabBar(); browser(); timeline(); $('dname').value = D.name; $('b-undo').disabled = !sketching && !undoS.length; $('b-redo').disabled = !sketching && !redoS.length; }
-const bodyName = (id) => D.names[id] || (() => { const m = /^b(\d+)(?:_(.+))?$/.exec(id), f = m && feat(+m[1]); if (f?.type === 'lockset') return { door: '扉', case: 'ケース', front: 'フロント', upper: '上のケース', upfront: '上のフロント' }[m[2]] || id; const l = [...stateAt(end()).bodies.keys()].filter((b) => !D.names[b] && feat(+/^b(\d+)/.exec(b)[1])?.type !== 'lockset'); const i = l.indexOf(id); return 'ボディ' + (i < 0 ? m?.[1] : i + 1); })();
+const LOCK_BODY = { door: '扉', case: 'ケース', front: 'フロント', upper: '上のケース', upfront: '上のフロント' };   // 切って分けたら「扉 (2)」
+const bodyName = (id) => D.names[id] || (() => { const m = /^b(\d+)(?:_(.+))?$/.exec(id), f = m && feat(+m[1]); if (f?.type === 'lockset') { const [k, n] = m[2].split('_'), b = `b${m[1]}_${k}`; return n ? `${bodyName(b)} (${n})` : LOCK_BODY[k] || id; } const l = [...stateAt(end()).bodies.keys()].filter((b) => !D.names[b] && feat(+/^b(\d+)/.exec(b)[1])?.type !== 'lockset'); const i = l.indexOf(id); return 'ボディ' + (i < 0 ? m?.[1] : i + 1); })();
 const visible = (id) => D.vis[id] !== false;
 
 // ============================================================
@@ -183,7 +186,7 @@ function colorOf(id, n = 0) {
   const k = +(m[2] || 1), src = f.type === 'pattern' ? f.bodies[Math.floor((k - 1) / Math.max(1, Math.round(f.n) * Math.round(f.n2 || 1) - 1))] : ['move', 'mirror'].includes(f.type) ? f.bodies[k - 1] : null;
   if (src) return colorOf(src, n + 1); return /_\d+$/.test(id) ? colorOf(id.replace(/_\d+$/, ''), n + 1) : '';
 }
-const lookOf = (id) => { const c = colorOf(id), o = /_door$/.test(id) ? { color: '#c79b69', opacity: 0.4 } : /_(case|front|upper|upfront)$/.test(id) ? { color: '#7d99bd' } : {}; return c ? { ...o, color: c } : o; };
+const lookOf = (id) => { const c = colorOf(id), o = /_door(_\d+)?$/.test(id) ? { color: '#c79b69', opacity: 0.4 } : /_(case|front|upper|upfront)(_\d+)?$/.test(id) ? { color: '#7d99bd' } : {}; return c ? { ...o, color: c } : o; };
 let sect = null;   // 断面表示 { axis, pos, flip }
 function show() {
   let base, disp, frames, toolShape = null, op = null;
@@ -271,10 +274,10 @@ const faceOf = (p) => K.faceInfo(shapeOf(p.b), p.i);
 function toRef(key, p) {
   const s = cmd.base;
   if (key === 'profiles') return p.k === 'region' ? { sk: p.sk, ents: p.r.ents, pt: p.r.pt } : { ref: K.makeRef(s, p.b, 'face', p.i) };
-  if (key === 'plane') return p.k === 'plane' ? p.ref : { kind: 'face', ref: K.makeRef(s, p.b, 'face', p.i) };
+  if (key === 'plane') return p.k === 'plane' ? p.ref : { kind: 'face', ref: K.makeRef(s, p.b, 'face', p.i), by: K.poseOf(s, p.b) };
   if (key === 'axis') return p.k === 'curve' ? { sk: p.sk, ent: p.ent } : { ref: K.makeRef(s, p.b, 'edge', p.i) };
   if (p.k === 'body') return p.b;
-  if (key === 'pos') { if (p.k === 'point') return { sk: p.sk, pt: p.pt }; const i = faceOf(p), fr = K.frameFrom(i.n, i.c), l = K.toLocal(fr, p.snap || p.p); return { ref: K.makeRef(s, p.b, 'face', p.i), u: +l[0].toFixed(4), v: +l[1].toFixed(4) }; }
+  if (key === 'pos') { if (p.k === 'point') return { sk: p.sk, pt: p.pt }; const i = faceOf(p), fr = K.frameFrom(i.n, i.c), l = K.toLocal(fr, p.snap || p.p); return { ref: K.makeRef(s, p.b, 'face', p.i), by: K.poseOf(s, p.b), u: +l[0].toFixed(4), v: +l[1].toFixed(4) }; }
   return K.makeRef(s, p.b, p.k, p.i);
 }
 // 参照 → 画面で光らせる物
@@ -754,16 +757,19 @@ function sketchDxf(f) { if (!SK) { toast('準備中です。少し待ってか�
 const dlg = $('dlg'); dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('.cancel')) dlg.close(); });
 const tplSize = (o) => (o.type === 'circle' ? `φ${o.D}` : `${o.W}×${o.H}`), tplT = (t) => { const m = /t\s*(\d+(?:\.\d+)?)/.exec(t.material || ''); return m ? +m[1] : 1.5; };
 // シリンダー・サムターン: 側面の半分を回し、耳とつまみを押し出してつける
-function putCylinder(t, plane) {
-  const c = t.cyl, h = cylinderHalf(c), nm = t.name.replace(/（.*/, '');
-  const sk = (part, turn) => { const s = insert({ type: 'sketch', name: `${nm} ${{ rev: '側面', lug: '耳', knob: 'つまみ' }[part]}`, plane: turn ? { ...plane, turn } : plane, doc: SK.template(t.id, part) }); D.vis[s.id] = false; return s; };
+// dz = 本体を軸の向きにずらす量（つばは扉か板の面に当たり、本体はケースに対して決まった位置。扉厚 40 で 0）
+function putCylinder(t, plane, dz = 0) {
+  const c = { ...t.cyl, proud: +(t.cyl.proud + dz).toFixed(4) }, h = cylinderHalf(c), nm = t.name.replace(/（.*/, '');
+  const sk = (part, turn) => { const s = insert({ type: 'sketch', name: `${nm} ${{ rev: '側面', lug: '耳', knob: 'つまみ' }[part]}`, plane: turn ? { ...plane, turn } : plane, doc: cylDoc(t, part, c) }); D.vis[s.id] = false; return s; };
   const pro = (s) => regionsOf(s.doc).map((r) => ({ sk: s.id, ents: r.ents, pt: r.pt })), s1 = sk('rev', 'x'), ax = Object.entries(s1.doc.ents).find(([, e]) => e.type === 'line' && [e.a, e.b].every((p) => Math.abs(s1.doc.pts[p].x) < 1e-6))[0];
-  const rv = insert({ type: 'revolve', name: nm, profiles: pro(s1), axis: { sk: s1.id, ent: ax }, ang: 360, op: 'new', tpl: t.id }), id = 'b' + rv.id; D.names[id] = nm;
+  const rv = insert({ type: 'revolve', name: nm, profiles: pro(s1), axis: { sk: s1.id, ent: ax }, ang: 360, op: 'new', tpl: t.id, ...(dz && { dz }) }), id = 'b' + rv.id; D.names[id] = nm;
   const skip = [...K.runHistory(D.feats)[D.feats.indexOf(rv)].state.bodies.keys()].filter((b) => b !== id), add = (name, s, q) => insert({ type: 'extrude', name, profiles: pro(s), all: false, dist2: 0, op: 'join', skip, ...q });
   add('耳 ' + nm, sk('lug'), { mode: 'two', dist: h.bot + c.lug.h, dist2: -h.bot });
   if (c.knob) add('つまみ ' + nm, sk('knob', 'y'), { mode: 'sym', dist: c.knob.w });
   return tplMemo(t);
 }
+function cylDoc(t, part, c) { const q = $('sk').contentWindow.templateById(t.id), c0 = q.cyl; try { q.cyl = c; return SK.template(t.id, part); } finally { q.cyl = c0; } }
+const cylShift = (T, lift = 0) => +(20 - T / 2 - lift).toFixed(4);   // fit.js の buildBodies と同じ
 function tplSvg(t) {
   if (t.cyl) return cylSvg(t.cyl);
   const o = t.outline, c = o.type === 'circle', W = c ? o.D : o.W, H = c ? o.D : o.H, k = c ? W / 2 : 0, y = (v) => H - v - k;
@@ -795,13 +801,13 @@ function tplAnchor(t, pitch) {
 function addTemplate(t, where, lock) { const m = putTemplate(t, where, lock); commit(); view.home(); toast(m); }
 function putTemplate(t, where, lock, o2 = {}) {
   const d = SK.template(t.id), T = o2.T || tplT(t); let plane = { kind: 'origin', p: 'XY' }; if (where !== 'flat') { const [h, w] = tplAnchor(t, lock.dims.pitch); plane = { kind: 'plane', id: `${lock.id}_${where}_${w}`, at: [-h.x, -h.y] }; }
-  if (o2.plane) plane = o2.plane; if (t.cyl) return putCylinder(t, plane);
+  if (o2.plane) plane = o2.plane; if (t.cyl) return putCylinder(t, plane, o2.dz ?? (where === 'flat' ? 0 : cylShift(lock.T)));
   const o = o2.rimH && t.outline.rim ? { ...t.outline, rim: { ...t.outline.rim, h: o2.rimH } } : t.outline, sd = t.screwD || 4, sc = t.screwCsk || 6, scr = o.type === 'circle' || t.screws === false ? [] : t.screwPos || [[10, o.H - 10], [o.W - 10, o.H - 10], [10, 10], [o.W - 10, 10]];
-  const rs = regionsOf(d).filter((r) => !r.text), hole = (t.features || []).filter((f) => !['quad', 'pair', 'mark'].includes(f.type)), pick = [rs.filter((r) => !hole.some((f) => inRegion(r, f.x, f.y))).reduce((a, b) => (b.area > a.area ? b : a)), ...scr.map(([x, y]) => rs.find((r) => inRegion(r, x + (sd + sc) / 4, y))).filter(Boolean)];
+  const rs = regionsOf(d).filter((r) => !r.text), rim = o.rim && rs.find((q) => (o.type === 'circle' ? inRegion(q, 0, o.D / 2 - o.rim.w / 2) : inRegion(q, o.W / 2, o.rim.w / 2))), hole = (t.features || []).filter((f) => !['quad', 'pair', 'mark'].includes(f.type)), pick = [rs.filter((r) => !hole.some((f) => inRegion(r, f.x, f.y)) && r !== rim).reduce((a, b) => (b.area > a.area ? b : a)), ...scr.map(([x, y]) => rs.find((r) => inRegion(r, x + (sd + sc) / 4, y))).filter(Boolean)];
   const sk = insert({ type: 'sketch', name: t.name, plane, doc: d }); D.vis[sk.id] = false;
   const ex = insert({ type: 'extrude', name: '板 ' + sk.name, profiles: [...new Set(pick)].map((r) => ({ sk: sk.id, ents: r.ents, pt: r.pt })), mode: 'one', all: false, dist: T, dist2: 0, op: 'new', tpl: t.id }); D.names['b' + ex.id] = sk.name;
   if (o.rim) {   // 縁: 外周と内側の線の間を、扉から離れる向きに高くする（ほかのボディにはくっつけない）
-    const r = rs.find((q) => (o.type === 'circle' ? inRegion(q, 0, o.D / 2 - o.rim.w / 2) : inRegion(q, o.W / 2, o.rim.w / 2))); if (o.rim.h > T) D.feats.find((f) => f.id === ex.id).profiles.push({ sk: sk.id, ents: r.ents, pt: r.pt });   // 縁が低い品は、中央だけを高くする
+    const r = rim; if (o.rim.h > T) D.feats.find((f) => f.id === ex.id).profiles.push({ sk: sk.id, ents: r.ents, pt: r.pt });   // 縁が低い品は、中央だけを高くする
     const skip = [...K.runHistory(D.feats)[D.feats.indexOf(ex)].state.bodies.keys()].filter((b) => b !== 'b' + ex.id);
     insert({ type: 'extrude', name: '縁 ' + sk.name, profiles: [{ sk: sk.id, ents: r.ents, pt: r.pt }], mode: 'one', all: false, dist: o.rim.h, dist2: 0, op: 'join', skip });
   }
@@ -854,7 +860,7 @@ function exportFile(kind, ids, title) {
   const data = kind === 'step' ? K.stepBlob(l) : (kind === 'stl' ? stlFile : mf3File)(l.map((x) => ({ name: x.name, color: x.own, ...K.printMesh(x.shape) }))); return { data, name: `${title}.${kind}` };
 }
 function exportDialog(pre) {
-  const ids = [...stateAt(end()).bodies.keys()]; if (!ids.length) { toast('書き出すボディがありません'); return; } const on = Array.isArray(pre) ? pre : ids.filter((b) => visible(b) && !/_door$/.test(b));
+  const ids = [...stateAt(end()).bodies.keys()]; if (!ids.length) { toast('書き出すボディがありません'); return; } const on = Array.isArray(pre) ? pre : ids.filter((b) => visible(b) && !/_door(_\d+)?$/.test(b));
   dlg.innerHTML = `<h3>書き出し</h3>${ids.map((b) => `<label class="row"><input type="checkbox" value="${b}" ${on.includes(b) ? 'checked' : ''}><span>${esc(bodyName(b))}</span></label>`).join('')}<label class="row xname"><span>ファイル名</span><input type="text" id="xname" autocomplete="off"></label><p class="note">STL・3MF は 3D プリント用（mm、曲面の誤差 0.01mm）。STEP は Fusion などで続きを編集する用です。向きは画面のままなので、印刷の向きはスライサーで変えてください。</p><div class="btns"><button class="cancel">閉じる</button><button data-x="step">STEP</button><button data-x="stl">STL</button><button class="primary" data-x="3mf">3MF</button></div>`;
   const inp = $('xname'), picks = () => [...dlg.querySelectorAll('input:checked')].map((i) => i.value), key = () => D.uid + '|' + picks().join(); let typed = false;
   const fill = () => { if (!typed) inp.value = expNames.get(key()) || autoName(picks()); }; fill(); inp.addEventListener('input', () => { typed = true; }); for (const c of dlg.querySelectorAll('input[type=checkbox]')) c.addEventListener('change', fill);
@@ -890,7 +896,7 @@ function openFit(add) {
   for (const [id, s] of st.bodies) {
     const bf = bodyFeat(id); if (bf?.type === 'lockset') continue;
     const tpl = tplOf(id), t = tpl && TPL.find((x) => x.id === tpl), pl = bf?.profiles && feat(bf.profiles[0]?.sk)?.plane;
-    if (t?.cyl && L && pl?.kind === 'plane' && String(pl.id).startsWith(L.id + '_')) { if (visible(id)) cyls.push({ id, tpl, face: String(pl.id).split('_')[1] }); continue; }
+    if (t?.cyl && L && pl?.kind === 'plane' && String(pl.id).startsWith(L.id + '_')) { if (visible(id)) cyls.push({ id, tpl, face: String(pl.id).split('_')[1], lift: +(Math.abs(K.poseOf(st, id).o[1]) - L.T / 2).toFixed(4), dz: bf.dz || 0 }); continue; }
     try {
       const { mesh, ...p } = K.platePart(s); parts.push({ id, name: bodyName(id), color: colorOf(id), ...(tpl && { tpl }), ...p, ...(mesh && { mesh: { pos: toB64(mesh.pos), tri: toB64(mesh.tri) } }) });
       if (L && visible(id) && Math.abs(p.dir[1]) > 0.99999) { const bb = K.shapeInfo(s).bb, g = L.side === 'L' ? -1 : 1, x = [bb[0][0] * g, bb[1][0] * g].sort((a, b) => a - b); if (x[0] < 0 && x[1] > -(L.bs + L.dims.back + 65) && bb[0][2] < L.dims.frontTop + 60 && bb[1][2] > -L.dims.frontBottom - 60) on.push({ p: parts.at(-1), y: [bb[0][1], bb[1][1]] }); }
@@ -911,18 +917,18 @@ function takeFit() {
   const before = JSON.stringify(D), names = D.names, bbOf = (st, b) => { const s = st.bodies.get(b); return s && K.shapeInfo(s).bb; }, old = mine ? stateAt(end()) : K.emptyState(), T0 = L?.T;
   const set = { cid: q.case.id, door: q.door.on, T: q.door.T, bs: q.door.bs, side: q.door.side, dims: q.case.dims, prov: q.case.prov || [] };
   if (L) Object.assign(L, clone(set)); else { L = insert({ type: 'lockset', name: '扉・錠1', ...clone(set) }); D.name = `${caseBy(L.cid).name} の取付`; }
-  const g = L.side === 'L' ? -1 : 1, planeAt = (it) => { const w = it.w, s = it.face === 'in' ? -1 : 1; return { kind: 'plane', id: `${L.id}_${it.face}_${w}`, at: [+(s * (it.o[0] + L.bs * g)).toFixed(4), +(it.o[1] - (w === 'cyl' ? L.dims.pitch : 0)).toFixed(4)] }; };
+  const g = L.side === 'L' ? -1 : 1, planeAt = (it) => { const w = it.w, s = it.face === 'in' ? -1 : 1; return { kind: 'plane', id: `${L.id}_${it.face}_${w}`, at: [+(s * (it.o[0] + L.bs * g)).toFixed(4), +(it.o[1] - (w === 'cyl' ? L.dims.pitch : 0)).toFixed(4)], ...(it.lift && { off: it.lift }) }; };   // lift = 下の板の厚み
   // そのままの板: 錠を替えると、合わせた穴と一緒に動くことがある。最後の位置との差だけ動かす
   const run = K.runHistory(D.feats), now = run[Math.max(0, end() - 1)]?.state;
   for (const it of q.items.filter((x) => x.k === 'keep')) {
     if (!it.on) { D.vis[it.id] = false; continue; } const a = bbOf(old, it.id), b = now && bbOf(now, it.id); if (!a || !b) { miss.push(names[it.id] || it.id); continue; }
-    const dT = (L.T - T0) / 2 * (it.face === 'out' ? -1 : 1), d = [a[0][0] + it.o[0] - b[0][0], a[0][1] + dT - b[0][1], a[0][2] + it.o[1] - b[0][2]].map((v) => +v.toFixed(4)); if (it.cyl) d[1] = 0;
+    const dT = (L.T - T0) / 2 * (it.face === 'out' ? -1 : 1), d = [a[0][0] + it.o[0] - b[0][0], a[0][1] + dT + (it.dl || 0) * (it.face === 'out' ? -1 : 1) - b[0][1], a[0][2] + it.o[1] - b[0][2]].map((v) => +v.toFixed(4)); if (it.cyl) d[1] = 0;
     if (d.some((v) => Math.abs(v) > 1e-3)) insert({ type: 'move', name: '移動 ' + bodyName(it.id), bodies: [it.id], d, rot: [0, 0, 0], copy: false });
   }
   const gone = q.gone.filter((b) => old.bodies.has(b)); if (gone.length) insert({ type: 'remove', name: '取り外し', bodies: gone });
   let n = 0;
   for (const it of q.items) {
-    if (it.k === 'tpl') { const t = TPL.find((x) => x.id === it.tpl); if (t) { putTemplate(t, it.face, L, { T: it.t, rimH: it.rimH, plane: planeAt(it) }); n++; } else miss.push(it.name); }
+    if (it.k === 'tpl') { const t = TPL.find((x) => x.id === it.tpl); if (t) { putTemplate(t, it.face, L, { T: it.t, rimH: it.rimH, plane: planeAt(it), dz: cylShift(L.T, it.lift) }); n++; } else miss.push(it.name); }
     if (it.k === 'shape') { if (putShape(it, planeAt(it))) n++; else miss.push(it.name); }
   }
   if (JSON.stringify(D) === before) { toast('3D の画面と同じ組み合わせなので、変わった所はありません'); return true; }

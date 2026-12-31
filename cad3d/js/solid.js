@@ -76,5 +76,6 @@ export function profileSection(profile) {
 export function circleSection(x, y, d) { return T(T(CS.circle(d / 2, 96)).translate([x, y])); }
 // 円のうち板にかぶっている割合（0〜1）
 export function coverRatio(sec, x, y, d) { const c = circleSection(x, y, d); return T(sec.intersect(c)).area() / c.area(); }
-// 円のうち、板か、ほかの円（新しい錠の穴・座の下）に隠れる割合（0〜1）。discs = [[x, y, d], …]
-export function hiddenRatio(sec, x, y, d, discs) { const c = circleSection(x, y, d), u = discs.length ? T(CS.union([sec, ...discs.map((q) => circleSection(...q))])) : sec; return T(u.intersect(c)).area() / c.area(); }
+export const moveSection = (s, x, y) => T(s.translate([x, y])), joinSections = (l) => (l.length === 1 ? l[0] : T(CS.union(l)));
+// 円（か、ほかの形の穴 shape）のうち、板か、ほかの円（新しい錠の穴・座の下）に隠れる割合（0〜1）。discs = [[x, y, d], …]
+export function hiddenRatio(sec, x, y, d, discs, shape) { const c = shape || circleSection(x, y, d), u = discs.length ? T(CS.union([sec, ...discs.map((q) => circleSection(...q))])) : sec; return T(u.intersect(c)).area() / c.area(); }

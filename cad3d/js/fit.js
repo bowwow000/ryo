@@ -68,7 +68,7 @@ function autoAlign(s, p) {
 }
 // 「錠の交換」から渡された内容 → 組み合わせ。板の位置は、扉の先端・ハンドルの高さから見た左下の角（外から見た向き）
 function fromKokan(k) {
-  const id = k.neu === 'caseAU' ? 'miwaAU' : k.neu, c = caseStart(id, k.bs), s = { v: 1, seq: 1, au3: 1, door: { on: true, T: k.T, bs: k.bs, side: k.dir > 0 ? 'L' : 'R', old: k.old }, case: { on: true, id, dims: c.dims, prov: c.prov }, plates: [], section: { on: false, axis: 'x', pos: k.dir * k.bs, flip: false } };
+  const id = k.neu === 'caseAU' ? 'miwaAU' : k.neu, c = caseStart(id, k.bs), s = { v: 1, seq: 1, au3: 1, door: { on: true, T: k.T, bs: k.bs, side: k.dir > 0 ? 'L' : 'R', old: k.old, ...(k.oldEx?.length && { oldEx: k.oldEx }) }, case: { on: true, id, dims: c.dims, prov: c.prov }, plates: [], section: { on: false, axis: 'x', pos: k.dir * k.bs, flip: false } };
   for (const q of k.plates) {
     const base = q.tpl ? fromTemplate(q.tpl) : { name: q.name, src: 'x', profile: P.templateProfile(q.t), t: q.thick, memo: '' }, b = P.profileBox(base.profile), mid = [(b.x0 + b.x1) / 2 + q.x, (b.y0 + b.y1) / 2 + q.y];
     if (q.face === 'in') { base.profile = P.flipProfile(base.profile); if (base.rim) base.rim = { ...base.rim, profile: P.flipProfile(base.rim.profile), ...(base.rim.core && { core: P.flipProfile(base.rim.core) }) }; }   // 内側の板は、内から見ると左右が逆（縁も一緒に裏返す）
@@ -138,6 +138,7 @@ function applyLink() {
     } catch (e) { console.error(e); bad.push(q.name); }
   }
   for (const c of cyls) if (TPL.some((t) => t.id === c.tpl)) addPlate(st, { ...fromTemplate(c.tpl), body: { uid: src.uid, id: c.id } }, c.face);
+  { const up = lifts(); for (const p of st.plates) if (p.from?.uid === src.uid) p.from.up = up.get(p.id) || 0; }   // 入れたときの重なり。変わったときだけ、3D の側も動かす
   if (st.section.on && st.section.axis === 'x') secCenter();
   st.link = { uid: src.uid, sig }; commit();
   toast(`3D の画面の「${caseOf().name}」${has ? `と、扉に付いている板 ${on.length + cyls.length - bad.length} 個` : ''}を入れました${bad.length ? `。「${bad.join('」「')}」は入れられませんでした` : ''}（「戻る」で前の組み合わせに戻せます）`);
@@ -154,12 +155,12 @@ function place(p, o) {
 }
 // 「この組み合わせを 3D で編集」: 扉・錠と、扉に付けた板を 3D の画面に渡す（app.js の takeFit が受け取る）
 function send3D() {
-  const src = partsFrom3D(), mine = !!src?.lock && st.link?.uid === src.uid, items = [], miss = [], kept = new Set(), n = (v) => +v.toFixed(4);
+  const src = partsFrom3D(), mine = !!src?.lock && st.link?.uid === src.uid, items = [], miss = [], kept = new Set(), n = (v) => +v.toFixed(4), up = lifts();
   const shapesOf = (l) => (l.circle ? [{ type: 'circle', c: { x: l.circle.x, y: l.circle.y }, r: l.circle.r }] : l.segs.map((g) => (!g.c ? { type: 'line', a: g.a, b: g.b } : { type: 'arc', c: g.c, r: g.r, a0: G.ang(G.sub(g.s > 0 ? g.a : g.b, g.c)), a1: G.ang(G.sub(g.s > 0 ? g.b : g.a, g.c)) })));
   for (const p of st.plates) {
-    if (p.face === 'free') continue; const f = plateFrame(p, 0), o = [n(f.o[0]), n(f.o[1])], ref = p.from || p.body, id = ref?.id, there = mine && ref?.uid === src.uid && !kept.has(id) && (p.body ? src.cyls.some((c) => c.id === id && c.face === p.face) : src.parts.some((q) => q.id === id && q.on) && fromKey(p) === p.from.k);
-    if (there) { kept.add(id); const o0 = p.cyl ? [levX(), hasCyl(caseOf()) ? st.case.dims.pitch : 0] : [0, 0]; items.push({ k: 'keep', id, on: p.on, face: p.face, cyl: !!p.cyl, o: [n(o[0] - o0[0]), n(o[1] - o0[1])] }); continue; }
-    if (!p.on) continue; const it = { face: p.face, o, name: p.name, t: p.t, w: p.cyl || p.align === 'cyl' || !hasLev(caseOf()) ? 'cyl' : 'lev' };
+    if (p.face === 'free') continue; const f = plateFrame(p, 0), lift = n(up.get(p.id) || 0), o = [n(f.o[0]), n(f.o[1])], ref = p.from || p.body, id = ref?.id, there = mine && ref?.uid === src.uid && !kept.has(id) && (p.body ? src.cyls.some((c) => c.id === id && c.face === p.face && (!p.on || (Math.abs(c.lift - lift) < 1e-3 && Math.abs(c.dz - (20 - st.door.T / 2 - lift)) < 1e-3))) : src.parts.some((q) => q.id === id && q.on) && fromKey(p) === p.from.k);
+    if (there) { kept.add(id); const o0 = p.cyl ? [levX(), hasCyl(caseOf()) ? st.case.dims.pitch : 0] : [0, 0]; items.push({ k: 'keep', id, on: p.on, face: p.face, cyl: !!p.cyl, o: [n(o[0] - o0[0]), n(o[1] - o0[1])], ...(!p.cyl && p.from.up !== undefined && { dl: n(lift - p.from.up) }) }); continue; }
+    if (!p.on) continue; const it = { face: p.face, o, lift, name: p.name, t: p.t, w: p.cyl || p.align === 'cyl' || !hasLev(caseOf()) ? 'cyl' : 'lev' };
     if (!p.from && TPL.some((t) => t.id === p.src)) items.push({ ...it, k: 'tpl', tpl: p.src, rimH: p.rim?.h });
     else if (p.mesh) miss.push(p.name);
     else items.push({ ...it, k: 'shape', shapes: p.profile.flatMap((g) => [g.outer, ...g.holes.map((h) => h.loop)].flatMap(shapesOf)), rings: p.profile.map((g) => ({ outer: P.loopPts(g.outer), holes: g.holes.map((h) => P.loopPts(h.loop)) })), csk: p.profile.flatMap((g) => g.holes.filter((h) => h.csk && h.loop.circle).map((h) => ({ x: h.loop.circle.x, y: h.loop.circle.y, d: h.loop.circle.r * 2, D: h.csk }))) });
@@ -203,7 +204,7 @@ function casePrisms() {
   return [body('ケース', -d.bottom, d.top, d.thick, holes), front('フロント', -d.frontBottom, d.frontTop), ...(u ? [body('上のケース', u.y0, u.y1, u.t, []), front('上のフロント', u.f0, u.f1)] : [])];
 }
 function doorBox() {
-  const d = st.case.dims, bs = st.door.bs, c = caseOf(), ys = [-d.bottom, -d.frontBottom, d.top, d.frontTop, d.pitch, ...(c.upper ? [c.upper.f1] : []), ...extOf(c, d).flatMap((e) => (e.box ? [e.y, e.y + e.box[1]] : [e.y - (e.d || 0) / 2, e.y + (e.d || 0) / 2]))];
+  const d = st.case.dims, bs = st.door.bs, c = caseOf(), ys = [-d.bottom, -d.frontBottom, d.top, d.frontTop, d.pitch, ...(c.upper ? [c.upper.f1] : []), ...[...extOf(c, d), ...(st.door.oldEx || [])].flatMap((e) => (e.box ? [e.y, e.y + e.box[1]] : [e.y - (e.d || 0) / 2, e.y + (e.d || 0) / 2]))];
   return { x0: -(bs + Math.max(d.back, 0) + 65), y0: Math.min(...ys) - 60, y1: Math.max(...ys) + 60 };
 }
 function doorSolid() {
@@ -215,7 +216,7 @@ function doorSolid() {
   if (u) cuts.push(pocket(u.y0, u.y1, u.t), recess(u.f0, u.f1));
   if (hasCyl(C)) cuts.push(S.boreSolid(-bs, d.pitch, d.cylD, -h - 1, h + 1));
   if (hasLev(C)) cuts.push(chain ? cut(chain, lz) : S.boreSolid(-bs, 0, d.levD, ...lz));
-  for (const e of extOf(C, d)) { const z = zr(e.side), x = -bs + e.dx; cuts.push(e.chain ? cut(extLoop(e, -bs), z) : e.box ? S.boxSolid([x - e.box[0] / 2, e.y, z[0]], [x + e.box[0] / 2, e.y + e.box[1], z[1]]) : S.boreSolid(x, e.y, e.d, ...z)); }
+  for (const e of [...extOf(C, d).map((q) => ({ ...q, x: -bs + q.dx })), ...(st.door.oldEx || []).map((q) => ({ ...q, x: -q.x }))]) { const z = zr(e.side), x = e.x; cuts.push(e.chain ? cut(extLoop({ ...e, dx: 0 }, x), z) : e.box ? S.boxSolid([x - e.box[0] / 2, e.y, z[0]], [x + e.box[0] / 2, e.y + e.box[1], z[1]]) : S.boreSolid(x, e.y, e.d, ...z)); }
   cuts.push(...old.map((o) => S.boreSolid(-o.x, o.y, o.d, -h - 1, h + 1)));
   const s = S.cutSolid(S.boxSolid([b.x0, b.y0, -h], [0, b.y1, h]), cuts);
   return st.door.side === 'R' ? s : S.turnSolid(s);
@@ -229,6 +230,15 @@ function plateFrame(p, freeX, lift = 0) {
   const ty = p.align === 'cyl' ? st.case.dims.pitch : p.align === 'lev' ? 0 : st.case.dims.pitch / 2;
   const X = levX() + p.dx * sgn(), Y = ty + p.dy, h = st.door.T / 2 + lift;
   return p.face === 'out' ? { o: [X - f.x, Y - f.y, h], x: [1, 0, 0], y: [0, 1, 0] } : { o: [X + f.x, Y - f.y, -h], x: [-1, 0, 0], y: [0, 1, 0] };
+}
+// 同じ面で重なる板は、先の板の上に重ねる。シリンダーは板の上から付くので最後。板の id → 扉の面からの高さ
+function lifts() {
+  const laid = [], out = new Map();
+  for (const p of st.plates.filter((q) => q.on && q.face !== 'free').sort((a, b) => !!a.cyl - !!b.cyl)) {
+    const f = plateFrame(p, 0), b = P.profileBox(p.profile), xs = [b.x0, b.x1].map((x) => f.o[0] + f.x[0] * x).sort((a, c) => a - c), r = { face: p.face, x0: xs[0], x1: xs[1], y0: f.o[1] + b.y0, y1: f.o[1] + b.y1 };
+    const up = Math.max(0, ...laid.filter((q) => q.face === r.face && q.x0 < r.x1 && q.x1 > r.x0 && q.y0 < r.y1 && q.y1 > r.y0).map((q) => q.top)); laid.push({ ...r, top: up + topOf(p) }); out.set(p.id, up);
+  }
+  return out;
 }
 const topOf = (p) => Math.max(p.t, p.rim ? p.rim.h : 0);   // 板のいちばん高い所
 function buildBodies() {
@@ -249,15 +259,10 @@ function buildBodies() {
     push({ key: 'case', name: caseOf().name + ' ケース', color: '#5f7fa8', opacity: 1, prisms: pr, solid: S.unionSolids(pr.map(S.prismSolid)), marks: pr.flatMap((q) => pts(P.profileMarks(q.profile).corners, q.frame, q.t)) });
   }
   let fx = (st.door.side === 'R' ? 0 : -doorBox().x0) + 60;
-  const laid = [];   // 同じ面で重なる板は、先の板の上に重ねる
+  const ups = lifts();
   st.plates.map((p, i) => ({ p, i })).sort((a, b) => !!a.p.cyl - !!b.p.cyl).forEach(({ p, i }) => {   // シリンダーは板の上から付くので最後
     if (!p.on) return;
-    let frame = plateFrame(p, fx), up = 0;
-    if (p.face !== 'free') {
-      const b = P.profileBox(p.profile), xs = [b.x0, b.x1].map((x) => frame.o[0] + frame.x[0] * x).sort((a, c) => a - c), r = { face: p.face, x0: xs[0], x1: xs[1], y0: frame.o[1] + b.y0, y1: frame.o[1] + b.y1 };
-      const lift = Math.max(0, ...laid.filter((q) => q.face === r.face && q.x0 < r.x1 && q.x1 > r.x0 && q.y0 < r.y1 && q.y1 > r.y0).map((q) => q.top));
-      laid.push({ ...r, top: lift + topOf(p) }); if (lift) frame = plateFrame(p, fx, lift); up = lift;
-    }
+    const up = ups.get(p.id) || 0, frame = plateFrame(p, fx, up);
     if (p.cyl) {   // つばは扉か板の面に当たり、本体はケースに対して決まった位置
       const dz = p.face === 'free' ? 0 : 20 - st.door.T / 2 - up, h = cylinderHalf(p.cyl), q = [[0, h.top + dz, '頭の中心'], [0, h.bot + dz, '本体の先']], bx = P.profileBox(p.profile);
       push({ key: 'p' + p.id, name: p.name, color: COLORS[i % COLORS.length], opacity: 1, cyl: { up, dz, h }, prisms: [{ name: p.name, profile: p.profile, t: p.cyl.ring.h, frame }], solid: S.cylinderBody(p.cyl, frame, dz), marks: q.map(([x, z, label]) => ({ p: S.framePt(frame, [x, 0, z]), label })) });
@@ -328,11 +333,12 @@ function setCase(id) {
   commit(); setView('iso'); toast(`${c.name} ケースに替えました${bs !== old ? `（バックセットは ${bs}）` : ''}`);
 }
 function runChecks(bodies) {
-  const out = [], add = (k, s) => out.push({ k, s }), d = st.case.dims, D = st.door, n = (v) => fmtNum(v, 1);
+  const out = [], add = (k, s) => out.push({ k, s }), d = st.case.dims, D = st.door, n = (v) => fmtNum(v, 1), u = caseOf().upper;
+  const cs = [{ nm: u ? '下のケース' : 'ケース', y0: -d.bottom, y1: d.top, t: d.thick }, ...(u ? [{ nm: '上のケース', y0: u.y0, y1: u.y1, t: u.t }] : [])];   // ケースが上下 2 つの錠もある
   if (D.on && st.case.on) {
-    const wall = (D.T - d.thick) / 2;
-    if (d.thick >= D.T || d.frontW > D.T) add('bad', `扉の厚み ${n(D.T)} に、ケース（厚み ${n(d.thick)}・フロント幅 ${n(d.frontW)}）が収まりません`);
-    else add('info', `ケースの両側に残る扉の厚み: ${n(wall)} mm ずつ`);
+    const t = Math.max(...cs.map((c) => c.t)), wall = (c) => n((D.T - c.t) / 2);
+    if (t >= D.T || d.frontW > D.T) add('bad', `扉の厚み ${n(D.T)} に、${cs.find((c) => c.t === t).nm}（厚み ${n(t)}・フロント幅 ${n(d.frontW)}）が収まりません`);
+    else add('info', cs.length > 1 && cs[0].t !== cs[1].t ? `ケースの両側に残る扉の厚み: ${cs.map((c) => `${c.nm} ${wall(c)} mm`).join('、')} ずつ` : `ケースの両側に残る扉の厚み: ${wall(cs[0])} mm ずつ`);
   }
   const targets = st.case.on ? axisTargets().map((t) => ({ ...t, x: levX() })) : [];
   for (const p of st.plates) {
@@ -364,15 +370,21 @@ function runChecks(bodies) {
     }
     // 3 mm² より小さいすき間は「見える」に数えない。前の穴のうち、新しい錠の穴と、ハンドルの座のねじの間に重なる所は、もう穴なので「見える」に数えない（2D 版と同じ）
     const under = !st.case.on ? [] : [...targets.map((t) => [...loc(t.x, t.y), t.label === 'ハンドルの角芯' ? d.levD / Math.SQRT2 + 2 : t.label === 'ハンドル穴' && caseOf().lev?.type === 'eye' && levChain(caseOf().id, d, 0, 0) ? caseOf().lev.p + caseOf().lev.r * 2 + 2 : t.d + 2]), ...extOf(caseOf(), d).filter((e) => e.d && (!e.side || e.side === p.face)).flatMap((e) => [[...loc(levX() + e.dx * sgn(), e.y), e.d + 2], ...(e.y === 0 && e.dx > 0 ? [[...loc(levX(), 0), e.dx * 2 + e.d + 2]] : [])])];
-    for (const o of D.old) {
-      const q = loc(-o.x * sgn(), o.y), r = S.hiddenRatio(sec, q[0], q[1], o.d, under);
-      if (r > 0.998 || (1 - r) * Math.PI * o.d * o.d / 4 < 3) add('ok', `${nm}: 前の穴 φ${n(o.d)} は隠れる${under.length && S.coverRatio(sec, q[0], q[1], o.d) <= 0.998 ? '（新しい錠の穴に重なる所を除く）' : ''}`); else add('warn', `${nm}: 前の穴 φ${n(o.d)} が見える（隠れるのは ${Math.floor(r * 100)}%）`);
+    // 同じ面のほかの板で隠れる所も、隠れると数える（上下 2 枚に分けて付けたときなど）
+    const mates = bodies.filter((b) => b !== body && b.key[0] === 'p' && !b.cyl && st.plates.find((x) => 'p' + x.id === b.key).face === p.face), all = S.joinSections([sec, ...mates.map((b) => { const g = b.prisms[0].frame; return S.moveSection(S.profileSection(st.plates.find((x) => 'p' + x.id === b.key).profile), (g.o[0] - f.o[0]) * f.x[0], g.o[1] - f.o[1]); })]);
+    const see = (nm2, r, r2, ar, own) => { const ok = (v) => v > 0.998 || (1 - v) * ar < 3; if (ok(r)) add('ok', `${nm}: ${nm2}は隠れる${under.length && !own() ? '（新しい錠の穴に重なる所を除く）' : ''}`); else if (ok(r2)) add('ok', `${nm}: ${nm2}は、ほかの板と合わせて隠れる`); else add('warn', `${nm}: ${nm2}が見える（隠れるのは ${Math.floor(r2 * 100)}%）`); };
+    for (const o of D.old) { const q = loc(-o.x * sgn(), o.y); see(`前の穴 φ${n(o.d)} `, S.hiddenRatio(sec, q[0], q[1], o.d, under), S.hiddenRatio(all, q[0], q[1], o.d, under), Math.PI * o.d * o.d / 4, () => S.coverRatio(sec, q[0], q[1], o.d) > 0.998); }
+    for (const o of D.oldEx || []) {   // 四角い穴・長穴（左右対称なので、先端の向きで形は変わらない）
+      if (o.side && o.side !== p.face) continue; const q = loc(-o.x * sgn(), o.y), lp = o.box ? P.rectLoop(q[0] - o.box[0] / 2, q[1], q[0] + o.box[0] / 2, q[1] + o.box[1]) : { segs: extLoop({ ...o, dx: 0, y: q[1] }, q[0]) }, s = S.profileSection([{ outer: lp, holes: [] }]);
+      see(o.box ? `前の四角い穴 ${n(o.box[0])}×${n(o.box[1])} ` : o.chain.type === 'pill' ? `前の長穴 ${n(o.chain.w)}×${n(o.chain.h)} ` : `前のひし形の穴 `, S.hiddenRatio(sec, 0, 0, 0, under, s), S.hiddenRatio(all, 0, 0, 0, under, s), s.area(), () => S.hiddenRatio(sec, 0, 0, 0, [], s) > 0.998);
     }
     const xs = [box.x0, box.x1].map((x) => (f.o[0] + f.x[0] * x) * sgn()), over = Math.max(...xs);
     if (over > 0.01) add('bad', `${nm}: 扉の先端から ${n(over)} mm はみ出す`); else add('info', `${nm}: 扉の先端まで ${n(-over)} mm`);
     if (st.case.on) {
-      const hit = P.profileMarks(p.profile).holes.filter((h) => h.csk).filter((h) => { const w = S.framePt(f, [h.x, h.y, 0]), x = w[0] * sgn(), r = h.d / 2; return x + r > -(D.bs + d.back) && x - r < 0 && w[1] + r > -d.bottom && w[1] - r < d.top; });
-      if (hit.length) add('warn', `${nm}: ビス ${hit.length} 本がケースの上。扉に入る長さは ${n((D.T - d.thick) / 2)} mm まで`);
+      for (const c of cs) {
+        const hit = P.profileMarks(p.profile).holes.filter((h) => h.csk).filter((h) => { const w = S.framePt(f, [h.x, h.y, 0]), x = w[0] * sgn(), r = h.d / 2; return x + r > -(D.bs + d.back) && x - r < 0 && w[1] + r > c.y0 && w[1] - r < c.y1; });
+        if (hit.length) add('warn', `${nm}: ビス ${hit.length} 本が${c.nm}の上。扉に入る長さは ${n((D.T - c.t) / 2)} mm まで`);
+      }
     }
   }
   return out;
