@@ -8,7 +8,7 @@ import { ls, lsJson, SUBS, sleep, JSON_HDR, offlineErr as offErr, NeedLogin, ran
 const NAME = 'Dropbox';
 const offlineErr = () => offErr(NAME);
 // Dropbox に登録したアプリの「App key」（公開してよい番号。App secret は入れない）
-const APP_KEY = '';
+const APP_KEY = 'rbv8y73unowt0kw';
 // 開発・テスト用の差し替え（通常は使わない）
 const clientId = ls.get('genba.dev.dropboxKey') || APP_KEY;
 const AUTH = 'https://www.dropbox.com/oauth2/authorize';
