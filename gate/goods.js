@@ -2,7 +2,7 @@
 // 金額は入れない。外のサービスにもつながない（2026/12/30 利用者の希望）。
 //   扉の goods = [{ u 印, id 一覧の品（自分で書いた品は空）, m メーカー, n 品名, code 品番, bs バックセット, col 色・仕上げなど, k 数 }]
 //   品名は選んだときのものを写して持つ。一覧（goods-data.js）から品がなくなっても、名前は残る。
-//   左右の勝手は商品には持たない。扉の開く向き（施工で変わる扉は、変更後）をそのまま使う。同じことを 2 回選ぶと食い違うため。
+//   左右の勝手は商品には持たない。扉の開く向き（施工で変わる扉は、施工後）をそのまま使う。同じことを 2 回選ぶと食い違うため。
 import { GOODS } from './goods-data.js';
 import { swingList, swingOf, swingAfter, swingSvg } from './swing.js';
 
@@ -15,6 +15,12 @@ const spec = (g) => [g.bs && `BS${g.bs}`, g.col].filter(Boolean).join('　');
 export const goodsText = (it) => goodsOf(it).map((g) => `${[goodName(g), spec(g)].filter(Boolean).join(' ')} ×${g.k}`).join('、');
 const hand = (g) => (BY.get(g.id)?.tab ?? 0) === 0;   // 向きを出す品: 錠ケースと、自分で書いた品
 const swingFor = (it) => swingAfter(it) || it;        // 商品に使う向き
+// 錠の名前（例「MIWA AL4M」）から、その錠にある BS。一覧にない錠は空。ALV は形ごとに分かれているので、全部を合わせる
+export function lockSets(lock) {
+  const [, mk, c] = /^(\S+) (.+)$/.exec(lock || '') || [];
+  if (!c) return [];
+  return [...new Set(LIST.filter((g) => g.tab === 0 && g.maker === mk && (g.name.startsWith(`${c} ケース`) || (c === 'ALV' && /^ALV/.test(g.name)))).flatMap((g) => g.sets))].sort((a, b) => a - b).map(String);
+}
 const useOf = (g) => BY.get(g.id)?.use || '';
 
 const pic = (id, cls = '') => {
@@ -56,7 +62,7 @@ export function goodsSheet(it, u, x, h) {
   const swing = () => {
     const w = swingFor(it), cur = swingOf(w), l = swingList(it);
     if (!l.length) return it.openType ? '' : '<div class="fld full"><span>扉の開く向き</span><small>扉の「情報」で「開き方」を選ぶと、ここで向きを図で選べます</small></div>';
-    return `<div class="fld full"><span>扉の開く向き${swingAfter(it) ? '（変更後）' : ''}</span>${cur && !S.swing ? `<div class="g-swing">${swingSvg(cur)}<button type="button" class="btn sm" data-swopen>変える</button></div>`
+    return `<div class="fld full"><span>扉の開く向き${swingAfter(it) ? '（施工後）' : ''}</span>${cur && !S.swing ? `<div class="g-swing">${swingSvg(cur)}<button type="button" class="btn sm" data-swopen>変える</button></div>`
       : `<div class="swings">${l.map((o) => `<button type="button" class="swing ${o === cur ? 'on' : ''}" data-sw="${o.v}" aria-pressed="${o === cur}">${swingSvg(o)}</button>`).join('')}</div>`}</div>`;
   };
   const draw = () => {

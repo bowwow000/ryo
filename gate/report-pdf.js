@@ -251,13 +251,13 @@ function drawList(pg, rows, deps) {
     { label: '符号', w: 46 }, { label: '室名・場所', w: 76 }, { label: '種別', w: 28, align: 'center' },
     { label: '開き方', w: 40, align: 'center' }, { label: 'W', w: 30, align: 'right' }, { label: 'H', w: 30, align: 'right' },
     { label: '扉厚', w: 28, align: 'right' }, { label: '防火', w: 42, align: 'center' }, { label: 'メーカー・品番', w: 78 }, { label: 'BS', w: 24, align: 'right' },
-    { label: '変更予定', w: 73 }, { label: '状態', w: 44, align: 'center' },
+    { label: '取り付ける錠', w: 73 }, { label: '状態', w: 44, align: 'center' },
   ];
   table(pg.ctx, M, TOP, cols, rows.map((it) => {
     const st = deps.statusOf(it.status);
     return [
       { text: it.code || '(符号なし)', bold: true }, it.room, it.kind, it.openType, it.w, it.h, it.t,
-      it.fire && it.fire !== 'なし' ? it.fire : (it.fire || ''), [it.maker, it.model].filter(Boolean).join(' '), it.bs, it.newLock || '',
+      it.fire && it.fire !== 'なし' ? it.fire : (it.fire || ''), [it.maker, it.model].filter(Boolean).join(' '), it.bs, [it.newLock && it.newWork === '追加' && '追加', it.newLock].filter(Boolean).join(' '),
       { text: st.label, color: st.v === 'todo' ? '#555' : st.color },
     ];
   }), { rowH: 20, headH: 20, size: 8.5 });
@@ -395,8 +395,8 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
     ['種別 / 開き方', [[it.kind, it.openType].filter(Boolean).join(' / '), sw?.text].filter(Boolean).join('\n'), 3, sw],
     // 機器や開く向きの図があるときは、メモの場所がせまくならないように、寸法と防火を 1 行にする
     ...(it._links || sw || aft ? [['寸法 / 防火', [dims, it.fire && (it.fire === 'なし' ? '防火なし' : it.fire)].filter(Boolean).join(' / ')], ...(it._links ? [['この扉の機器', it._links]] : [])] : [['寸法 (mm)', dims], ['防火', it.fire]]),
-    ['メーカー・品番', [mm, it.bs && `BS${it.bs}`].filter(Boolean).join(' / ')],
-    ['変更予定', [aft && `開く向きを変更：${aft.text}`, [it.newLock, it.newBs && (it.newBs === '同じ' ? 'BS 同じ' : `BS${it.newBs}`), it.newNote].filter(Boolean).join(' / ')].filter(Boolean).join('\n'), aft ? 4 : 1, aft],
+    [it.newWork === '追加' ? '既存錠（残す）' : 'メーカー・品番', [mm, it.bs && `BS${it.bs}`].filter(Boolean).join(' / ')],
+    [deps.newWord(it), [aft && `開く向きを変更：${aft.text}`, [it.newLock, deps.newBsText(it) && `BS${deps.newBsText(it)}`, it.newNote].filter(Boolean).join(' / ')].filter(Boolean).join('\n'), aft ? 4 : 1, aft],
     ['その他金物', it.otherHw],
     // 使う商品（入れてある扉だけ）。1 品 1 行で、入りきらない分は「…」
     ...(it._goods ? [['使う商品', it._goods.replace(/、/g, '\n'), aft ? 2 : 3]] : []),

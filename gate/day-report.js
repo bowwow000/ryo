@@ -37,17 +37,20 @@ function daysOf(items, photos, x) {
 
 const nameOf = (e, x) => [e.it ? e.it.code || x.noCode(e.it) : `${e.logs[0]?.ofCode || '(符号なし)'}（消した${e.logs[0]?.ofDev ? '機器' : '扉'}）`, e.it?.room].filter(Boolean).join('　');
 const SAME = '同じ品番で交換', FREE = 'その他（品番・メモに記入）';
-// 変更後の錠の名前。決まっていなければ空
+// 取り付ける錠の名前。決まっていなければ空
 function newLockText(it) {
   const now = [it.maker, it.model].filter(Boolean).join(' '), note = String(it.newNote || '').trim();
   const l = it.newLock === SAME ? now : it.newLock === FREE ? '' : it.newLock || '';
   return [l, note].filter(Boolean).join('　');
 }
-// 履歴がない扉の「したこと」の下書き。完了にした扉だけ、変更予定の錠から作る
+// 履歴がない扉の「したこと」の下書き。完了にした扉だけ、取り付ける錠から作る
 function draftWork(it, x) {
   if (!it || !x.isDoor(it) || it.status !== 'done') return '';
   const to = newLockText(it), from = [it.maker, it.model].filter(Boolean).join(' ');
-  return !to ? '' : from && from !== to ? `錠を交換：${from} → ${to}` : `錠を交換：${to}`;
+  if (!to) return '';
+  if (it.newWork === '追加') return `錠を追加：${to}${from ? `（既存の ${from} はそのまま）` : ''}`;
+  if (it.newWork === '交換' || it.newLock === SAME || / 交換シリンダー$/.test(it.newLock || '')) return from && from !== to ? `錠を交換：${from} → ${to}` : `錠を交換：${to}`;
+  return `錠を取り付け：${to}`;   // 交換か追加かを選んでいない扉は、決めつけない
 }
 
 export async function dayReportDialog(p, x) {

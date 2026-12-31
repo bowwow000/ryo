@@ -2,7 +2,7 @@ import * as db from './db.js';
 import * as cloud from './cloud.js';
 import { makeReportPdf, NOTICE } from './report-pdf.js';
 import { dayReportDialog } from './day-report.js';
-import { goodsText, goodsCards, goodsSheet, goodsListSheet, ownGoods, goodsRows } from './goods.js';
+import { goodsText, lockSets, goodsCards, goodsSheet, goodsListSheet, ownGoods, goodsRows } from './goods.js';
 import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote } from './swing.js';
 
 // ============================================================
@@ -11,8 +11,8 @@ import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.48.2';
-const APP_AT = '202612310129';
+const APP_VER = '0.49.0';
+const APP_AT = '202612310210';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -30,7 +30,7 @@ const KINDS = ['扉', '窓', 'シャッター', '点検口', 'その他'];
 const OPEN_TYPES = ['片開き', '親子', '両開き', '片引き', '引違い', '引込み', '折戸', '自動ドア', 'その他'];
 const FIRE = ['なし', '防火設備', '特定防火設備'];
 // 錠前メーカー（ほかは手入力の値もそのまま残る）
-// 変更予定の錠（選ぶ）。[メーカー, [品番…]]。リストにないものは「その他」を選んで、品番・メモの欄に書く
+// 取り付ける錠（選ぶ）。[メーカー, [品番…]]。リストにないものは「その他」を選んで、品番・メモの欄に書く
 const NEW_LOCKS = [
   ['MIWA', ['LA', 'LAMA', 'LAF', 'LH', '6LH', 'DA', 'DAF', 'HM', 'BH', 'AL4M', 'ALN', 'AU', '6AU', 'U9 交換シリンダー', 'PR 交換シリンダー', 'TK5LT', 'ALV']],
   ['GOAL', ['LX', 'LG', 'HD', 'EM', 'EU', 'V-LX 交換シリンダー']],
@@ -51,6 +51,39 @@ async function photoBlob(ph, quiet) {
 const LOCK_MAKERS = ['MIWA', 'GOAL', 'SHOWA', 'ALPHA', 'WEST', 'KABA', 'NAGASAWA', 'その他'];
 
 // 項目（扉など）の入力欄。CSV・レポートもこの定義から作られる
+// 取り付ける錠の欄は、既存錠と入れ替える扉（交換）と、既存錠を残して足す扉（追加）の両方で使う。newWork = '' 未定 / 交換 / 追加
+const newWord = (i) => (i.newWork === '追加' ? '追加する錠' : i.newWork === '交換' ? '交換後の錠' : '取り付ける錠');
+const labelOf = (f, i) => (f.k === 'newLock' ? newWord(i) : f.k === 'newBs' ? `${newWord(i)}の BS` : f.k === 'newNote' ? `${newWord(i)}の品番・メモ` : f.k === 'newWork' ? '錠の工事' : f.label);
+// 取り付ける錠の BS。前の版で選んだ「同じ」は、保存した中身はそのままで、既存錠の BS の数値として読む
+const newBsText = (i) => (i.newBs === '同じ' ? String(i.bs || '').trim() || '既存と同じ' : i.newBs || '');
+const valOf = (f, i) => (f.k === 'newBs' ? newBsText(i) : f.k === 'newWork' && i[f.k] === '追加' ? '追加（既存錠は残す）' : i[f.k]);
+const bsNum = (v) => /^(\d+(?:\.\d+)?)\s*(?:mm)?$/i.exec(String(v ?? '').normalize('NFKC').trim())?.[1] || '';
+const BS_COMMON = ['38', '51', '64', '76', '100'];
+// 選んだ錠にある BS。sets = 商品の一覧でわかっている数値（わからなければ空）、keep = ケースを替えないので BS が変わらないもの
+function lockBs(lock) {
+  const keep = lock === '同じ品番で交換' || / 交換シリンダー$/.test(lock || '');
+  return { keep, sets: keep ? [] : lockSets(lock) };
+}
+// 錠を選んだときに、はじめから選んでおく BS: 既存錠と同じ数値がその錠にあれば、それ。なければ空（勝手に決めない）
+function defaultBs(lock, bs) {
+  const { keep, sets } = lockBs(lock), n = bsNum(bs);
+  return n && (keep || sets.includes(n)) ? n : '';
+}
+function newBsOptions(it) {
+  const { sets } = lockBs(it.newLock), v = it.newBs || '', n = bsNum(it.bs), same = v === '同じ', shown = newBsText(it);
+  const l = [...(sets.length ? sets : [...new Set([...BS_COMMON, ...(n ? [n] : [])])])];
+  if (shown && !l.includes(shown)) l.push(shown);
+  if (l.every((x) => bsNum(x))) l.sort((a, b) => a - b);
+  return `<option value=""></option>${l.map((o) => `<option value="${esc(same && o === shown ? v : o)}" ${o === shown ? 'selected' : ''}>${esc(o)}</option>`).join('')}<option value="__other">✎ 一覧にない（入力する）</option>`;
+}
+function newBsHint(it) {
+  if (!it.newLock) return '';
+  const { keep, sets } = lockBs(it.newLock), v = newBsText(it), n = bsNum(it.bs), l = sets.join('・');
+  if (keep) return '';
+  if (!sets.length) return v ? '' : 'この錠にある BS は登録がないので、数値を選んでください';
+  if (v) return sets.includes(bsNum(v)) ? '' : `この錠の BS は ${l} です。${v} でよいか確認してください`;
+  return n && !sets.includes(n) ? `既存錠と同じ BS ${n} は、この錠にありません。${l} から選んでください` : '';
+}
 const FIELDS = [
   { k: 'code', label: '符号', ph: '例: SD-1' },
   { k: 'kind', label: '種別', options: KINDS },
@@ -64,10 +97,11 @@ const FIELDS = [
   { k: 'maker', label: 'メーカー', options: LOCK_MAKERS, third: true, other: true },
   { k: 'model', label: '品番', ph: '例: U9LA-1', third: true },
   { k: 'bs', label: 'BS (mm)', ph: '例: 64', num: true, third: true },
-  { k: 'newLock', label: '変更予定の錠', groups: NEW_LOCKS, wide: true },
-  { k: 'newBs', label: '変更後 BS', options: ['51', '64', '76', '100', '同じ'], third: true, other: true },
-  { k: 'newSwing', label: '変更後の開く向き', swing: true },   // はじめは「変更なし」（空）。施工で向きが変わる扉だけ選ぶ
-  { k: 'newNote', label: '変更予定の品番・メモ', ph: '例: U9LA-1 シルバー、シリンダー同一キー', full: true },
+  { k: 'newWork', label: '錠の工事（追加 = 既存錠は残して、別の錠を足す）', seg: [['', '未定'], ['交換', '交換'], ['追加', '追加']] },   // CSV では右端
+  { k: 'newLock', label: '取り付ける錠', groups: NEW_LOCKS, wide: true },
+  { k: 'newBs', label: '取り付ける錠の BS', lockBs: true, third: true, other: true },
+  { k: 'newSwing', label: '施工後の開く向き', swing: true },   // はじめは「変更なし」（空）。施工で向きが変わる扉だけ選ぶ
+  { k: 'newNote', label: '取り付ける錠の品番・メモ', ph: '例: U9LA-1 シルバー、シリンダー同一キー', full: true },
   { k: 'otherHw', label: 'その他金物', ph: '例: ドアクローザー交換、ストライク調整', textarea: true, rows: 3 },
   { k: 'status', label: '状態', status: true },
   { k: 'note', label: 'メモ', textarea: true },
@@ -740,7 +774,7 @@ async function viewProject(id, tab, stale) {
     logs.forEach((l) => { const c = (logN[l.of] ??= { n: 0, open: 0 }); c.n++; if (logRes(l).v === 'open') c.open++; });
     let fs = '', ft = '';
     // 検索の対象: 入力欄の中身と、図面の名前・つながる扉（機器）の符号
-    const hay = new Map(items.map((i) => [i.id, [...fieldsOf(i).filter((f) => !f.check && !f.doors).map((f) => (f.status ? statusOf(i.status).label : f.swing ? swingWords(i, f.k) : i[f.k] ?? '')), dName[i.drawingId] || '', linkText(i, allItems), goodsText(i)].join('\n').toLowerCase()]));
+    const hay = new Map(items.map((i) => [i.id, [...fieldsOf(i).filter((f) => !f.check && !f.doors).map((f) => (f.status ? statusOf(i.status).label : f.swing ? swingWords(i, f.k) : valOf(f, i) ?? '')), dName[i.drawingId] || '', linkText(i, allItems), goodsText(i)].join('\n').toLowerCase()]));
     const render = () => {
       const q = $('#q').value.trim().toLowerCase();
       const list = items
@@ -1452,10 +1486,14 @@ function fieldHtml(f, it) {
       ${STATUSES.map((s) => `<label style="--c:${s.color}"><input type="radio" name="status" value="${s.v}" ${(v || 'todo') === s.v ? 'checked' : ''}><span>${s.label}</span></label>`).join('')}
     </div></div>`;
   }
+  if (f.seg) {
+    return `<div class="fld full"><span>${f.label}</span><div class="seg seg-3">${f.seg.map(([o, t]) => `<label style="--c:var(--accent)"><input type="radio" name="${f.k}" value="${o}" ${v === o ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></div>`;
+  }
+  if (f.lockBs) return `<label class="fld third"><span>BS (mm)</span><select name="${f.k}">${newBsOptions(it)}</select></label><small class="fld full bs-hint" data-bshint hidden></small>`;
   if (f.groups) {
     const all = f.groups.flatMap(([m, l]) => l.map((x) => (m === 'その他' ? x : `${m} ${x}`)));
     return `<label class="fld ${f.full ? 'full' : f.third ? 'third' : f.wide ? 'wide' : ''}"><span>${f.label}</span><select name="${f.k}">
-      <option value="">（変更なし・未定）</option>
+      <option value="">（なし・未定）</option>
       ${f.groups.map(([m, l]) => `<optgroup label="${esc(m)}">${l.map((x) => { const o = m === 'その他' ? x : `${m} ${x}`; return `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o)}</option>`; }).join('')}</optgroup>`).join('')}
       ${v && !all.includes(v) ? `<option selected>${esc(v)}</option>` : ''}
       <option value="__other">✎ 一覧にない（入力する）</option>
@@ -1784,6 +1822,7 @@ function itemPane(it, host, opt) {
   const setField = (f, v) => {
     const el = form.elements[f.k]; if (!el) return;
     if (f.check) el.checked = !!v; else if (f.status) el.value = v || 'todo'; else if (f.models) el.innerHTML = modelOptions(it);
+    else if (f.lockBs) return;   // renderNew で描き直す
     else if (el.tagName === 'SELECT') setSelect(el, String(v ?? '')); else el.value = v ?? '';
   };
   // 保存してある中身（cur）のうち、ほかの端末が変えた欄を、この画面にも入れる。この画面で直している最中の欄は、そのまま。入れたら true
@@ -1795,12 +1834,13 @@ function itemPane(it, host, opt) {
       if ((f && !eq(k, String(fd.get(k) ?? '').trim(), typeof snap[k] === 'string' ? snap[k].trim() : snap[k])) || !eq(k, it[k], snap[k])) continue;
       if (cur[k] === undefined) { delete it[k]; delete snap[k]; } else { it[k] = copy(cur[k]); snap[k] = copy(cur[k]); }
       if (f) setField(f, it[k]);
+      if (k === 'bs') bsWas = it.bs;
       if (k !== 'updatedAt') n++;
     }
     for (const k of Object.keys(cur)) if (k[0] === '_') it[k] = cur[k];
     if (n && host.isConnected) {
       if (dev) form.model.innerHTML = modelOptions(it);
-      renderSwing(); renderGoods();
+      renderSwing(); renderGoods(); renderNew();
       q('[data-upd]').textContent = fmtDate(it.updatedAt);
       const t = q('[data-title]'); if (t) t.textContent = name();
     }
@@ -1827,7 +1867,7 @@ function itemPane(it, host, opt) {
     const fd = new FormData(form);
     fields.forEach((f) => { if (!f.doors && !f.swing) it[f.k] = String(fd.get(f.k) ?? '').trim(); });
     if (dev && was !== `${it.kind}|${it.maker}`) form.model.innerHTML = modelOptions(it);
-    renderSwing();
+    renderSwing(); renderNew();
     it.updatedAt = Date.now();
     await write();
     if (host.isConnected) {
@@ -1836,6 +1876,30 @@ function itemPane(it, host, opt) {
     }
     opt.onSaved?.(it);
   };
+  // ---- 取り付ける錠: 見出しを「交換・追加」に合わせ、BS は選んだ錠にある数値だけを出す ----
+  const renderNew = () => {
+    if (!isDoor(it)) return;
+    for (const k of ['newLock', 'newNote']) form.elements[k].closest('.fld').querySelector('span').textContent = labelOf(fields.find((f) => f.k === k), it);
+    const same = [...form.elements.newLock.options].find((o) => o.value === '同じ品番で交換');
+    if (same) same.disabled = it.newWork === '追加' && !same.selected;
+    const h = newBsOptions(it), sel = form.elements.newBs;
+    if (renderNew.h !== h) { sel.innerHTML = h; renderNew.h = h; }
+    sel.value = it.newBs || '';
+    const t = newBsHint(it), box = q('[data-bshint]');
+    box.textContent = t; box.hidden = !t;
+  };
+  // 錠か既存錠の BS を変えたとき: 自分で選んだ別の数値がその錠にもあれば残し、それ以外は「既存錠と同じ数値」を選び直す
+  const pickBs = (k) => {
+    if (!isDoor(it) || (k !== 'newLock' && k !== 'bs')) return;
+    const lock = form.elements.newLock.value, bs = form.elements.bs.value, sel = form.elements.newBs, cur = sel.value;
+    if (lock === (it.newLock || '') && k === 'newLock') return;
+    const { sets } = lockBs(lock), own = cur && cur !== '同じ' && cur !== bsNum(bsWas);
+    const v = !lock ? (k === 'bs' ? cur : '') : own && (k === 'bs' || sets.includes(cur)) ? cur : defaultBs(lock, bs);
+    bsWas = bs;
+    setSelect(sel, v);
+  };
+  let bsWas = it.bs;
+  renderNew();
   // ---- 開く向き（図を押して選ぶ）。選んだあとは、その図だけにする。変更後は、「変更あり」を押したときだけ図を出す ----
   const swingOpen = {}, swingSig = {};
   const swingBtn = (o, cur, now) => `<button type="button" class="swing ${o === cur ? 'on' : ''}" data-sw="${o.v}" aria-pressed="${o === cur}" ${o === now ? 'disabled' : ''}>${swingSvg(o)}${o === now ? '<small>今の向き</small>' : ''}</button>`;
@@ -1859,7 +1923,7 @@ function itemPane(it, host, opt) {
       } else {
         const on = !!aft || !!swingOpen.newSwing, ac = aft && swingOf(aft);
         box.hidden = !l.length;
-        box.innerHTML = `<div class="swing-chg"><span>変更後の開く向き</span><button type="button" class="chip ${on ? '' : 'on'}" data-sw="" aria-pressed="${!on}">変更なし</button><button type="button" class="chip ${on ? 'on' : ''}" ${on ? '' : 'data-swopen'} aria-pressed="${on}">変更あり</button></div>`
+        box.innerHTML = `<div class="swing-chg"><span>施工後の開く向き</span><button type="button" class="chip ${on ? '' : 'on'}" data-sw="" aria-pressed="${!on}">変更なし</button><button type="button" class="chip ${on ? 'on' : ''}" ${on ? '' : 'data-swopen'} aria-pressed="${on}">変更あり</button></div>`
           + (!on ? '' : aft && !swingOpen.newSwing ? swingCur(aft)
             : `<small>施工後の向きの図を押してください。${aft ? '' : '押すまでは「変更なし」のままです。'}左右は、室外に立って見た向きです</small><div class="swings">${l.map((o) => swingBtn(o, ac, cur)).join('')}</div>`);
       }
@@ -1888,9 +1952,9 @@ function itemPane(it, host, opt) {
       goodsSheet(it, b.dataset.good, TOOLS, { own, set: (l) => { it.goods = l; renderGoods(); now(); }, setSwing: (k, v) => { it[k] = v; now(); } });
     });
   }
-  bindOther(form, fields, (k) => it[k], () => { clearTimeout(timer); save(); });
+  bindOther(form, fields, (k) => it[k], (k) => { pickBs(k); clearTimeout(timer); save(); });
   form.addEventListener('input', (e) => { if (e.target.value === '__other') return; clearTimeout(timer); timer = setTimeout(save, 500); });
-  form.addEventListener('change', () => { clearTimeout(timer); save(); });
+  form.addEventListener('change', (e) => { pickBs(e.target.name); clearTimeout(timer); save(); });
   // ---- つながり（機器 → 扉を選ぶ / 扉 → その扉の機器を見る） ----
   const renderLinks = async () => {
     if (memo) return;
@@ -2209,7 +2273,7 @@ async function viewReport(pid, stale) {
           <div class="r-item-head"><b>${esc(i.code || noCode(i))}</b><span class="st" style="--c:${statusOf(i.status).color}">${statusOf(i.status).label}</span></div>
           <div class="r-item-body">
             <canvas class="r-crop" data-item="${esc(i.id)}" data-drawing="${esc(d.id)}"></canvas>
-            <table>${fieldsOf(i).filter((f) => !f.status && !f.check && !f.doors && f.k !== 'code' && (f.swing ? swingAt(i, f.k) : i[f.k])).map((f) => f.swing ? `<tr><th>${f.label}</th><td class="r-swing">${swingSvg(swingOf(swingAt(i, f.k)))}${esc(swingText(swingAt(i, f.k)))}</td></tr>` : `<tr><th>${f.label}</th><td>${esc(i[f.k]).replace(/\n/g, '<br>')}</td></tr>`).join('')}
+            <table>${fieldsOf(i).filter((f) => !f.status && !f.check && !f.doors && f.k !== 'code' && (f.swing ? swingAt(i, f.k) : i[f.k])).map((f) => f.swing ? `<tr><th>${f.label}</th><td class="r-swing">${swingSvg(swingOf(swingAt(i, f.k)))}${esc(swingText(swingAt(i, f.k)))}</td></tr>` : `<tr><th>${labelOf(f, i)}</th><td>${esc(valOf(f, i)).replace(/\n/g, '<br>')}</td></tr>`).join('')}
               ${linkText(i, allItems) ? `<tr><th>${isDev(i) ? 'つながる扉' : 'この扉の機器'}</th><td>${esc(linkText(i, allItems))}</td></tr>` : ''}
               ${isDoor(i) && goodsText(i) ? `<tr><th>使う商品</th><td>${esc(goodsText(i)).replace(/、/g, '<br>')}</td></tr>` : ''}
               <tr><th>更新</th><td>${fmtDate(i.updatedAt)}</td></tr></table>
@@ -2337,7 +2401,7 @@ async function buildReportPdf(p, drawings, opts) {
       footer: `${p.name}　${opts.title}　${date}${opts.author ? '　' + opts.author : ''}`,
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
-      STATUSES, statusOf, isDev, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMark, loadImageFromBlob,
+      STATUSES, statusOf, newWord, newBsText, isDev, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMark, loadImageFromBlob,
       photosOf: async (itemId) => { const l = sortPhotos(await db.by('photos', 'itemId', itemId)); for (const ph of l) { if (!ph.blob) { ph.blob = await photoBlob(ph, true); if (ph.blob === ph.thumb) small++; } if (boardOn(ph)) ph.blob = await boardedBlob(ph, ph.blob); } return l; },
       phStageLabel,
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
@@ -2372,11 +2436,11 @@ async function exportCsv(p) {
   const pc = {};
   photos.forEach((ph) => { pc[ph.itemId] = (pc[ph.itemId] || 0) + 1; });
   const cell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const F = FIELDS.filter((f) => !f.swing), miwaCell = (x) => [miwaName(x), miwaNote(x) && `（${miwaNote(x)}）`].filter(Boolean).join('');
-  const head = ['図面', ...F.map((f) => f.label), '写真枚数', '登録日時', '更新日時', '区分', 'つながる扉・機器', '開く向き', '美和ロックの呼び方', '変更後の開く向き', '変更後の美和ロックの呼び方', '使う商品'];   // 前からある列の並びは変えない（足すのは右端）
+  const F = FIELDS.filter((f) => !f.swing && !f.seg), miwaCell = (x) => [miwaName(x), miwaNote(x) && `（${miwaNote(x)}）`].filter(Boolean).join('');
+  const head = ['図面', ...F.map((f) => f.label), '写真枚数', '登録日時', '更新日時', '区分', 'つながる扉・機器', '開く向き', '美和ロックの呼び方', '施工後の開く向き', '施工後の美和ロックの呼び方', '使う商品', '錠の工事'];   // 前からある列の並びは変えない（足すのは右端）
   const rows = items
     .sort((a, b) => natural(dn[a.drawingId], dn[b.drawingId]) || isDev(a) - isDev(b) || natural(a.code, b.code))
-    .map((i) => [dn[i.drawingId], ...F.map((f) => (f.status ? statusOf(i.status).label : f.check ? (i[f.k] ? '○' : '') : i[f.k])), pc[i.id] || 0, fmtDate(i.createdAt), fmtDate(i.updatedAt), isDev(i) ? '機器' : '扉', linkText(i, allItems), swingText(i), miwaCell(i), ...(swingAfter(i) ? [swingText(swingAfter(i)), miwaCell(swingAfter(i))] : [swingOf(i) ? '変更なし' : '', '']), goodsText(i)]);
+    .map((i) => [dn[i.drawingId], ...F.map((f) => (f.status ? statusOf(i.status).label : f.check ? (i[f.k] ? '○' : '') : valOf(f, i))), pc[i.id] || 0, fmtDate(i.createdAt), fmtDate(i.updatedAt), isDev(i) ? '機器' : '扉', linkText(i, allItems), swingText(i), miwaCell(i), ...(swingAfter(i) ? [swingText(swingAfter(i)), miwaCell(swingAfter(i))] : [swingOf(i) ? '変更なし' : '', '']), goodsText(i), i.newWork || '']);
   const csv = '﻿' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
   await shareOrDownload(new Blob([csv], { type: 'text/csv' }), `${p.name}_一覧_${dateStamp()}.csv`);
 }

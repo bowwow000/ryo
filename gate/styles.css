@@ -255,6 +255,9 @@ body[data-view="d"] { overflow: hidden; overscroll-behavior: none; }
 .fld.full { grid-column: 1 / -1; }
 .fld.third { grid-column: span 2; }
 .fld.wide { grid-column: span 4; }
+.fld.bs-hint { margin-top: -4px; }
+.bs-hint { font-size: 12px; color: var(--sub); line-height: 1.5; }
+.fld [hidden], .bs-hint[hidden] { display: none; }
 .fld > span { font-size: 12px; color: var(--sub); font-weight: 600; }
 .fld input, .fld select, .fld textarea {
   width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
