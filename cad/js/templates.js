@@ -251,6 +251,10 @@ function buildCase(t, K) {
   const hole = (m, p) => {
     if (m.d) dim({ type: 'dia', e: C(p, m.d / 2) }, { x: bs + m.d * 0.38 + 7, y: m.y + m.d * 0.38 + 5 });
     if (m.pair) drawAround({ type: 'pair', x: bs, y: m.y, p: m.pair.p, d: m.pair.d, dy: m.d / 2 + 6 }, p, K);
+    if (m.vpair) {   // 軸の上と下（間隔は同じでない）
+      const v = m.vpair, [u, w] = [m.y + v.up, m.y - v.dn].map((y) => { const k = P(bs, y); con('ver', { p, q: k }); return k; }), e = C(u, v.d / 2); con('equal', { e, f: C(w, v.d / 2) });
+      dim({ type: 'dia', e }, { x: bs + v.d / 2 + 6, y: m.y + v.up + v.d / 2 + 3 }); vd(p, u, bs - (m.d || 0) / 2 - 6); vd(w, p, bs - (m.d || 0) / 2 - 6);
+    }
     if (m.pill) drawAround({ type: 'pill', x: bs, y: m.y, ...m.pill }, p, K);
     if (m.eye) drawAround({ type: 'eye', x: bs, y: m.y, ...m.eye }, p, K);
   };

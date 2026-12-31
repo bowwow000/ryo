@@ -42,7 +42,10 @@ const ownTip = (old, neu) => { const dir = Math.sign(neu.x - neu.tip) || 1; retu
 const ownGap = (v, old, neu) => { const { dir, tip } = ownTip(old, neu), x0 = neu.x - v.ax; return dir > 0 ? x0 - tip : tip - x0 - v.W; };
 const ownAxisName = (m) => (m.label ? m.label.replace(/（.*/, '') : 'シリンダー');
 // 座（ハンドル・ノブの丸座）が載る軸。シリンダーは穴のまわりだけ
-const ownSeats = (neu, v) => ownOn(neu, v).filter((m) => /ハンドル|ノブ/.test(m.label || '')).map((m) => ({ x: neu.x + (m.dx || 0), y: neu.y + m.y, r: v.seat / 2, m }));
+const ownSeatAxes = (neu, v) => ownOn(neu, v).filter((m) => /ハンドル|ノブ/.test(m.label || '')).map((m) => ({ x: neu.x + (m.dx || 0), y: neu.y + m.y, r: v.seat / 2, m }));
+const ownSeats = (neu, v) => ownSeatAxes(neu, v).flatMap((s) => (neu.q.seatPill ? pillSeat(neu.q, s.x, s.y).map((d) => ({ ...d, m: s.m })) : [s]));
+// 画面に点線で描く座の形。h = 縦に伸びる長さ（丸座は 0。y は下の丸みの芯）
+const ownSeatRings = (neu, v) => ownSeatAxes(neu, v).map((s) => { const p = neu.q.seatPill; return p ? { x: s.x, y: s.y - p.dn + p.w / 2, r: p.w / 2, h: p.up + p.dn - p.w } : { ...s, h: 0 }; });
 function ownHoles(old, neu, v) {
   const at = (l, ms) => ms.flatMap((m) => lockDiscs(m, l.x, l.y + m.y));
   return { oldD: at(old, [...old.q.main, ...(old.q.holes || [])]), newD: at(neu, ownOn(neu, v)) };
@@ -77,6 +80,7 @@ function ownTemplate(v, old, neu) {
     if (m.dia) l.push({ type: 'diamond', d: m.dia, r: 5, ...c });
     if (v.ds[i] > 0) l.push({ type: 'circle', d: v.ds[i], ...c });
     if (m.pair) l.push({ type: m.tap && v.tap ? 'quad' : 'pair', p: m.pair.p, d: m.pair.d, dy: v.ds[i] / 2 + 8, ...c });
+    if (m.vpair) for (const k of [m.vpair.up, -m.vpair.dn]) l.push({ type: 'circle', d: m.vpair.d, x: c.x, y: c.y + k });
     if (m.eye) l.push({ type: 'eye', ...m.eye, ...c });
     return l;
   }).concat(ownEx(v).map((h) => ({ x: v.ax + h.dx, y: v.ay + h.dy, ...(h.t === 'rect' ? { type: 'rect', w: h.w, h: h.h, r: h.r } : { type: 'circle', d: h.d }) })));
@@ -115,7 +119,7 @@ function ownCheck(v, t, at, old, neu) {
   if (bare) care.unshift('前の錠の穴が板からはみ出して見える');
   if (seen) care.push('前の錠の穴が、板の穴から少し見える');
   if (ownGap(v, old, neu) < -0.01) care.unshift('板が扉の先端からはみ出す');
-  if (ownSeats(neu, v).some((s) => inset(s) < 0)) care.push(`座 φ${fmtNum(v.seat)} が板からはみ出す`);
+  if (ownSeats(neu, v).some((s) => inset(s) < 0)) care.push(`${neu.q.seatPill ? '小判座' : `座 φ${fmtNum(v.seat)}`} が板からはみ出す`);
   const n = ownScrewHits(v, old, neu); if (n) care.push(`ビス ${n} 本が、穴か座に近い`);
   const rest = doorHoles(neu).filter((d) => !ex.some((h) => h.door === d.door)).length;
   if (rest) care.push(`${neu.short} は扉だけに開ける穴がほかに ${rest} か所。板にも要るか確かめる`);
@@ -149,7 +153,7 @@ function ownForm(host, st, old, neu, cb) {
     ${num('W', '幅', v.W)}${num('H', '高さ', v.H)}
     ${num('gap', '扉の先端まで', ownGap(v, old, neu), '')}${num('ay', `下端〜${escHtml(ownAxisName(low))}芯`, v.ay)}
     ${neu.q.main.map((m, i) => (m.d && !(v.off || [])[i] ? num('d' + i, `${escHtml(ownAxisName(m))} φ`, v.ds[i]) : '')).join('')}
-    ${ownSeats(neu, v).length ? num('seat', '座 φ（参考）', v.seat) : ''}${num('r', '角 R', v.r)}${num('edge', 'ビス 辺から', v.edge)}${v.sc && v.ny === 3 ? num('mid', 'ビス 中段の高さ', ownMid(v, old, neu)) : ''}</div>
+    ${ownSeats(neu, v).length && !neu.q.seatPill ? num('seat', '座 φ（参考）', v.seat) : ''}${num('r', '角 R', v.r)}${num('edge', 'ビス 辺から', v.edge)}${v.sc && v.ny === 3 ? num('mid', 'ビス 中段の高さ', ownMid(v, old, neu)) : ''}</div>
     <label><input type="checkbox" data-c="sc" ${v.sc ? 'checked' : ''}>M4 皿ビス</label>
     <div class="own-k"><span>ビスの数</span>横 <select data-k="nx" aria-label="ビスの横の数">${[1, 2, 3, 4].map((n) => `<option ${n === v.nx ? 'selected' : ''}>${n}</option>`).join('')}</select> × 縦 <select data-k="ny" aria-label="ビスの縦の数">${[2, 3, 4, 5, 6].map((n) => `<option ${n === v.ny ? 'selected' : ''}>${n}</option>`).join('')}</select><b></b></div>
     ${hasTap ? `<label><input type="checkbox" data-c="tap" ${v.tap ? 'checked' : ''}>ハンドルの上下にもねじの穴を開ける</label>` : ''}

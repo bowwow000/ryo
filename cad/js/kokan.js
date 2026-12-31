@@ -94,14 +94,17 @@ function kjPrint() {
 
 // ---------- 3D（合うか調べる）へ渡す ----------
 function kj3D() {
-  const { old, neu } = kjPair(), y0 = neu.y + (neu.q.main.find(isLever) || neu.q.main[0]).y, holes = [], put = (d, dx, y) => holes.push({ d, x: Math.abs(old.x) + dx * kj.dir, y: y - y0 });
+  const { old, neu } = kjPair(), y0 = neu.y + (neu.q.main.find(isLever) || neu.q.main[0]).y, holes = [], ext = [], put = (d, dx, y) => holes.push({ d, x: Math.abs(old.x) + dx * kj.dir, y: y - y0 });
   for (const m of [...old.q.main, ...(old.q.holes || [])]) {
-    const y = old.y + m.y, x = m.dx || 0; if (m.d) put(m.d, x, y); if (m.eye) { put(m.eye.d, x, y); for (const k of [-1, 1]) put(m.eye.r * 2, x + k * m.eye.p / 2, y); } if (m.pair) for (const k of [-1, 1]) put(m.pair.d, x + k * m.pair.p / 2, y);
+    const y = old.y + m.y, x = m.dx || 0; if (m.d) put(m.d, x, y); if (m.eye) { put(m.eye.d, x, y); for (const k of [-1, 1]) put(m.eye.r * 2, x + k * m.eye.p / 2, y); } if (m.pair) for (const k of [-1, 1]) put(m.pair.d, x + k * m.pair.p / 2, y); if (m.vpair) { put(m.vpair.d, x, y + m.vpair.up); put(m.vpair.d, x, y - m.vpair.dn); }
+    const at = { x: Math.abs(old.x) + x * kj.dir, y: y - y0 }, side = { 室内側: 'in', 室外側: 'out' }[kSide(m)] || '';   // 丸でない穴は別の並び（oldEx）で渡す。角穴の y は下の辺、長穴は真ん中
+    if (m.rect) { ext.push({ ...at, side, box: [m.rect.w, m.rect.h], ...(m.rect.r && { r: m.rect.r }) }); if (m.rect.notch) put(m.rect.notch.r * 2, x, y + m.rect.notch.up); }
+    if (m.pill) ext.push({ ...at, side: 'in', chain: { type: 'pill', ...m.pill } });   // 長穴はサムターン側だけ
   }
   const E = kjEsc(), plates = [], add = (face, name, t, at, thick, tpl) => plates.push({ face, name, t, thick, tpl, x: at.x, y: at.y - y0 });
   if (E.body) for (const [k, face] of [['out', 'out'], ['in', 'in']]) { const [W, b0, b1, r] = neu.q.bodies.find((v) => v[0] === E.body.type)[1][k]; add(face, E.body.t.name, { outline: { type: 'rect', W, H: b1 - b0 }, cornerR: r, features: [], screws: false }, { x: neu.x - W / 2, y: neu.y + b0 }, KJ_BODY_T); }
   else for (const p of E.parts) for (const face of ['out', 'in']) add(face, E.tpl ? E.tpl.name : '自作エスカ', E.tpl ? null : { ...p.t, notes: undefined }, p.at, E.tpl ? null : kj.own.v.ord.t, E.tpl && E.tpl.id);
-  return { T: kj.T > 0 ? kj.T : 40, dir: kj.dir, neu: kj.neu, bs: neu.q.bs, old: holes, plates };
+  return { T: kj.T > 0 ? kj.T : 40, dir: kj.dir, neu: kj.neu, bs: neu.q.bs, old: holes, oldEx: ext, plates };
 }
 const KJ_BODY_T = 20;   // 錠の本体の厚みは、図面にないので仮の値
 
