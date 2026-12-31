@@ -12,8 +12,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.49.3';
-const APP_AT = '202612311707';
+const APP_VER = '0.51.0';
+const APP_AT = '202612311723';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -2355,6 +2355,12 @@ async function viewReport(pid, stale) {
           ${logsOf(i.id, allItems).length ? `<div class="r-logs"><b>不具合・交換の履歴</b>${logsOf(i.id, allItems).map((l) => `<div>${esc([logDate(l), logRes(l).label, l.trouble, logAct(l), l.note].filter(Boolean).join('　'))}</div>`).join('')}</div>` : ''}
           ${(phBy[i.id] || []).length ? `<div class="r-photos">${sortPhotos(phBy[i.id]).map((ph) => `<figure><img src="${objUrl(ph.blob || ph.thumb)}" alt=""><figcaption>${esc([phStageLabel(ph), ph.caption].filter(Boolean).join('｜'))}</figcaption></figure>`).join('')}</div>` : ''}
         </article>`).join('')}
+        ${allItems.filter((i) => i.drawingId === d.id && isMemo(i) && phBy[i.id]).sort(byCode).map((i) => `<article class="r-item">
+          <div class="r-item-head"><b>${esc(`メモ ${i.code || ''}`.trim())}</b></div>
+          <div class="r-item-body"><canvas class="r-crop" data-item="${esc(i.id)}" data-drawing="${esc(d.id)}"></canvas>
+            <table><tr><th>メモ</th><td>${esc(i.note || '').replace(/\n/g, '<br>')}</td></tr></table></div>
+          <div class="r-photos">${phBy[i.id].map((ph) => `<figure><img src="${objUrl(ph.blob || ph.thumb)}" alt=""><figcaption>${esc(ph.caption)}</figcaption></figure>`).join('')}</div>
+        </article>`).join('')}
       </section>`;
     }).join('')}
   </div>`;
@@ -2363,7 +2369,7 @@ async function viewReport(pid, stale) {
   for (const cv of app.querySelectorAll('.r-crop')) {
     if (stale()) return;
     const d = drawings.find((x) => x.id === cv.dataset.drawing);
-    const it = items.find((x) => x.id === cv.dataset.item);
+    const it = allItems.find((x) => x.id === cv.dataset.item);
     const sib = allItems.filter((x) => x.drawingId === d.id);
     try { await renderCrop(d, it, sib, cv, 220, 160, 0.25); } catch (e) { console.error(e); }
   }
@@ -2456,7 +2462,7 @@ async function buildReportPdf(p, drawings, opts) {
     .map((d) => {
       const siblings = allItems.filter((i) => i.drawingId === d.id && (opts.dev || !isDev(i)));
       const pick = (l) => l.filter(filter.fn).sort((a, b) => (a.code ? 0 : 1) - (b.code ? 0 : 1) || natural(a.code, b.code));
-      return { d, its: pick(doorsOf(siblings)), devs: pick(devsOf(siblings)), siblings, extra: siblings.filter((i) => !isWork(i)) };
+      return { d, its: pick(doorsOf(siblings)), devs: pick(devsOf(siblings)), memos: siblings.filter((i) => isMemo(i) && i._pc).sort(byCode), siblings, extra: siblings.filter((i) => !isWork(i)) };
     });
   // 履歴: 選んだ図面・対象の扉と機器のものを、符号の順・古い順に
   const logs = opts.log === false ? [] : sections.flatMap((x) => [...x.its, ...x.devs]).flatMap((i) => logsOf(i.id, allItems).reverse().map((l) => ({
@@ -2475,7 +2481,7 @@ async function buildReportPdf(p, drawings, opts) {
       footer: `${p.name}　${opts.title}　${date}${opts.author ? '　' + opts.author : ''}`,
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
-      STATUSES, statusOf, newWord, newBsText, isDev, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMark, loadImageFromBlob,
+      STATUSES, statusOf, newWord, newBsText, isDev, isMemo, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMark, loadImageFromBlob,
       photosOf: async (itemId) => { const l = sortPhotos(await db.by('photos', 'itemId', itemId)); for (const ph of l) { if (!ph.blob) { ph.blob = await photoBlob(ph, true); if (ph.blob === ph.thumb) small++; } if (boardOn(ph)) ph.blob = await boardedBlob(ph, ph.blob); } return l; },
       phStageLabel,
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
