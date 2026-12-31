@@ -31,7 +31,7 @@ async function mockGraph(ctx) {
 }
 
 (async () => {
-  const b = await chromium.launch();
+  const b = await chromium.launch({ args: ['--lang=ja-JP'], env: { ...process.env, LANG: 'ja_JP.UTF-8', LANGUAGE: 'ja' } });
   const ctx = await b.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1.5, serviceWorkers: 'block', hasTouch: true, acceptDownloads: true, locale: 'ja-JP' });
   await mockGraph(ctx);
   const pg = await ctx.newPage();
@@ -85,22 +85,31 @@ async function mockGraph(ctx) {
     const db = await import('./db.js');
     const ds = (await db.by('drawings', 'projectId', pid)).sort((a, b) => a.createdAt - b.createdAt);
     const blob = async (u) => (await fetch(u)).blob();
-    const now = Date.now();
-    const mk = (d, code, x, y, o) => ({ id: 'i_' + code, projectId: pid, drawingId: d.id, code, x, y, kind: '扉', openType: '片開き', fire: 'なし', status: 'todo', createdAt: now, updatedAt: now, _hw2: 1, ...o });
+    const now = Date.now(), old = now - 3 * 864e5;
+    const day = (n) => { const t = new Date(now - n * 864e5); return new Date(t - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+    const good = (u, id, m, n, k, bs = '', col = '') => ({ u, id, m, n, code: '', bs, col, k });
+    const mk = (d, code, x, y, o) => ({ id: 'i_' + code, projectId: pid, drawingId: d.id, code, x, y, kind: '扉', openType: '片開き', fire: 'なし', status: 'todo', createdAt: old, updatedAt: old, _hw2: 1, ...o });
+    const dv = (d, code, kind, x, y, o) => ({ id: 'd_' + code, type: 'memo', dev: 1, _hw2: 1, projectId: pid, drawingId: d.id, code, kind, x, y, status: 'todo', note: '', createdAt: old, updatedAt: old, ...o });
+    const lg = (id, of, o) => ({ id, type: 'memo', log: 1, _hw2: 1, projectId: pid, drawingId: 'log', of: 'i_' + of, ofCode: of, x: 0.5, y: 0.5, by: '', note: '', createdAt: old, updatedAt: old, ...o });
     const [d1, d2] = ds; d1.name = '1F 平面図'; d2.name = '2F 平面図'; await db.put('drawings', d1); await db.put('drawings', d2);
     await db.putMany('items', [
-      mk(d1, '1F-1', 0.19, 0.465, { room: '事務室', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', otherHw: 'レバーハンドル', bs: '64', newLock: 'MIWA LA', newBs: '64', newNote: 'U9LA-1 シルバー', status: 'done', note: '既存錠前を交換済み' }),
-      mk(d1, '1F-2', 0.45, 0.465, { room: '会議室', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', bs: '64', status: 'done' }),
-      mk(d1, '1F-3', 0.69, 0.465, { room: '応接室', w: '850', h: '2000', t: '36', maker: 'GOAL', model: 'LX', bs: '51', newLock: 'MIWA LA', newBs: '51', status: 'wip', note: 'ストライク調整中' }),
-      mk(d1, '1F-4', 0.87, 0.465, { room: '倉庫', w: '800', h: '2000', t: '40', fire: '防火設備', maker: 'MIWA', model: 'DA', status: 'ng', note: 'ドアクローザー油漏れ\n交換が必要', showNote: '1' }),
+      mk(d1, '1F-1', 0.19, 0.465, { swing: 'k-lo', goods: [good('g1', 'caseLA', 'MIWA', 'LA ケース（レバーハンドル錠）', 1, '64', 'シルバー'), good('g2', '', '', 'MIWA レバーハンドル', 1, '', 'シルバー')], room: '事務室', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', otherHw: 'レバーハンドル', bs: '64', newLock: 'MIWA LA', newBs: '64', newNote: 'U9LA-1 シルバー', status: 'done', note: '既存錠前を交換済み' }),
+      mk(d1, '1F-2', 0.45, 0.465, { swing: 'k-ro', goods: [good('g3', 'caseLA', 'MIWA', 'LA ケース（レバーハンドル錠）', 1, '64', 'シルバー')], room: '会議室', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', bs: '64', status: 'done' }),
+      mk(d1, '1F-3', 0.69, 0.465, { swing: 'k-li', newSwing: 'k-ri', goods: [good('g4', 'caseLA', 'MIWA', 'LA ケース（レバーハンドル錠）', 1, '51', 'シルバー')], room: '応接室', w: '850', h: '2000', t: '36', maker: 'GOAL', model: 'LX', bs: '51', newLock: 'MIWA LA', newBs: '51', status: 'wip', note: 'ストライク調整中' }),
+      mk(d1, '1F-4', 0.87, 0.465, { swing: 'k-ro', room: '倉庫', w: '800', h: '2000', t: '40', fire: '防火設備', maker: 'MIWA', model: 'DA', status: 'ng', note: 'ドアクローザー油漏れ\n交換が必要', showNote: '1' }),
       mk(d1, '1F-5', 0.14, 0.6, { room: '階段', fire: '特定防火設備', w: '900', h: '2000', t: '45', maker: 'MIWA', model: 'LH', otherHw: 'ドアクローザー' }),
       mk(d1, '1F-6', 0.66, 0.6, { room: 'WC(男)', w: '750', h: '2000', t: '36', otherHw: '表示錠' }),
       mk(d1, '1F-7', 0.82, 0.6, { lx: 0.93, ly: 0.75, room: 'WC(女)', w: '750', h: '2000', t: '36', otherHw: '表示錠', status: 'ng', note: '表示錠のガタつき' }),
       { id: 'm_1', type: 'memo', code: '1', note: '搬入場所\n台車は廊下側から', projectId: pid, drawingId: d1.id, x: 0.45, y: 0.72, createdAt: now, updatedAt: now },
       { id: 't_1', type: 'text', note: '※シリンダーは\n同一キーで手配', projectId: pid, drawingId: d1.id, x: 0.36, y: 0.3, lx: 0.24, ly: 0.2, createdAt: now, updatedAt: now },
-      mk(d2, '2F-1', 0.25, 0.465, { room: '執務室A', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', bs: '64', status: 'done' }),
-      mk(d2, '2F-2', 0.55, 0.465, { room: '執務室B', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', bs: '64', status: 'wip' }),
-      mk(d2, '2F-3', 0.83, 0.465, { room: 'サーバー室', w: '900', h: '2000', t: '45', fire: '防火設備', maker: 'MIWA', model: 'AL4M（電気錠）' }),
+      dv(d1, 'CP-1', '制御盤', 0.37, 0.69, { maker: 'MIWA', model: 'BAN-DS1', room: 'EV 横の盤', doors: ['i_1F-4'], status: 'done' }),
+      dv(d1, 'CR-1', 'カードリーダー', 0.95, 0.56, { maker: 'ART', model: 'XR-10W', room: '倉庫 入口', doors: ['i_1F-4'], note: '取り付け高さ 1100' }),
+      lg('l_1', '1F-1', { at: day(0), trouble: '鍵が回りにくい', act: '交換', part: '錠ケース', from: 'MIWA LA', toMaker: 'MIWA', toModel: 'LA', res: 'done' }),
+      lg('l_2', '1F-1', { at: day(160), trouble: '鍵が回りにくい', act: '清掃・注油', note: '次に出たら錠ケースを交換', res: 'watch' }),
+      lg('l_3', '1F-4', { at: day(0), trouble: '扉が閉まりきらない', act: '調整', note: 'ドアクローザーの交換が必要', res: 'open' }),
+      mk(d2, '2F-1', 0.25, 0.465, { swing: 'k-li', goods: [good('g5', 'caseLA', 'MIWA', 'LA ケース（レバーハンドル錠）', 1, '64', 'シルバー')], room: '執務室A', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', bs: '64', status: 'done' }),
+      mk(d2, '2F-2', 0.55, 0.465, { swing: 'k-lo', goods: [good('g6', 'caseLA', 'MIWA', 'LA ケース（レバーハンドル錠）', 1, '64', 'シルバー')], room: '執務室B', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', bs: '64', status: 'wip' }),
+      mk(d2, '2F-3', 0.83, 0.465, { swing: 'k-lo', goods: [good('g7', 'caseAL4M', 'MIWA', 'AL4M ケース（本締電気錠）', 1, '64'), good('g8', 'miwaTED8CC', 'MIWA', 'TED-8CC・TED-8C 通電金具', 1)], room: 'サーバー室', w: '900', h: '2000', t: '45', fire: '防火設備', maker: 'MIWA', model: 'AL4M（電気錠）' }),
     ]);
     const ph = async (id, item, u, caption, stage = 'survey') => { const b = await blob(u); await db.put('photos', { id, itemId: item, projectId: pid, blob: b, thumb: b, width: 1200, height: 1600, caption, stage, createdAt: now }); };
     await ph('ph_a', 'i_1F-1', '_manual_ph1.jpg', '正面');
@@ -112,16 +121,18 @@ async function mockGraph(ctx) {
     const o = await db.get('projects', 'p_other'); o.cloud = { provider: 'onedrive', driveId: 'x', folderId: 'fo', sub: {}, webUrl: '' }; await db.putRaw('projects', o);
   }, pid);
   await pg.reload(); await pg.waitForSelector('.dcard');
-  await shot('04_project_drawings', [['.tabs [data-tab=drawings]', 1, 'l'], ['.tabs [data-tab=list]', 2, 'r'], ['.dcard >> nth=0', 3, 't'], ['.dmenu >> nth=0', 4, 'l'], ['#actions button:last-child', 5, 'l'], ['#importBtn', 6, 'l']], 800);
+  await shot('04_project_drawings', [['.tabs [data-tab=drawings]', 1, 'l'], ['.tabs [data-tab=list]', 2, 'ir'], ['.tabs [data-tab=log]', 3, 'r'], ['.dcard >> nth=0', 4, 't'], ['.dmenu >> nth=0', 5, 'l'], ['#actions button:last-child', 6, 'l'], ['#importBtn', 7, 'l']], 800);
 
   // 現場一覧
   await pg.goto(BASE + '#/'); await pg.waitForSelector('.card');
-  await shot('01_home', [['#actions .pill', 1, 'l'], ['#actions button:has-text("☁")', 2, 'b'], ['#actions button:last-child', 3, 'b'], ['#cloudLine', 4, 'l'], ['.card >> nth=0', 5, 't'], ['.up-btn', 6, 'r'], ['#newProject', 7, 'l']], 900);
+  await shot('01_home', [['#actions .pill', 1, 'l'], ['#actions button:has-text("☁")', 2, 'b'], ['#actions button:last-child', 3, 'b'], ['#cloudLine', 4, 'l'], ['.card >> nth=0', 5, 't'], ['.up-btn', 6, 'r'], ['#newProject', 7, 'l'], ['#ver', 8, 'l']], 900);
   await pg.click('#actions button:last-child'); await shot('20_homemenu', [['.sheet-btn:has-text("全データをバックアップ")', 1, 'in'], ['.sheet-btn:has-text("バックアップから復元")', 2, 'in'], ['.sheet-btn:has-text("使用容量")', 3, 'in']]);
   await pg.click('.sheet-btn.cancel');
   const btns = await pg.$$('#actions button');
   for (const x of btns) if ((await x.textContent()) === '☁') { await x.click(); break; }
-  await shot('21_cloudmenu', [['.sheet-btn:has-text("今すぐ同期")', 1, 'in'], ['.sheet-btn:has-text("OneDrive の現場を開く")', 2, 'in'], ['.sheet-btn:has-text("共有リンク")', 3, 'in'], ['.sheet-btn:has-text("ログアウト")', 4, 'in']]);
+  await shot('21_cloudpick', [['.sheet-btn:has-text("OneDrive")', 2, 'in'], ['.sheet-btn:has-text("Google")', 3, 'in']]);
+  await pg.click('.sheet-btn:has-text("OneDrive")');
+  await shot('21_cloudmenu', [['.sheet-btn:has-text("今すぐ同期")', 1, 'in'], ['.sheet-btn:has-text("OneDrive の現場を開く")', 2, 'in'], ['.sheet-btn:has-text("共有リンク")', 3, 'in'], ['.sheet-btn:has-text("ほかの保存先")', 4, 'in'], ['.sheet-btn:has-text("ログアウト")', 5, 'in']]);
   await pg.click('.sheet-btn.cancel');
 
   // 現場の ⋯
@@ -130,13 +141,16 @@ async function mockGraph(ctx) {
   await shot('11_drawingmenu', [['.sheet-btn:has-text("名前を変更")', 1, 'in'], ['.sheet-btn:has-text("前へ移動")', 2, 'in'], ['.sheet-btn:has-text("後ろへ移動")', 3, 'in'], ['.sheet-btn:has-text("図面を削除")', 4, 'in']]);
   await pg.reload(); await pg.waitForSelector('.dcard');
   await pg.click('#actions button:last-child');
-  await shot('12_projectmenu', [['.sheet-btn:has-text("OneDrive に保存")', 1, 'in'], ['.sheet-btn:has-text("報告書PDF")', 2, 'in'], ['.sheet-btn:has-text("写真付きレポート")', 3, 'in'], ['.sheet-btn:has-text("CSV")', 4, 'in'], ['.sheet-btn:has-text("この現場をバックアップ")', 5, 'in']]);
+  await shot('12_projectmenu', [['.sheet-btn:has-text("クラウドに保存")', 1, 'in'], ['.sheet-btn:has-text("報告書PDF")', 2, 'in'], ['.sheet-btn:has-text("日報")', 3, 'in'], ['.sheet-btn:has-text("写真付きレポート")', 4, 'in'], ['.sheet-btn:has-text("使う商品")', 5, 'in'], ['.sheet-btn:has-text("CSV")', 6, 'in'], ['.sheet-btn:has-text("この現場をバックアップ")', 7, 'in']]);
   await pg.reload(); await pg.waitForSelector('.dcard');
 
   // 図面
   await pg.click('.dcard >> nth=0'); await pg.waitForSelector('.pin');
-  await shot('05_drawing', [['#addBtn', 1, 'b'], ['.pin[data-id="i_1F-3"] span', 2, 'b'], ['.pin[data-id="i_1F-7"]', 3, 'r'], ['.gdot', 4, 'l'], ['#chips .chip >> nth=0', 5, 't'], ['.zoom', 6, 'l'], ['.pin[data-id="i_1F-1"] .pc', 7, 'r'], ['.pin[data-id="i_1F-4"] .cmt', 8, 'b'], ['.pin.t-memo', 9, 'l'], ['.pin.t-text', 10, 'l']], 900);
-  await pg.click('#addBtn'); await shot('06_addmode', [['#addbar [data-k=door]', 1, 'l'], ['#addbar [data-k=memo]', 2, 'a'], ['#addbar [data-k=text]', 3, 'r'], ['#addhint', 4, 'r']]);
+  await shot('05_drawing', [['#addBtn', 1, 'b'], ['.pin[data-id="i_1F-3"] span', 2, 'b'], ['.pin[data-id="i_1F-7"]', 3, 'r'], ['.gdot', 4, 'l'], ['#chips .chip >> nth=0', 5, 't'], ['.zoom', 6, 'l'], ['.pin[data-id="i_1F-1"] .pc', 7, 'r'], ['.pin[data-id="i_1F-4"] .cmt', 8, 'b'], ['.pin.t-memo', 9, 'l'], ['.pin.t-text', 10, 'l'], ['.pin.t-dev[data-id="d_CP-1"]', 11, 'l'], ['.pin[data-id="i_1F-4"] .bad', 12, 'a']], 900);
+  await pg.click('#addBtn'); await shot('06_addmode', [['#addbar [data-k=door]', 1, 'l'], ['#addbar [data-k=dev]', 2, 'a'], ['#addbar [data-k=memo]', 3, 'a'], ['#addbar [data-k=text]', 4, 'r'], ['#addhint', 5, 'r']]);
+  await pg.click('#addbar [data-k=dev]'); await pg.click('#addbar [data-dk="カードリーダー"]');
+  await shot('06c_adddev', [['#addbar [data-k=dev]', 1, 'a'], ['#adddev [data-dk="カードリーダー"]', 2, 'a']]);
+  await pg.click('#addbar [data-k=door]');
   await pg.click('#addBtn');
   await pg.click('.pin.t-text'); await shot('06b_textmenu', [['.sheet-btn:has-text("文字を直す")', 1, 'in'], ['.sheet-btn:has-text("矢印をやめる")', 2, 'in'], ['.sheet-btn.danger', 3, 'in']]);
   await pg.click('.sheet-btn.cancel'); await pg.waitForTimeout(300);
@@ -146,8 +160,19 @@ async function mockGraph(ctx) {
     const p = document.querySelector('#dpanel'), e = p.querySelector(q), l = e.closest('label') || e;
     p.scrollTop += l.getBoundingClientRect().top - p.getBoundingClientRect().top - 72;
   }, sel);
-  await shot('05c_panel', [['.pin.sel span', 1, 'l'], ['#dpanel [data-a=full]', 2, 'b'], ['#dpanel [data-a=menu]', 3, 'b'], ['#dpanel [data-a=close]', 4, 'b'], ['#dpanel [name=room]', 5, 'l']], 700);
-  await shot('07_pinfo', [['#dpanel [name=code]', 1, 'l'], ['#dpanel [name=room]', 2, 'l'], ['#dpanel [name=w]', 3, 'l'], ['#dpanel [name=maker]', 4, 'l'], ['#dpanel [name=model]', 5, 'ir'], ['#dpanel [name=bs]', 6, 'ir'], ['#dpanel [name=newLock]', 7, 'l'], ['#dpanel [name=newBs]', 8, 'r'], ['#dpanel [name=newNote]', 9, 'l']]);
+  await shot('05c_panel', [['.pin.sel span', 1, 'l'], ['#dpanel [data-a=full]', 2, 'b'], ['#dpanel [data-a=menu]', 3, 'b'], ['#dpanel [data-a=close]', 4, 'b'], ['#dpanel [data-logs] h2', 5, 'l']], 700);
+  await shot('30_panellog', [['#dpanel [data-addlog]', 1, 'l'], ['#dpanel .log >> nth=0', 2, 'l']]);
+  await panelTo('[name=code]');
+  await shot('07_pinfo', [['#dpanel [name=code]', 1, 'l'], ['#dpanel [name=room]', 2, 'l'], ['#dpanel [name=openType]', 3, 'l'], ['#dpanel [data-swing=swing]', 4, 'l'], ['#dpanel [name=w]', 5, 'l'], ['#dpanel [name=maker]', 6, 'l']]);
+  await panelTo('[name=maker]');
+  await shot('07b_pinfo2', [['#dpanel [name=maker]', 6, 'l'], ['#dpanel [name=model]', 7, 'ir'], ['#dpanel [name=bs]', 8, 'ir'], ['#dpanel [name=newLock]', 9, 'l'], ['#dpanel [name=newBs]', 10, 'r'], ['#dpanel [data-swing=newSwing]', 11, 'l'], ['#dpanel [name=newNote]', 12, 'l']]);
+  await panelTo('[data-goods]');
+  await shot('31_goods', [['#dpanel .g-card >> nth=0', 1, 'l'], ['#dpanel [data-good=""]', 2, 'l'], ['#dpanel [data-goodslist]', 3, 'a']]);
+  await pg.click('#dpanel [data-good=""]'); await pg.waitForSelector('.g-sheet [data-rows] .g-card');
+  await shot('32_goodspick', [['.g-sheet [type=search]', 4, 'l'], ['.g-sheet [data-tabs]', 5, 'l'], ['.g-sheet [data-mks]', 6, 'l'], ['.g-sheet [data-own]', 7, 'l'], ['.g-sheet [data-pick] >> nth=0', 8, 'l']]);
+  await pg.click('.g-sheet [data-pick=caseLA]'); await pg.waitForSelector('.g-form');
+  await shot('33_goodsform', [['.g-form [data-bs]', 1, 'l'], ['.g-form .g-swing', 2, 'l'], ['.g-form [name=col]', 3, 'l'], ['.g-form .g-num', 4, 'l'], ['.g-form .btn.primary', 5, 'l']]);
+  await pg.click('.g-sheet [data-x]'); await pg.waitForTimeout(300);
   // メモを図面にも出したところ（撮ったら元に戻す）
   await pg.locator('#dpanel [name=showNote]').click(); await panelTo('[name=otherHw]');
   await shot('08_pstatus', [['#dpanel [name=otherHw]', 1, 'l'], ['#dpanel .seg', 2, 'l'], ['#dpanel [name=note]', 3, 'l'], ['#dpanel [name=showNote]', 4, 'l'], ['.pin[data-id="i_1F-1"] .cmt', 5, 'bb']], 900);
@@ -158,6 +183,23 @@ async function mockGraph(ctx) {
   await shot('05d_panel_bottom', [['#dpanel [data-a=move]', 5, 'l'], ['#dpanel [data-a=del]', 6, 'l']], 500);
   await pg.click('#dpanel [data-a=menu]'); await shot('09_itemmenu', [['.sheet-btn:has-text("複製")', 1, 'in']]);
   await pg.click('.sheet-btn.cancel'); await pg.waitForTimeout(300);
+  await pg.click('#dpanel [data-a=close]');
+
+  // 開く向き: 変更後も選ぶ扉
+  await pg.click('.pin[data-id="i_1F-3"] span'); await pg.waitForSelector('#dpanel .form'); await pg.waitForTimeout(400);
+  await pg.click('#dpanel [data-swing=swing] [data-swopen]'); await panelTo('[name=openType]');
+  await shot('34_swing', [['#dpanel [name=openType]', 1, 'l'], ['#dpanel [data-swing=swing] .swing.on', 2, 'l']]);
+  await pg.click('#dpanel [data-swing=swing] .swing.on'); await pg.waitForTimeout(300); await panelTo('[data-swing=newSwing]');
+  await shot('34b_newswing', [['#dpanel [data-swing=newSwing] .swing-chg', 3, 'l'], ['#dpanel [data-swing=newSwing] svg', 4, 'l']]);
+  // 機器
+  await pg.click('#dpanel [data-a=close]'); await pg.click('.pin[data-id="d_CR-1"] span'); await pg.waitForSelector('#dpanel .form'); await pg.waitForTimeout(400);
+  await panelTo('[name=kind]');
+  await shot('35_dev', [['.pin[data-id="d_CR-1"] span', 3, 'l'], ['#dpanel [name=kind]', 4, 'l'], ['#dpanel [name=maker]', 5, 'l'], ['#dpanel [name=model]', 6, 'l'], ['#dpanel [data-doors]', 7, 'l'], ['#dpanel .seg', 8, 'l']]);
+  await pg.click('#dpanel [data-a=close]');
+  // 履歴の記録
+  await pg.click('.pin[data-id="i_1F-4"] span'); await pg.waitForSelector('#dpanel .log'); await pg.click('#dpanel .log'); await pg.waitForSelector('.log-edit');
+  await shot('36_logedit', [['.log-edit [data-words]', 3, 'l'], ['.log-edit [data-acts]', 4, 'l'], ['.log-edit .seg', 5, 'l'], ['.log-edit [name=note]', 6, 'l'], ['.log-edit [name=at]', 7, 'l']]);
+  await pg.click('.log-edit [data-l=back] >> nth=0'); await pg.waitForTimeout(400);
   await pg.click('#dpanel [data-a=close]');
 
   // 扉の画面（「⤢」で大きく開いたところ）
@@ -188,13 +230,35 @@ async function mockGraph(ctx) {
   await shot('13_list', [['#q', 1, 'l'], ['.filter .chip >> nth=4', 2, 'b'], ['.row-item >> nth=0', 3, 'l']], 600);
   await pg.fill('#q', 'WC'); await shot('14_list_search', [['#q', 1, 'l']]);
 
+  // 履歴のタブ
+  await pg.goto(`${BASE}#/p/${pid}/log`); await pg.reload(); await pg.waitForSelector('.log');
+  await shot('37_logtab', [['#order', 8, 'l'], ['#chips', 9, 'l'], ['.log >> nth=0', 10, 'l'], ['#logCsv', 11, 'l']], 600);
+
+  // 使う商品の一覧・日報
+  await pg.goto(`${BASE}#/p/${pid}`); await pg.reload(); await pg.waitForSelector('.dcard');
+  await pg.click('#actions button:last-child'); await pg.click('.sheet-btn:has-text("使う商品")'); await pg.waitForSelector('.g-table');
+  await shot('38_goodslist', [['.g-table tr >> nth=1', 6, 'l']]);
+  await pg.click('.g-sheet [data-x]'); await pg.waitForTimeout(300);
+  await pg.click('#actions button:last-child'); await pg.click('.sheet-btn:has-text("日報")'); await pg.waitForSelector('.day-form');
+  await pg.fill('.day-form [name=from]', '09:00'); await pg.fill('.day-form [name=to]', '16:30');
+  await pg.fill('.day-form [name=org]', '高見興業（サンプル）'); await pg.fill('.day-form [name=who]', '山田（サンプル）');
+  await pg.fill('.day-form [data-work] >> nth=0', '錠ケースを取り付け');
+  await pg.fill('.day-form [name=other]', '次回、1F-4 のドアクローザーを交換します');
+  await pg.evaluate(() => document.activeElement.blur());
+  await shot('39_day', [['.day-form .day-chips', 1, 'l'], ['.day-form [name=from]', 2, 'l'], ['.day-form [name=org]', 3, 'l'], ['.day-form [data-list]', 4, 'l'], ['.day-form [name=other]', 5, 'l']]);
+  await pg.click('.day-form .btn.primary'); await pg.waitForSelector('text=保存・共有', { timeout: 60000 });
+  const [dd] = await Promise.all([pg.waitForEvent('download', { timeout: 30000 }), pg.click('text=保存・共有')]);
+  await dd.saveAs(A('day.pdf'));
+
   // 報告書
   await pg.goto(`${BASE}#/p/${pid}`); await pg.reload(); await pg.waitForSelector('.dcard');
   await pg.click('#actions button:last-child'); await pg.waitForTimeout(300);
   await pg.click('text=📄 報告書PDFを作成'); await pg.waitForSelector('.report-form');
   await pg.fill('.report-form input[name=author]', '高見興業（サンプル）');
   await pg.evaluate(() => { const s = document.querySelector('.report-form').closest('.sheet'); if (s) s.scrollTop = 0; });
-  await shot('15_report_dialog', [['.report-form [name=title]', 1, 'l'], ['.report-form .checks >> nth=0', 2, 'l'], ['.report-form [name=perPage]', 3, 'l'], ['.report-form [name=filter]', 4, 'r'], ['.report-form .checks >> nth=1', 5, 'l'], ['.report-form .btn.primary', 6, 'r']], 600);
+  await shot('15_report_dialog', [['.report-form [name=title]', 1, 'l'], ['.report-form .checks >> nth=0', 2, 'l']], 600);
+  await pg.evaluate(() => { document.activeElement.blur(); document.querySelector('.report-form .btn.primary').scrollIntoView({ block: 'end' }); });
+  await shot('15b_report_dialog2', [['.report-form [name=perPage]', 3, 'l'], ['.report-form [name=filter]', 4, 'l'], ['.report-form .checks >> nth=1', 5, 'l'], ['.report-form .btn.primary', 6, 'r']], 600);
   await pg.click('.report-form .btn.primary');
   await pg.waitForSelector('text=保存・共有', { timeout: 60000 });
   await shot('17_report_done', [['.sheet-btn:has-text("プレビュー")', 1, 'in'], ['.sheet-btn:has-text("保存・共有")', 2, 'in']]);

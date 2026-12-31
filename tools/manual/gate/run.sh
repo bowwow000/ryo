@@ -13,6 +13,9 @@ if ! curl -s -o /dev/null http://localhost:8123/gate/; then
 fi
 python3 "$HERE/assets.py" "$WORK"          # 見本の図面と写真（絵で描いた架空のもの）
 node "$HERE/shoot.js"                       # 画面の写真 → $WORK/shots、印の位置 → $WORK/marks.json、報告書 → $WORK/report.pdf
-for k in 1 2 3 4; do pdftoppm -r 110 -png -f $k -l $k -singlefile "$WORK/report.pdf" "$WORK/rp-$k"; done
+# 報告書の見本: 1 表紙、2 配置図、3 一覧表、5 詳細、最後の 2 ページ = 履歴・使う商品。作業報告書は 1 ページ目
+LAST=$(pdfinfo "$WORK/report.pdf" | awk '/Pages/{print $2}')
+n=1; for k in 1 2 3 5 $((LAST-1)) $LAST; do pdftoppm -r 110 -png -f $k -l $k -singlefile "$WORK/report.pdf" "$WORK/rp-$n"; n=$((n+1)); done
+pdftoppm -r 110 -png -f 1 -l 1 -singlefile "$WORK/day.pdf" "$WORK/day-1"
 node "$HERE/build.js"                       # → $WORK/manual.pdf
 echo "できあがり: $WORK/manual.pdf（$(pdfinfo "$WORK/manual.pdf" | awk '/Pages/{print $2}') ページ）"
