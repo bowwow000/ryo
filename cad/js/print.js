@@ -49,12 +49,16 @@ function printLayout(pick = null, frame = true) {
   }
   const bb = withImgs(docBBox(false), true);
   if (!bb) return null;
-  const bw = Math.max(bb.x1 - bb.x0, 1e-6), bh = Math.max(bb.y1 - bb.y0, 1e-6);
-  const S = bw >= bh ? SHEET_SIZES.A4 : SHEET_SIZES.A4P;
-  const m = 15, aw = S.w - m * 2, ah = S.h - m * 2;
-  const N = PRINT_SCALES.find((n) => bw / n <= aw && bh / n <= ah) || Math.ceil(Math.max(bw / aw, bh / ah));
+  // 寸法線と文字も紙に入るように、縮尺ごとに範囲を測り直す（紙の上の大きさが決まっているので、図面の上では縮尺で変わる）
+  const all = { ents: new Set(), dims: new Set(Object.keys(doc.cons).filter((id) => isDim(doc.cons[id]))) }, m = 15;
+  const fit = (N) => {
+    const d = pickBox(all, N), b = d ? { x0: Math.min(bb.x0, d.x0), x1: Math.max(bb.x1, d.x1), y0: Math.min(bb.y0, d.y0), y1: Math.max(bb.y1, d.y1) } : bb, bw = Math.max(b.x1 - b.x0, 1e-6), bh = Math.max(b.y1 - b.y0, 1e-6), S = bw >= bh ? SHEET_SIZES.A4 : SHEET_SIZES.A4P;
+    return { b, S, need: Math.max(bw / (S.w - m * 2), bh / (S.h - m * 2)) };
+  };
+  let N, f; for (N of PRINT_SCALES) { f = fit(N); if (f.need <= N) break; }
+  for (let i = 0; i < 20 && f.need > N; i++) { N = Math.ceil(f.need); f = fit(N); }
   // 真ん中に置く
-  const cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
+  const S = f.S, cx = (f.b.x0 + f.b.x1) / 2, cy = (f.b.y0 + f.b.y1) / 2;
   return { w: S.w, h: S.h, N, ox: cx - S.w * N / 2, oy: cy - S.h * N / 2, label: S.label + '・' + scaleLabel(N), auto: true };
 }
 

@@ -77,17 +77,21 @@ export async function dayReportDialog(p, x) {
     const f = form.elements;
     all.from = f.from.value; all.to = f.to.value;
     const v = { from: f.from.value, to: f.to.value, other: f.other.value, on: {}, work: {} };
-    box.querySelectorAll('[data-e]').forEach((r) => {
-      v.on[r.dataset.e] = r.querySelector('[type=checkbox]').checked;
-      const w = r.querySelector('[data-work]'); if (w) v.work[r.dataset.e] = w.value;
+    // 残すのは、自分で変えた所だけ（on・work）。はじめの形のままの所まで残すと、あとで写真や履歴が増えても古いままになる
+    const mine = { ...v, v: 2, on: {}, work: {} };
+    list.forEach((e, i) => {
+      const r = box.children[i], c = r.querySelector('[type=checkbox]').checked, w = r.querySelector('[data-work]')?.value;
+      v.on[e.id] = c; if (c === !!e.edit) mine.on[e.id] = c;
+      if (w !== undefined) { v.work[e.id] = w; if (w !== draftWork(e.it, x)) mine.work[e.id] = w; }
     });
-    all.days[day] = v;
+    all.days[day] = mine;
     store(key, all);
     store('genba.day.who', { org: f.org.value.trim(), who: f.who.value.trim() });
     return v;
   };
   const show = () => {
     const v = all.days[day] || {}, f = form.elements;
+    if (v.v !== 2) { delete v.on; for (const k of Object.keys(v.work || {})) if (!v.work[k]) delete v.work[k]; }   // 前の版が残したもの: 自分で変えた所かどうかわからない
     f.from.value = v.from ?? all.from ?? ''; f.to.value = v.to ?? all.to ?? ''; f.other.value = v.other || '';
     form.querySelectorAll('[data-day]').forEach((b) => b.classList.toggle('on', b.dataset.day === day));
     list = collect(day, items, photos, x);

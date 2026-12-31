@@ -68,7 +68,7 @@ export function clean(store, raw, id, pid) {
   r.id = id ?? r.id;
   if (typeof r.id !== 'string' || !ID_OK.test(r.id)) return null;
   if (!num(r._mtime)) delete r._mtime;
-  for (const k of ['createdAt', 'updatedAt', 'order']) if (k in r && !num(r[k])) delete r[k];
+  for (const k of ['createdAt', 'updatedAt', 'order', 'shotAt']) if (k in r && !num(r[k])) delete r[k];
   if (store === 'projects') {
     r.name = String(r.name ?? '').slice(0, 200) || '現場';
     if ('address' in r) r.address = String(r.address ?? '');
@@ -227,7 +227,18 @@ export function onStatus(fn) { statusListeners.add(fn); return () => statusListe
 const changeListeners = new Set();
 export function onRemoteChange(fn) { changeListeners.add(fn); return () => changeListeners.delete(fn); }
 
+// この端末から外した現場。外す前に始まっていた同期が、外したあとに現場を作り直したり、保存先から消したりしないための控え（外すたびに数が増える）
+const dropped = new Map();
+export function dropProject(pid) { dropped.set(pid, (dropped.get(pid) || 0) + 1); }
+// まだ保存先に送っていない変更の数
+export async function unsent(pid) {
+  let n = (await db.by('tombstones', 'projectId', pid)).length;
+  for (const s of SUBS) n += (await db.by(s, 'projectId', pid)).filter((r) => r._dirty).length;
+  return n;
+}
+
 async function syncProject(pid) {
+  const gen = dropped.get(pid), gone = () => dropped.get(pid) !== gen;
   let p = await db.get('projects', pid);
   const c = p?.cloud;
   if (!c) return false;
@@ -280,6 +291,7 @@ async function syncProject(pid) {
       }
     }
     return !!(await db.patchRaw(s, id, (cur) => {
+      if (gone()) return null;
       if (cur?._dirty && !(mtime !== undefined && cur._mtime === mtime)) return null;
       const rec = { ...remote, _etag: f.eTag, _dirty: false, _blobDone: true, _base: J(remote) };
       if (cur?.blob || blob) rec.blob = cur?.blob || blob;
@@ -292,7 +304,7 @@ async function syncProject(pid) {
   // 3) この端末の変更を送信
   const send = async (s, id) => {
     const rec = await db.get(s, id);
-    if (!rec?._dirty) return;
+    if (!rec?._dirty || gone()) return;
     const folder = folderOf(s), name = fileOf(s, id);
     const f = names[s].get(name);
     let body = toRemote(rec), merged = false;
@@ -335,7 +347,10 @@ async function syncProject(pid) {
       return next;
     });
     // 送っている間に、この端末で消された: 保存先に置いたばかりのものも消す（置いたままだと、次の同期で戻ってきてしまう）
-    if (!kept) { await db.putRaw('tombstones', { id, store: s, projectId: pid, etag: res.eTag, at: Date.now() }); again = true; return; }
+    if (!kept) {
+      if (gone()) return;   // 消したのではなく、この端末から外しただけ。保存先のものは残す
+      await db.putRaw('tombstones', { id, store: s, projectId: pid, etag: res.eTag, at: Date.now() }); again = true; return;
+    }
     if (merged) changed = true;
   };
   await send('projects', pid);
@@ -345,6 +360,7 @@ async function syncProject(pid) {
 
   // 4) 他の人の変更を受信
   const recv = async (s, id, loc) => {
+    if (gone()) return;
     const f = names[s].get(fileOf(s, id));
     if (!f || (loc && (loc._etag === f.eTag || loc._dirty))) return;
     const remote = clean(s, await (await S.download(c.driveId, f)).json().catch(() => null), id, s === 'projects' ? undefined : pid);
@@ -383,8 +399,7 @@ export async function fetchFull(ph) {
   const p = await db.get('projects', ph.projectId), c = p?.cloud; if (!c?.sub?.photos) return null;
   const r = await of(c).downloadByName(c.driveId, c.sub.photos, ph.id + '.jpg');
   const blob = new Blob([await r.blob()], { type: 'image/jpeg' });
-  const cur = await db.get('photos', ph.id);
-  if (cur) { cur.blob = blob; await db.putRaw('photos', cur); }
+  await db.patchRaw('photos', ph.id, (cur) => (cur ? { ...cur, blob } : null));
   ph.blob = blob;
   return blob;
 }

@@ -2171,13 +2171,16 @@ function offsetSegs(ch, delta) {
     cands.sort((a, b) => G.dist(a, m) - G.dist(b, m));
     return { x: cands[0].x, y: cands[0].y };
   };
-  const n = segs.length;
+  const n = segs.length, was = segs.map((s) => (s.type === 'line' ? G.sub(s.Q, s.P) : s.type === 'arc' ? arcSweepOf(s) : 0));
   if (segs[0].type !== 'circle') {
     for (let i = 0; i + 1 < n; i++) { const j = join(segs[i], segs[i + 1]); segs[i].Q = j; segs[i + 1].P = j; }
     if (ch.closed && n > 1) { const j = join(segs[n - 1], segs[0]); segs[n - 1].Q = j; segs[0].P = j; }
+    // 行きすぎて線の向きが逆になった所があれば、裏返った図形になるので作らない
+    if (segs.some((s, i) => (s.type === 'line' ? G.dot(G.sub(s.Q, s.P), was[i]) <= 1e-9 : arcSweepOf(s) - was[i] > Math.PI || arcSweepOf(s) < 1e-9))) return null;
   }
   return segs;
 }
+const arcSweepOf = (s) => { const [A, B] = s.rev ? [s.Q, s.P] : [s.P, s.Q]; return G.wrap2pi(G.ang(G.sub(B, s.c)) - G.ang(G.sub(A, s.c))); };
 function segShape(s) {
   if (s.type === 'line') return { type: 'line', a: s.P, b: s.Q };
   if (s.type === 'circle') return { type: 'circle', c: s.c, r: s.r };
@@ -2228,7 +2231,8 @@ TOOLS.offset = () => {
       redraw();
     },
     place() {
-      if (!pv || pv.segsList.some((s) => !s) || pv.dist * view.s < 0.5) return;
+      if (pv && pv.segsList.some((s) => !s)) { toast('この距離では、線が内側に入りきりません。距離を小さくしてください', 5000); return; }
+      if (!pv || pv.dist * view.s < 0.5) return;
       const list = pv.segsList;
       const ok = commit(() => {
         const made = [];
@@ -2704,7 +2708,7 @@ function sheetDialog(edit) {
       <label>会社名</label><input name="company" value="${fv('company')}">
       <label>図番</label><input name="number" value="${fv('number')}">
     </div>
-    <p class="note">${edit ? '描いた図形はそのままで、図枠と表題欄だけを作り直します。' : '図枠は「図枠」レイヤー（ロック中）に入ります。図面は実寸（mm）で描けば、縮尺に合わせて図枠が大きくなります。'}</p>
+    <p class="note">${edit ? '描いた図形はそのままで、図枠と表題欄だけを作り直します。' : '図枠は「図枠」レイヤー（ロック中）に入ります。図面は実寸（mm）で描けば、縮尺に合わせて図枠が大きくなります。' + (isBlankDoc() ? '' : '今の図面はそのまま残り、新しいタブに作ります。')}</p>
     <div class="btns"><button type="button" class="cancel">キャンセル</button><button type="submit" class="ok">${edit ? '変更' : '作成'}</button></div>
   </form>`;
   document.body.appendChild(dlg);
@@ -2718,7 +2722,6 @@ function sheetDialog(edit) {
     ev.preventDefault();
     const size = form.size.value, scale = Math.max(1, Math.round(evalExpr(form.scale.value)) || 1);
     const fields = {}; for (const k of SHEET_FIELDS) fields[k] = form[k].value.trim();
-    if (!edit && Object.keys(doc.ents).length && !confirm('現在の図面を破棄して新規作成しますか？\n（保存していない変更は失われます）')) return;
     closeNewDialog();
     settings.sheet = { size, scale };
     if (size !== 'none') { settings.author = fields.author; settings.company = fields.company; if (settings.scale !== scale && settings.scaleOwn == null) settings.scaleOwn = settings.scale; settings.scale = scale; }

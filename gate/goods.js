@@ -12,7 +12,8 @@ const BY = new Map(LIST.map((g) => [g.id, g]));
 export const goodsOf = (it) => (Array.isArray(it?.goods) ? it.goods : []);
 export const goodName = (g) => [g.m, g.n].filter(Boolean).join(' ');
 const spec = (g) => [g.bs && `BS${g.bs}`, g.col].filter(Boolean).join('　');
-export const goodsText = (it) => goodsOf(it).map((g) => `${[goodName(g), spec(g)].filter(Boolean).join(' ')} ×${g.k}`).join('、');
+export const goodsLines = (it) => goodsOf(it).map((g) => `${[goodName(g), spec(g)].filter(Boolean).join(' ')} ×${g.k}`);   // 1 品ずつ（色などに「、」が入ることがあるので、つなげたものを切り分けない）
+export const goodsText = (it) => goodsLines(it).join('、');
 const hand = (g) => (BY.get(g.id)?.tab ?? 0) === 0;   // 向きを出す品: 錠ケースと、自分で書いた品
 const swingFor = (it) => swingAfter(it) || it;        // 商品に使う向き
 // 錠の名前（例「MIWA AL4M」）から、その錠にある BS。一覧にない錠は空。ALV は形ごとに分かれているので、全部を合わせる

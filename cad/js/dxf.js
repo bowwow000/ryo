@@ -192,6 +192,11 @@ function parseDXF(text) {
     } else if (cur) cur.g.push([code, val]);
   }
   if (cur) ents.push(cur);
+  // 用紙の側（レイアウト。コード 67 = 1）の図形は、図面と縮尺も場所も違うので分ける。図面の側に何もなければ、そのまま使う
+  let paper = false; const inPaper = ents.map((e) => (paper = ['VERTEX', 'SEQEND', 'ATTRIB'].includes(e.type) ? paper : e.g.some((p) => p[0] === 67 && +p[1] === 1)));
+  if (inPaper.some(Boolean) && ents.some((e, i) => !inPaper[i] && e.type !== 'VIEWPORT')) {
+    const n = ents.filter((e, i) => inPaper[i] && !['VERTEX', 'SEQEND', 'ATTRIB', 'VIEWPORT'].includes(e.type)).length, keep = ents.filter((e, i) => !inPaper[i]); ents.length = 0; for (const e of keep) ents.push(e); ents.paper = n;
+  }
   // レイヤー表（色・表示）
   const layers = [];
   for (let k = 0; k + 1 < pairs.length; k++) {
@@ -213,9 +218,33 @@ function parseDXF(text) {
   return ents;
 }
 
-// DXF の制御コード（%%c など）を記号に
+// 曲線（B スプライン）を、細かい折れ線の点にする。g = DXF の [コード, 値] の並び。制御点とノットがなければ、通過点を結ぶ
+function splinePts(g) {
+  const pick = (cx) => { const vs = []; for (const [code, val] of g) { if (code === cx) vs.push({ x: parseFloat(val), y: 0 }); else if (code === cx + 10 && vs.length) vs[vs.length - 1].y = parseFloat(val); } return vs; };
+  const nums = (c) => g.filter((p) => p[0] === c).map((p) => parseFloat(p[1])), c = pick(10), t = nums(40), w = nums(41), p = nums(71)[0] || 3, n = c.length, fitPts = pick(11);
+  if (n < p + 1 || t.length < n + p + 1) return fitPts.length > 1 ? fitPts : c;
+  const at = (u, k) => {   // u は [t[k], t[k+1]] の中（de Boor の計算）
+    const d = Array.from({ length: p + 1 }, (_, j) => { const i = j + k - p, q = w.length === n ? w[i] : 1; return [c[i].x * q, c[i].y * q, q]; });
+    for (let r = 1; r <= p; r++) for (let j = p; j >= r; j--) { const i = j + k - p, a = t[i + p - r + 1] - t[i], s = a > 0 ? (u - t[i]) / a : 0; d[j] = d[j].map((v, m) => (1 - s) * d[j - 1][m] + s * v); }
+    return { x: d[p][0] / d[p][2], y: d[p][1] / d[p][2] };
+  };
+  const xs = c.map((v) => v.x), ys = c.map((v) => v.y), lim = (a, f) => a.reduce((m, v) => f(m, v)), tol = Math.max(Math.hypot(lim(xs, Math.max) - lim(xs, Math.min), lim(ys, Math.max) - lim(ys, Math.min)) / 5000, 1e-6), out = [];
+  const cut = (k, u, a, v, b, dep) => {   // 折れ線と曲線の差が小さくなるまで、半分ずつに分ける
+    const m = (u + v) / 2, q = at(m, k), l = G.dist(a, b), far = l > 1e-12 ? Math.abs(G.cross(G.sub(b, a), G.sub(q, a))) / l : G.dist(a, q);
+    if (dep < 8 && (far > tol || (p > 1 && dep < 2))) { cut(k, u, a, m, q, dep + 1); cut(k, m, q, v, b, dep + 1); } else out.push(b);
+  };
+  for (let k = p; k < n; k++) if (t[k + 1] - t[k] > 1e-12) { const a = at(t[k], k), b = at(t[k + 1], k); if (!out.length) out.push(a); cut(k, t[k], a, t[k + 1], b, 0); }
+  return out.length > 1 ? out : c;
+}
+
+// 複数行の文字（MTEXT）の書式の記号を外す
+function mtextPlain(s) {
+  return s.replace(/\\(?:S([^;]*);|[ACcFfHQTWp][^;\\{}]*;|([PNX])|(~)|[LlOoKk]|([\\{}]))|[{}]/g, (all, st, nl, sp, ch) => (st !== undefined ? st.replace(/\^ ?|#/, '/').replace(/^\/|\/$/, '') : nl ? '\n' : sp ? ' ' : ch || ''));
+}
+// DXF の制御コード（%%c など）と、番号で書かれた文字（\U+30C6 など）を、ふつうの文字に
 function dxfText(s) {
-  return s.replace(/%%[cC]/g, 'φ').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%%/g, '%').replace(/%%[uUoOkK]/g, '');
+  const sj = (h) => { try { return new TextDecoder('shift_jis').decode(new Uint8Array([parseInt(h.slice(0, 2), 16), parseInt(h.slice(2), 16)])); } catch { return '〓'; } };
+  return s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\M\+1([0-9A-Fa-f]{4})/g, (_, h) => sj(h)).replace(/%%[cC]/g, 'φ').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%%/g, '%').replace(/%%[uUoOkK]/g, '');
 }
 
 function importDXF(text) {
@@ -263,7 +292,7 @@ function importDXF(text) {
       }
       case 'MTEXT': {
         const raw = e.g.filter((p) => p[0] === 3).map((p) => p[1]).join('') + (e.g.find((p) => p[0] === 1)?.[1] || '');
-        const str = dxfText(raw.replace(/\\P/g, '\n').replace(/\\[A-Za-z][^;\\{}]*;/g, '').replace(/[{}]/g, ''));
+        const str = dxfText(mtextPlain(raw));
         const h = first(e, 40, 2.5);
         let ang = first(e, 50);
         const dx = first(e, 11, NaN), dy = first(e, 21, NaN);
@@ -278,9 +307,7 @@ function importDXF(text) {
         shapes.push({ type: 'point', p: { x: first(e, 10), y: first(e, 20) } });
         break;
       case 'SPLINE': {
-        // 曲線は通過点（なければ制御点）を結ぶ折れ線で近似
-        const pick = (cx) => { const vs = []; for (const [code, val] of e.g) { if (code === cx) vs.push({ x: parseFloat(val), y: 0 }); else if (code === cx + 10 && vs.length) vs[vs.length - 1].y = parseFloat(val); } return vs; };
-        let vs = pick(11); if (vs.length < 2) vs = pick(10);
+        const vs = splinePts(e.g);
         for (let j = 0; j + 1 < vs.length; j++) shapes.push({ type: 'line', a: vs[j], b: vs[j + 1] });
         break;
       }
@@ -316,7 +343,7 @@ function importDXF(text) {
     const sp = (q) => { q.x *= k; q.y *= k; };
     for (const sh of shapes) { for (const key of ['a', 'b', 'c', 'p']) if (sh[key]) sp(sh[key]); if (sh.r !== undefined) sh.r *= k; if (sh.h !== undefined) sh.h *= k; }
   }
-  shapes.layers = raw.layers; shapes.skipped = skipped; shapes.units = raw.units;
+  shapes.layers = raw.layers; shapes.skipped = skipped; shapes.units = raw.units; shapes.paper = raw.paper || 0;
   return shapes;
 }
 // 読み込めなかった種類の知らせ（なければ空）。抜けたまま気づかないのを防ぐ
@@ -325,6 +352,7 @@ const DXF_UNITS = { 1: ['インチ', 25.4], 2: ['フィート', 304.8], 5: ['cm'
 function skippedNote(shapes) {
   const l = Object.entries(shapes.skipped || {}), u = DXF_UNITS[shapes.units];
   return (l.length ? `※ 読み込めない図形があります: ${l.map(([k, n]) => `${DXF_NAMES[k] || k} ${n} 個`).join('・')}。元の図面と見比べてください` : '')
+    + (shapes.paper ? `※ 用紙の側（レイアウト）に描かれた図形 ${shapes.paper} 個は、読み込んでいません` : '')
     + (u ? `※ この DXF は単位が${u[0]}だったので、${u[1]} 倍して mm に直しました（1 ${u[0]} = ${u[1]} mm）。大きさを確かめてください` : '');
 }
 

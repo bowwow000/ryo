@@ -72,12 +72,15 @@ function lockDiscs(m, x, y) {
   const s = [], add = (dx, dy, r, soft) => s.push({ x: x + (m.dx || 0) + dx, y: y + dy, r, soft });
   if (m.d) add(0, 0, m.d / 2);
   if (m.pair) for (const k of [-1, 1]) add(k * m.pair.p / 2, 0, m.pair.d / 2);
+  if (m.vpair) { add(0, m.vpair.up, m.vpair.d / 2); add(0, -m.vpair.dn, m.vpair.d / 2); }
   if (m.eye) { add(0, 0, m.eye.d / 2); for (const k of [-1, 1]) add(k * m.eye.p / 2, 0, m.eye.r); }
   if (m.pill) for (const k of [-1, 1]) add(0, k * (m.pill.h - m.pill.w) / 2, m.pill.w / 2);
   if (m.dia) { const r = 5, p = m.dia / 2 - r; add(0, 0, p * Math.SQRT1_2 + r, true); for (const k of [-1, 1]) { add(k * p, 0, r, true); add(0, k * p, r, true); } }   // 45° に傾けた四角
   if (m.rect) { for (const a of [-1, 0, 1]) for (const b of [0, 0.5, 1]) add(a * m.rect.w / 2, b * m.rect.h, 0, true); if (m.rect.notch) add(0, m.rect.notch.up, m.rect.notch.r); }
   return s;
 }
+// 小判座を、縦に並べた円の集まりで表す（x, y = ハンドルの軸）
+const pillSeat = (q, x, y) => { const s = q.seatPill, r = s && s.w / 2, out = []; if (s) for (let h = r - s.dn; h <= s.up - r + 1e-6; h += 2.5) out.push({ x, y: y + h, r }); return out; };
 // 板の形: 外形の中か、板のある所かを、線との交わりの数で調べる
 const plateCache = new Map();
 function plateShape(t) {
@@ -113,7 +116,7 @@ function escFit(t, old, neu) {
   const feats = plateHoles(t), big = feats.filter((f) => f.big), tip = dir > 0 ? Math.max(neu.tip, old.tip) : Math.min(neu.tip, old.tip);
   const oldDiscs = [...old.q.main, ...(old.q.holes || [])].flatMap((m) => lockDiscs(m, old.x, old.y + m.y)), newDiscs = axes.flatMap((a) => lockDiscs(a.m, neu.x, a.y));
   // 新しい錠の穴とハンドルの座の下になる所は、前の穴が重なっていても見えない
-  const under = [...newDiscs, ...axes.map((a) => ({ x: a.x, y: a.y, r: a.m.pair ? (a.m.pair.p + a.m.pair.d) / 2 : 0 }))], covered = (p) => under.some((d) => Math.hypot(p.x - d.x, p.y - d.y) <= d.r + 1);
+  const under = [...newDiscs, ...axes.map((a) => ({ x: a.x, y: a.y, r: a.m.pair ? (a.m.pair.p + a.m.pair.d) / 2 : 0 })), ...axes.filter((a) => /ハンドル|ノブ/.test(a.m.label || '')).flatMap((a) => pillSeat(neu.q, a.x, a.y))], covered = (p) => under.some((d) => Math.hypot(p.x - d.x, p.y - d.y) <= d.r + 1);
   const spots = [];
   for (const f of big) for (const a of axes) spots.push({ x: a.x - f.x, y: a.y - f.y });
   for (const f of big) for (const g of big) for (const a of axes) for (const b of axes) if (f.y > g.y && a.y > b.y && Math.abs(f.y - g.y - a.y + b.y) < 6) spots.push({ x: a.x - (f.x + g.x) / 2, y: (a.y + b.y - f.y - g.y) / 2 });   // 上下のずれを半分ずつに
@@ -138,8 +141,10 @@ function escFit(t, old, neu) {
       if (cyl) { if (f.d < 32) todo.push(`${nm}の穴 φ${fmtNum(f.d)} を広げる`); else if (f.d > 40) care.push(`${nm}の穴 φ${fmtNum(f.d)} が大きい`); continue; }
       const span = a.m.pair ? a.m.pair.p : a.m.eye ? a.m.eye.p : 0, edge = a.m.pair ? a.m.pair.d : a.m.eye ? a.m.eye.r * 2 : 0;
       if (a.m.d && f.d < a.m.d - 2) todo.push(`${nm}の穴 φ${fmtNum(f.d)} を広げる`);
+      const small = feats.filter((g) => !g.big), vp = a.m.vpair;
+      if (vp) { const s = [vp.up, -vp.dn].map((d) => small.find((g) => Math.hypot(g.x + o.x - a.x, g.y + o.y - a.y - d) < 2)); s.forEach((g) => g && used.add(g.src)); if (!s.every(Boolean)) todo.push(`${nm}のねじの穴（縦に、軸の上 ${fmtNum(vp.up)}・下 ${fmtNum(vp.dn)}）を開ける`); }
       if (!span) continue;
-      const small = feats.filter((g) => !g.big), pick = (vx, vy) => [-1, 1].map((k) => small.find((g) => Math.hypot(g.x + o.x - a.x - k * vx * span / 2, g.y + o.y - a.y - k * vy * span / 2) < 2));
+      const pick = (vx, vy) => [-1, 1].map((k) => small.find((g) => Math.hypot(g.x + o.x - a.x - k * vx * span / 2, g.y + o.y - a.y - k * vy * span / 2) < 2));
       const h = pick(1, 0), v = a.m.tap ? pick(0, 1) : [];   // v = 上下のねじ
       for (const g of [...h, ...v]) if (g) used.add(g.src);
       if (f.d < span + edge && !(f.arm && f.arm.L >= span + edge - 2) && !h.every(Boolean) && !(v.length && v.every(Boolean))) todo.push(`${nm}のねじの穴（間隔 ${fmtNum(span)}）を開ける`);
@@ -175,14 +180,16 @@ function sideDiscs(l, side) {
 function escNone(old, neu) {
   const q = neu.q; if (q.bodies?.length || Math.sign(old.x - old.tip) !== Math.sign(neu.x - neu.tip)) return null;
   const isH = (m) => /ハンドル|ノブ/.test(m.label || ''), isC = (m) => /シリンダー/.test(m.label || 'シリンダー'), at = (l, m) => ({ x: l.x + (m.dx || 0), y: l.y + m.y }), covers = [], care = [];
-  for (const m of q.main) { const r = isH(m) ? q.seat / 2 : isC(m) ? q.ring / 2 : 0; if (r) covers.push({ ...at(neu, m), r }); }
+  for (const m of q.main) { const r = isH(m) ? q.seat / 2 : isC(m) ? q.ring / 2 : 0; if (r) covers.push({ ...at(neu, m), r }); if (isH(m)) { const p = at(neu, m); covers.push(...pillSeat(q, p.x, p.y)); } }
   for (const m of [...old.q.main, ...(old.q.holes || [])]) {
     const p = at(old, m), ds = lockDiscs(m, old.x, old.y + m.y); if (m.tap) for (const k of [-1, 1]) ds.push({ x: p.x, y: p.y + k * m.tap / 2, r: 2 });
     if (ds.every((d) => covers.some((c) => Math.hypot(d.x - c.x, d.y - c.y) + d.r <= c.r - 0.5))) continue;
     if (!q.ring && m.d && m.d <= 38 && !m.pair && !m.pill && isC(m) && q.main.some((n) => n.d && isC(n) && !isH(n) && Math.hypot(at(neu, n).x - p.x, at(neu, n).y - p.y) < 0.5)) { care.push(`新しいシリンダーの座が、前の穴 φ${fmtNum(m.d)} より大きいかを確かめる（座の径はデータにない）`); continue; }
     return null;
   }
-  if (old.q.seat > q.seat) care.push(`丸座が φ${fmtNum(old.q.seat)} から φ${fmtNum(q.seat)} に小さくなるので、前の座の跡が見えることがある`);
+  const sp = q.seatPill, op = old.q.seatPill, pl = (s) => `小判座 ${fmtNum(s.w)}×${fmtNum(s.up + s.dn)}`;
+  if (sp ? old.q.seat : op && q.seat) care.push(`${sp ? `丸座 φ${fmtNum(old.q.seat)}` : pl(op)} から ${sp ? pl(sp) : `丸座 φ${fmtNum(q.seat)}`} に変わるので、前の座の跡が見えることがある`);
+  else if (old.q.seat > q.seat) care.push(`丸座が φ${fmtNum(old.q.seat)} から φ${fmtNum(q.seat)} に小さくなるので、前の座の跡が見えることがある`);
   return { why: '前の錠の穴は、新しい錠の丸座とシリンダーの座の下に入る', care };
 }
 // 点がカバーのどれだけ内側か（外なら負）。body = [幅, 下, 上, 角の丸み]
@@ -284,8 +291,8 @@ TOOLS.recommend = () => {
         }
       }
       ctx.setLineDash([]);
-      if (own) for (const q of ownSeats(two()[1], own.v)) if (q.r > 0) {   // ハンドルの丸座: 目安の点線だけ（図面には入れない）
-        const c = toS(q); ctx.beginPath(); ctx.arc(c.x, c.y, q.r * view.s, 0, TAU);
+      if (own) for (const q of ownSeatRings(two()[1], own.v)) if (q.r > 0) {   // ハンドルの座: 目安の点線だけ（図面には入れない）
+        const c = toS(q), h = q.h * view.s; ctx.beginPath(); ctx.arc(c.x, c.y - h, q.r * view.s, Math.PI, TAU); ctx.arc(c.x, c.y, q.r * view.s, 0, Math.PI); ctx.closePath();
         ctx.setLineDash([]); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
         ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = aciHex(color()); ctx.stroke(); ctx.setLineDash([]);
       }
