@@ -59,7 +59,7 @@ const CMD = {
   pattern: { title: '矩形状パターン', hint: '並べるボディを選ぶ', def: () => ({ bodies: [], axis: 'X', n: 3, step: 20, axis2: 'Y', n2: 1, step2: 20 }), main: 'step', fields: [BODIES, { seg: 'axis', label: '方向 1', opts: AX }, { num: 'n', label: '個数', unit: '個' }, { num: 'step', label: '間隔' }, { seg: 'axis2', label: '方向 2', opts: AX }, { num: 'n2', label: '個数', unit: '個' }, { num: 'step2', label: '間隔', show: (f) => f.n2 > 1 }] },
   combine: { title: '結合', hint: 'ターゲット、ツールの順にボディを選ぶ', def: () => ({ target: [], tools: [], op: 'join', keep: false }), fields: [{ sel: 'target', label: 'ターゲット', want: ['body'] }, { sel: 'tools', label: 'ツール', want: ['body'], multi: true }, { pop: 'op', label: '操作', opts: OPS.slice(1) }, { chk: 'keep', label: 'ツールを残す' }] },
   plane: { title: 'オフセット平面', hint: '元の平面か平らな面を選ぶ', def: () => ({ plane: null, d: 10 }), main: 'd', fields: [{ sel: 'plane', label: '平面', want: ['plane', 'face', 'flat'] }, { num: 'd', label: '距離' }] },
-  lockset: { title: '扉・錠を置く', hint: '外側は手前（前）。ハンドルの中心が高さ 0、扉の先端が X = 0', def: () => { const c = CASES[0]; return { cid: c.id, door: true, T: 40, bs: c.bs[0], side: 'R', dims: { ...c.dims }, prov: [...c.provisional] }; },
+  lockset: { title: '扉・錠を置く', hint: '外側は手前（前）。ハンドルの中心が高さ 0、扉の先端が X = 0', def: () => { const c = CASES[0]; return { cid: c.id, rev: 1, door: true, T: 40, bs: c.bs[0], side: 'R', dims: { ...c.dims }, prov: [...c.provisional] }; },
     fields: [{ lock: true }, { num: 'T', label: '扉の厚み' }, { seg: 'bs', label: 'バックセット', opts: (f) => caseBy(f.cid).bs.map((v) => [v, String(v)]) }, { num: 'bs', label: 'バックセット（数値）' }, { seg: 'side', label: '先端（外から見て）', opts: [['R', '右'], ['L', '左']] }, { chk: 'door', label: '扉も作る' }, { note: (f) => `${caseBy(f.cid).bodies ? '扉の面に付く本体は作りません。<br>' : ''}${caseBy(f.cid).name} の寸法${f.prov.length ? '。<span class="prov">仮</span> は図面で確かめていない値です' : ''}` }, ...CASE_FIELDS.map(([k]) => ({ num: 'dims.' + k, label: (f) => caseFields(caseBy(f.cid)).find((q) => q[0] === k)?.[1], prov: k, show: (f) => caseFields(caseBy(f.cid)).some((q) => q[0] === k) }))] },
 };
 const RIB = [
@@ -333,7 +333,7 @@ function liveNum(inp, path) { live = { inp, path, cmd }; clearTimeout(liveT); li
 function flushNum() {
   clearTimeout(liveT); const q = live; live = null; if (!q || !cmd?.feat || q.cmd !== cmd) return;
   const f = cmd.feat, v = parse(q.inp.value); if (!isFinite(v) || Math.abs(v - K2(f, q.path)) < 1e-9) return;
-  put(f, q.path, v); if (q.path === 'bs') caseBack(f.cid, f.dims, v); if (q.path.startsWith('dims.')) { f.prov = f.prov.filter((x) => x !== q.path.slice(5)); q.inp.closest('label')?.querySelector('.prov')?.remove(); }
+  put(f, q.path, v); if (q.path === 'bs') { caseBack(f.cid, f.dims, v); f.rev = 1; } if (q.path.startsWith('dims.')) { f.prov = f.prov.filter((x) => x !== q.path.slice(5)); q.inp.closest('label')?.querySelector('.prov')?.remove(); }
   autoOp(); show();
   const el = $('cmd'); for (const i of el.querySelectorAll('[data-num]')) if (i !== q.inp) i.value = fmtNum(K2(f, i.dataset.num));
   for (const b of el.querySelectorAll('[data-seg]')) b.classList.toggle('on', same(K2(f, b.dataset.seg), JSON.parse(b.dataset.v)));
@@ -377,13 +377,13 @@ $('cmd').addEventListener('click', (e) => {
   else if (d.field) { cmd.field = d.field; show(); cmdPanel(); }
   else if (d.clear) { f[d.clear] = Array.isArray(f[d.clear]) ? [] : null; cmd.field = d.clear; autoOp(); show(); cmdPanel(); }
   else if (d.axis) { f.axis = { o: d.axis }; nextField(); autoOp(); show(); cmdPanel(); }
-  else if (d.seg) { put(f, d.seg, JSON.parse(d.v)); if (d.seg === 'bs') caseBack(f.cid, f.dims, f.bs); autoOp(); show(); cmdPanel(); }
+  else if (d.seg) { put(f, d.seg, JSON.parse(d.v)); if (d.seg === 'bs') { caseBack(f.cid, f.dims, f.bs); f.rev = 1; } autoOp(); show(); cmdPanel(); }
   else if (d.act === 'flip') { f.dist = -f.dist; autoOp(); show(); cmdPanel(); }
   else cmd.click?.(d);
 });
 $('cmd').addEventListener('change', (e) => {
   const t = e.target, d = t.dataset; if (!cmd) return; if (cmd.change) { cmd.change(t); return; }
-  if (d.lock !== undefined) { const f = cmd.feat, old = f.bs; Object.assign(f, { cid: t.value }, caseStart(t.value, old)); show(); cmdPanel(); if (f.bs !== old) toast(`バックセットは ${f.bs} にしました（この錠に ${fmtNum(old)} はありません）`); return; }
+  if (d.lock !== undefined) { const f = cmd.feat, old = f.bs; Object.assign(f, { cid: t.value, rev: 1 }, caseStart(t.value, old)); show(); cmdPanel(); if (f.bs !== old) toast(`バックセットは ${f.bs} にしました（この錠に ${fmtNum(old)} はありません）`); return; }
   if (d.num) leaveNum(t, d.num); else if (d.pop) { cmd.feat[d.pop] = t.value; cmd.autoOp = false; show(); cmdPanel(); } else if (d.chk) { cmd.feat[d.chk] = t.checked; show(); cmdPanel(); }
 });
 $('cmd').addEventListener('input', (e) => { const t = e.target; if (cmd?.feat && t.dataset.num) liveNum(t, t.dataset.num); else cmd?.input?.(t); });
@@ -916,7 +916,7 @@ function takeFit() {
   let L = q.uid === D.uid ? lockNow() : null; const mine = !!L, miss = [...q.miss]; if (!mine && D.feats.length && !newTab()) return true;
   const before = JSON.stringify(D), names = D.names, bbOf = (st, b) => { const s = st.bodies.get(b); return s && K.shapeInfo(s).bb; }, old = mine ? stateAt(end()) : K.emptyState(), T0 = L?.T;
   const set = { cid: q.case.id, door: q.door.on, T: q.door.T, bs: q.door.bs, side: q.door.side, dims: q.case.dims, prov: q.case.prov || [] };
-  if (L) Object.assign(L, clone(set)); else { L = insert({ type: 'lockset', name: '扉・錠1', ...clone(set) }); D.name = `${caseBy(L.cid).name} の取付`; }
+  if (L) { if (L.cid !== set.cid || L.bs !== set.bs) L.rev = 1; Object.assign(L, clone(set)); } else { L = insert({ type: 'lockset', name: '扉・錠1', rev: 1, ...clone(set) }); D.name = `${caseBy(L.cid).name} の取付`; }
   const g = L.side === 'L' ? -1 : 1, planeAt = (it) => { const w = it.w, s = it.face === 'in' ? -1 : 1; return { kind: 'plane', id: `${L.id}_${it.face}_${w}`, at: [+(s * (it.o[0] + L.bs * g)).toFixed(4), +(it.o[1] - (w === 'cyl' ? L.dims.pitch : 0)).toFixed(4)], ...(it.lift && { off: it.lift }) }; };   // lift = 下の板の厚み
   // そのままの板: 錠を替えると、合わせた穴と一緒に動くことがある。最後の位置との差だけ動かす
   const run = K.runHistory(D.feats), now = run[Math.max(0, end() - 1)]?.state;

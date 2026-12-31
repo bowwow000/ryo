@@ -34,7 +34,8 @@ export const CASES = [
     lev: { type: 'diamond', d: 55, r: 5.5 }, tri: { d: 30, p: 44, s: 9 }, provisional: [] },
 ];
 // 扉に開けるほかの穴（AU は、ハンドルの左右の穴を足す）
-export const extOf = (c, dims) => [...(c.ext || []), ...(c.tri && Math.abs(c.tri.d - dims.levD) < 1e-6 ? [-1, 1].map((g) => ({ y: 0, dx: g * c.tri.p / 2, side: '', d: c.tri.s })) : [])];
+// 扉に開けるほかの穴。バックセットで変わる品は sets の値で選ぶ。old = 0.40.2 までに置いた扉（形を変えない）
+export const extOf = (c, dims, bs, old) => [...((old && c.ext0) || c.exts?.[bs] || c.ext || []), ...(c.tri && Math.abs(c.tri.d - dims.levD) < 1e-6 ? [-1, 1].map((g) => ({ y: 0, dx: g * c.tri.p / 2, side: '', d: c.tri.s })) : [])];
 // ケースのシリンダーの穴の径。扉の穴の径がケースに収まらない錠（LA）は、シリンダーの胴 φ33（総合カタログ 180 ページ）が通る穴にする。0 = 描かない
 export const caseCyl = (d, bs) => [d.cylD, ...(d.cylD > 33 ? [33] : [])].find((v) => d.pitch + v / 2 < d.top && d.pitch - v / 2 > -d.bottom && v / 2 < Math.min(d.back, bs - d.frontT)) || 0;
 const chainOf = (l) => (l.type === 'eye' ? eyeHole : l.type === 'pill' ? pillHole : diamondHole)(l).map((g) => (g.c ? { ...g, s: G.wrap2pi(G.ang(G.sub(g.b, g.c)) - G.ang(G.sub(g.a, g.c))) } : g));
@@ -47,16 +48,19 @@ export function levChain(cid, dims, x, y) {
 //   cyl・lev: false = その軸がない / def: 最初のバックセット / sets: [バックセット, 軸からケースの奥] / ext: 扉に開けるほかの穴 { y, dx, d 丸 | chain 輪郭 | box 角穴, side 'out'|'in' 片側だけ } / upper: 上に離れて付くケース
 export function caseFromTpl(t) {
   const q = t.lock, AU = /^case6?AU$/.test(q.id), has = (re) => q.main.find((m) => re.test(m.label || '')), cyl = has(/シリンダー/) || (q.main.length === 1 && !q.main[0].label ? q.main[0] : null), lev = has(/^(外?ハンドル|ノブ)/), o = (lev || cyl).y;
-  const side = (m) => (/室外側/.test(m.label || '') ? 'out' : /室内側/.test(m.label || '') ? 'in' : ''), ext = [], put = (m, body) => {
+  const side = (m) => (/室外側/.test(m.label || '') ? 'out' : /室内側/.test(m.label || '') ? 'in' : ''), sub = (m) => /^\d-φ/.test(m.label || '');   // 「2-φ8（室内側）」は、左右の小さい穴だけが片側
+  const extFrom = (q, old) => { const ext = [], put = (m, body) => {
     const y = m.y - o, k = { y, dx: 0, side: side(m) };
-    if (body && m.d) ext.push({ ...k, d: m.d });
+    if (body && m.d) ext.push({ ...k, ...(!old && sub(m) && { side: '' }), d: m.d });
+    if (m.vpair) for (const v of [m.vpair.up, -m.vpair.dn]) ext.push({ ...k, y: y + v, d: m.vpair.d, v: true });
     if (m.pair && !AU) for (const g of [-1, 1]) ext.push({ ...k, dx: g * m.pair.p / 2, d: m.pair.d });
     if (m.pill) ext.push({ ...k, side: 'in', chain: { type: 'pill', ...m.pill } });   // ALN: サムターン側だけ
     if (m.rect) { ext.push({ ...k, box: [m.rect.w, m.rect.h] }); if (m.rect.notch) ext.push({ ...k, y: y + m.rect.notch.up, d: m.rect.notch.r * 2 }); }
   };
-  for (const m of q.main) put(m, m !== cyl && m !== lev); for (const m of q.holes || []) put(m, true);
+  for (const m of q.main) put(m, m !== cyl && m !== lev); for (const m of q.holes || []) put(m, true); return ext; };
+  const ext = extFrom(q), ext0 = extFrom(q, true), exts = Object.fromEntries((q.sets || []).filter((v) => v[2]?.over).map((v) => [v[0], extFrom(caseVariant(t, v[0]).lock)]));
   const au = CASES[0], eye = lev && lev.eye;
-  return { id: q.id, name: t.layer.replace(/ ケース$/, ''), title: q.name, bs: (q.sets || [[q.bs]]).map((v) => v[0]), def: q.bs, sets: (q.sets || [[q.bs, q.bs + q.back]]).map((v) => [v[0], v[1] - v[0]]), cyl: !!cyl, lev: lev ? (AU ? au.lev : eye ? { type: 'eye', ...eye } : { side: side(lev) }) : false, ext,
+  return { id: q.id, name: t.layer.replace(/ ケース$/, ''), title: q.name, bs: (q.sets || [[q.bs]]).map((v) => v[0]), def: q.bs, sets: (q.sets || [[q.bs, q.bs + q.back]]).map((v) => [v[0], v[1] - v[0]]), cyl: !!cyl, lev: lev ? (AU ? au.lev : eye ? { type: 'eye', ...eye } : { side: side(lev) }) : false, ext, ext0, exts,
     upper: q.upper && { y0: q.upper.y + q.case.y0 - o, y1: q.upper.y + q.case.y1 - o, f0: q.upper.y - o, f1: q.upper.y + q.front.H - o, t: q.upper.t }, bodies: (q.bodies || []).length > 0, provisional: [], ...(AU && { tri: au.tri }),
     dims: { pitch: cyl ? cyl.y - o : 0, top: q.case.y1 - o, bottom: o - q.case.y0, back: q.back, thick: q.case.t, frontW: q.front.W, frontTop: q.front.H - o, frontBottom: o, frontT: q.front.T, cylD: cyl ? cyl.d : 38, levD: lev ? (AU ? au.dims.levD : eye ? eye.d : lev.d) : 20 } };
 }
@@ -90,7 +94,7 @@ export function caseBoxes(q) {
   const doorBores = [], doorBoxes = [], ys = [-d.bottom, -d.frontBottom, d.top, d.frontTop, ...(u ? [u.f1] : [])];
   if (hasCyl(C)) doorBores.push(bore(d.pitch, d.cylD, h + 1));
   if (hasLev(C)) doorBores.push({ ...bore(0, d.levD, h + 1, C.lev && C.lev.side), chain: levChain(q.cid, d, x, 0) });
-  for (const e of extOf(C, d)) {
+  for (const e of extOf(C, d, bs, !q.rev)) {
     const y = [e.side === 'in' ? 0 : -h - 1, e.side === 'out' ? 0 : h + 1]; ys.push(e.y - (e.d || 0) / 2, e.y + (e.box ? e.box[1] : (e.d || 0) / 2));
     if (e.box) doorBoxes.push([[x + e.dx * g - e.box[0] / 2, y[0], e.y], [x + e.dx * g + e.box[0] / 2, y[1], e.y + e.box[1]]]);
     else doorBores.push({ x: x + e.dx * g, z: e.y, d: e.d, y0: y[0], y1: y[1], chain: extLoop(e, x) });

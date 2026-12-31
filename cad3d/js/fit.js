@@ -204,7 +204,7 @@ function casePrisms() {
   return [body('ケース', -d.bottom, d.top, d.thick, holes), front('フロント', -d.frontBottom, d.frontTop), ...(u ? [body('上のケース', u.y0, u.y1, u.t, []), front('上のフロント', u.f0, u.f1)] : [])];
 }
 function doorBox() {
-  const d = st.case.dims, bs = st.door.bs, c = caseOf(), ys = [-d.bottom, -d.frontBottom, d.top, d.frontTop, d.pitch, ...(c.upper ? [c.upper.f1] : []), ...[...extOf(c, d), ...(st.door.oldEx || [])].flatMap((e) => (e.box ? [e.y, e.y + e.box[1]] : [e.y - (e.d || 0) / 2, e.y + (e.d || 0) / 2]))];
+  const d = st.case.dims, bs = st.door.bs, c = caseOf(), ys = [-d.bottom, -d.frontBottom, d.top, d.frontTop, d.pitch, ...(c.upper ? [c.upper.f1] : []), ...[...extOf(c, d, bs), ...(st.door.oldEx || [])].flatMap((e) => (e.box ? [e.y, e.y + e.box[1]] : [e.y - (e.d || 0) / 2, e.y + (e.d || 0) / 2]))];
   return { x0: -(bs + Math.max(d.back, 0) + 65), y0: Math.min(...ys) - 60, y1: Math.max(...ys) + 60 };
 }
 function doorSolid() {
@@ -216,7 +216,7 @@ function doorSolid() {
   if (u) cuts.push(pocket(u.y0, u.y1, u.t), recess(u.f0, u.f1));
   if (hasCyl(C)) cuts.push(S.boreSolid(-bs, d.pitch, d.cylD, -h - 1, h + 1));
   if (hasLev(C)) cuts.push(chain ? cut(chain, lz) : S.boreSolid(-bs, 0, d.levD, ...lz));
-  for (const e of [...extOf(C, d).map((q) => ({ ...q, x: -bs + q.dx })), ...(st.door.oldEx || []).map((q) => ({ ...q, x: -q.x }))]) { const z = zr(e.side), x = e.x; cuts.push(e.chain ? cut(extLoop({ ...e, dx: 0 }, x), z) : e.box ? S.boxSolid([x - e.box[0] / 2, e.y, z[0]], [x + e.box[0] / 2, e.y + e.box[1], z[1]]) : S.boreSolid(x, e.y, e.d, ...z)); }
+  for (const e of [...extOf(C, d, bs).map((q) => ({ ...q, x: -bs + q.dx })), ...(st.door.oldEx || []).map((q) => ({ ...q, x: -q.x }))]) { const z = zr(e.side), x = e.x; cuts.push(e.chain ? cut(extLoop({ ...e, dx: 0 }, x), z) : e.box ? S.boxSolid([x - e.box[0] / 2, e.y, z[0]], [x + e.box[0] / 2, e.y + e.box[1], z[1]]) : S.boreSolid(x, e.y, e.d, ...z)); }
   cuts.push(...old.map((o) => S.boreSolid(-o.x, o.y, o.d, -h - 1, h + 1)));
   const s = S.cutSolid(S.boxSolid([b.x0, b.y0, -h], [0, b.y1, h]), cuts);
   return st.door.side === 'R' ? s : S.turnSolid(s);
@@ -364,12 +364,12 @@ function runChecks(bodies) {
       else add('warn', `${nm}: ${t.label}（φ${n(t.d)}）に板が ${Math.max(1, Math.round(r * 100))}% かぶる`);
     }
     if (st.case.on && hasLev(caseOf())) {   // ハンドルの左右のビス穴（ハンドルごと板でふさぐときは、上の行だけ）
-      const l = extOf(caseOf(), d).filter((e) => e.y === 0 && e.dx && e.d && (!e.side || e.side === p.face)), at = (x, y, k) => S.coverRatio(sec, ...loc(x, y), k);
+      const l = extOf(caseOf(), d, D.bs).filter((e) => (e.v || (e.y === 0 && e.dx)) && e.d && (!e.side || e.side === p.face)), at = (x, y, k) => S.coverRatio(sec, ...loc(x, y), k);
       // 扉の穴（φ8〜12）はねじより大きい。ねじ（φ4）の通り道に板があるときだけ知らせる
-      if (l.length && at(levX(), 0, 8) < 0.998 && l.some((e) => at(levX() + e.dx * sgn(), 0, Math.min(e.d, 4)) > 0.002)) add('warn', `${nm}: ハンドルの左右のビス（間隔 ${n(Math.abs(l[0].dx) * 2)}）の所に、板の穴がない`);
+      if (l.length && at(levX(), 0, 8) < 0.998 && l.some((e) => at(levX() + e.dx * sgn(), e.y, Math.min(e.d, 4)) > 0.002)) add('warn', `${nm}: ハンドルの${l[0].v ? `上下のビス（軸の上 ${n(Math.max(...l.map((e) => e.y)))}・下 ${n(-Math.min(...l.map((e) => e.y)))}` : `左右のビス（間隔 ${n(Math.abs(l[0].dx) * 2)}`}）の所に、板の穴がない`);
     }
     // 3 mm² より小さいすき間は「見える」に数えない。前の穴のうち、新しい錠の穴と、ハンドルの座のねじの間に重なる所は、もう穴なので「見える」に数えない（2D 版と同じ）
-    const under = !st.case.on ? [] : [...targets.map((t) => [...loc(t.x, t.y), t.label === 'ハンドルの角芯' ? d.levD / Math.SQRT2 + 2 : t.label === 'ハンドル穴' && caseOf().lev?.type === 'eye' && levChain(caseOf().id, d, 0, 0) ? caseOf().lev.p + caseOf().lev.r * 2 + 2 : t.d + 2]), ...extOf(caseOf(), d).filter((e) => e.d && (!e.side || e.side === p.face)).flatMap((e) => [[...loc(levX() + e.dx * sgn(), e.y), e.d + 2], ...(e.y === 0 && e.dx > 0 ? [[...loc(levX(), 0), e.dx * 2 + e.d + 2]] : [])])];
+    const under = !st.case.on ? [] : [...targets.map((t) => [...loc(t.x, t.y), t.label === 'ハンドルの角芯' ? d.levD / Math.SQRT2 + 2 : t.label === 'ハンドル穴' && caseOf().lev?.type === 'eye' && levChain(caseOf().id, d, 0, 0) ? caseOf().lev.p + caseOf().lev.r * 2 + 2 : t.d + 2]), ...extOf(caseOf(), d, D.bs).filter((e) => e.d && (!e.side || e.side === p.face)).flatMap((e) => [[...loc(levX() + e.dx * sgn(), e.y), e.d + 2], ...(e.y === 0 && e.dx > 0 ? [[...loc(levX(), 0), e.dx * 2 + e.d + 2]] : [])])];
     // 同じ面のほかの板で隠れる所も、隠れると数える（上下 2 枚に分けて付けたときなど）
     const mates = bodies.filter((b) => b !== body && b.key[0] === 'p' && !b.cyl && st.plates.find((x) => 'p' + x.id === b.key).face === p.face), all = S.joinSections([sec, ...mates.map((b) => { const g = b.prisms[0].frame; return S.moveSection(S.profileSection(st.plates.find((x) => 'p' + x.id === b.key).profile), (g.o[0] - f.o[0]) * f.x[0], g.o[1] - f.o[1]); })]);
     const see = (nm2, r, r2, ar, own) => { const ok = (v) => v > 0.998 || (1 - v) * ar < 3; if (ok(r)) add('ok', `${nm}: ${nm2}は隠れる${under.length && !own() ? '（新しい錠の穴に重なる所を除く）' : ''}`); else if (ok(r2)) add('ok', `${nm}: ${nm2}は、ほかの板と合わせて隠れる`); else add('warn', `${nm}: ${nm2}が見える（隠れるのは ${Math.floor(r2 * 100)}%）`); };
