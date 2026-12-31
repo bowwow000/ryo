@@ -13,6 +13,7 @@ if [ "$1" != text ]; then   # all.sh text = 撮り直さず、文だけ直して
   grep -H "FAIL\|印なし\|^PE" log-*.txt && { echo "撮れていない図がある"; exit 1; }
 fi
 cp p3/d[123].png p2/
-# 20 章の 3 枚は、公開中の PDF から取り出す（撮るにはメーカーの DXF が要る。ここには置かない）
-pdfimages -png -f 21 -l 21 "$LSC_REPO"/cad/manual.pdf k && for i in 0 1 2; do mv k-00$i.png p2/k$i.png; done
+# 「取り込んだ DXF どうしを比べる」の 3 枚は、公開中の PDF のそのページから取り出す（撮るにはメーカーの DXF が要る。ここには置かない）
+K=$(python3 -c 'import sys,pypdf;print([i for i,p in enumerate(pypdf.PdfReader(sys.argv[1]).pages,1) if i>1 and "おすすめ配置へ" in "".join(p.extract_text().split()) and "DXFどうしを比べる" in "".join(p.extract_text().split())][0])' "$LSC_REPO"/cad/manual.pdf) || exit 1
+pdfimages -png -f "$K" -l "$K" "$LSC_REPO"/cad/manual.pdf k && for i in 0 1 2; do mv k-00$i.png p2/k$i.png; done
 python3 pdf3.py && python3 pdf2.py && node pdf.js m3 && node pdf.js m2 && node build.js && python3 shrink.py m21.pdf m21s.pdf 256 && mv m21s.pdf m21.pdf && python3 join.py
