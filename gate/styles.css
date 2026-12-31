@@ -221,8 +221,11 @@ body.kb-low[data-view="d"] main { top: 0; height: var(--vh); }
 .hint {
   position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 5;
   background: rgba(0,0,0,.75); color: #fff; padding: 8px 16px; border-radius: 18px; font-size: 14px; font-weight: 600;
-  pointer-events: none; white-space: nowrap;
+  pointer-events: none; white-space: nowrap; display: flex; align-items: center; gap: 12px; max-width: calc(100% - 16px);
 }
+.hint[hidden] { display: none; }
+.hint span { overflow: hidden; text-overflow: ellipsis; }
+.hint button { pointer-events: auto; flex: none; margin: -4px -10px -4px 0; padding: 5px 14px; border: 0; border-radius: 14px; background: #fff; color: #111; font: inherit; }
 .floating {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
   display: flex; align-items: flex-end; gap: 8px;

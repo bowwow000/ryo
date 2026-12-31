@@ -161,7 +161,7 @@ function frame(pg, { title, right, footer, pageNo, total, notice }) {
 // ------------------------------------------------------------
 // 各ページ
 // ------------------------------------------------------------
-function drawCover(pg, o, deps) {
+function drawCover(pg, o, tables) {
   const { ctx, w } = pg;
   const cx = w / 2;
   ctx.textAlign = 'center';
@@ -178,47 +178,48 @@ function drawCover(pg, o, deps) {
   if (o.author) ctx.fillText(`作成者　${o.author}`, cx, 320);
   ctx.textAlign = 'left';
 
-  // 集計表
+  drawCoverTables(pg, tables, 372);
+}
+
+// 集計表。図面が多くて表紙に入りきらない分は、次のページに続ける。[[{ title, cols, rows, note }…]…]（1 ページ目が表紙）
+const COVER_ROW = 20;
+function layoutCover(o, deps) {
   const S = deps.STATUSES;
   const cols = [{ label: '図面', w: 219 }, { label: '件数', w: 50, align: 'center' }, ...S.map((s) => ({ label: s.label, w: 50, align: 'center' }))];
-  let total = 0;
-  const sum = S.map(() => 0);
-  const devs = o.sections.flatMap((x) => x.devs || []);
-  const rows = o.sections.map(({ d, its }) => {
-    total += its.length;
-    return [d.name, String(its.length), ...S.map((s, i) => {
-      const n = its.filter((it) => (it.status || 'todo') === s.v).length;
-      sum[i] += n;
-      return n ? { text: String(n), color: s.v === 'todo' ? '#333' : s.color } : '—';
-    })];
-  });
-  rows.push([{ text: '合計', bold: true }, { text: String(total), bold: true }, ...sum.map((n) => ({ text: String(n), bold: true }))]);
-  const tw = cols.reduce((a, c) => a + c.w, 0);
-  ctx.font = font(11, true);
-  ctx.fillStyle = '#111';
-  ctx.fillText(devs.length ? '集計（扉）' : '集計', (w - tw) / 2, 372);
-  table(ctx, (w - tw) / 2, 392, cols, rows, { rowH: 20, headH: 20, size: 9 });
-  let y = 392 + 20 * (rows.length + 1) + 8;
-  if (devs.length) {
-    // 機器は種類ごとに数える。紙に入りきらないときは合計だけ
-    const line1 = (name, l, bold) => [{ text: name, bold }, { text: String(l.length), bold }, ...S.map((s) => {
-      const n = l.filter((it) => (it.status || 'todo') === s.v).length;
-      return bold ? { text: String(n), bold } : n ? { text: String(n), color: s.v === 'todo' ? '#333' : s.color } : '—';
-    })];
-    const kinds = [...new Set(devs.map((i) => i.kind || '（種類なし）'))];
-    let dr = kinds.map((k) => line1(k, devs.filter((i) => (i.kind || '（種類なし）') === k)));
-    if (y + 34 + 20 * (dr.length + 2) > pg.h - M - 24) dr = [];
-    dr.push(line1('合計', devs, true));
+  const row = (name, l, bold) => [{ text: name, bold }, { text: String(l.length), bold }, ...S.map((s) => {
+    const n = l.filter((it) => (it.status || 'todo') === s.v).length;
+    return bold ? { text: String(n), bold } : n ? { text: String(n), color: s.v === 'todo' ? '#333' : s.color } : '—';
+  })];
+  const doors = o.sections.flatMap((x) => x.its), devs = o.sections.flatMap((x) => x.devs || []);
+  const kinds = [...new Set(devs.map((i) => i.kind || '（種類なし）'))];
+  const all = [{ title: devs.length ? '集計（扉）' : '集計', cols, rows: [...o.sections.map(({ d, its }) => row(d.name, its)), row('合計', doors, true)] }];
+  if (devs.length) all.push({ title: '集計（機器）', cols: [{ label: '種類', w: 219 }, ...cols.slice(1)], rows: [...kinds.map((k) => row(k, devs.filter((i) => (i.kind || '（種類なし）') === k))), row('合計', devs, true)] });
+  const pages = [[]], end = A4.h - M - 24;
+  let y = 372;
+  for (const t of all) {
+    let rest = t.rows, title = t.title;
+    while (rest.length) {
+      // 見出しと表の頭（40）のあとに入る行の数。「合計」だけが次のページに行かないように、1 行は一緒に送る
+      let n = Math.floor((end - y - 40) / COVER_ROW);
+      if (n < Math.min(3, rest.length)) { pages.push([]); y = TOP; continue; }
+      if (n < rest.length) n = Math.min(n, rest.length - 2);
+      const rows = rest.slice(0, n);
+      pages[pages.length - 1].push({ title, cols: t.cols, rows });
+      rest = rest.slice(n); y += 40 + rows.length * COVER_ROW + 20; title = `${t.title}（続き）`;
+      if (rest.length) { pages.push([]); y = TOP; }
+    }
+  }
+  if (o.filterLabel) pages[pages.length - 1].at(-1).note = `※ 対象: ${o.filterLabel}`;
+  return pages;
+}
+function drawCoverTables({ ctx, w }, tables, y) {
+  for (const { title, cols, rows, note } of tables) {
+    const x = (w - cols.reduce((a, c) => a + c.w, 0)) / 2;
     ctx.font = font(11, true);
     ctx.fillStyle = '#111';
-    ctx.fillText('集計（機器）', (w - tw) / 2, y + 12);
-    table(ctx, (w - tw) / 2, y + 32, [{ label: '種類', w: 219 }, ...cols.slice(1)], dr, { rowH: 20, headH: 20, size: 9 });
-    y += 32 + 20 * (dr.length + 1) + 8;
-  }
-  if (o.filterLabel) {
-    ctx.font = font(8.5);
-    ctx.fillStyle = '#666';
-    ctx.fillText(`※ 対象: ${o.filterLabel}`, (w - tw) / 2, y);
+    ctx.fillText(title, x, y);
+    y = table(ctx, x, y + 20, cols, rows, { rowH: COVER_ROW, headH: 20, size: 9 }) + 20;
+    if (note) { ctx.font = font(8.5); ctx.fillStyle = '#666'; ctx.fillText(note, x, y - 12); }
   }
 }
 
@@ -399,7 +400,7 @@ async function drawDetail(ctx, x, y, w, it, d, siblings, photos, L, deps) {
     [deps.newWord(it), [aft && `開く向きを変更：${aft.text}`, [it.newLock, deps.newBsText(it) && `BS${deps.newBsText(it)}`, it.newNote].filter(Boolean).join(' / ')].filter(Boolean).join('\n'), aft ? 4 : 1, aft],
     ['その他金物', it.otherHw],
     // 使う商品（入れてある扉だけ）。1 品 1 行で、入りきらない分は「…」
-    ...(it._goods ? [['使う商品', it._goods.replace(/、/g, '\n'), aft ? 2 : 3]] : []),
+    ...(it._goods ? [['使う商品', it._goods, aft ? 2 : 3]] : []),
   ];
   // 変更後の図や使う商品も入る扉は、メモが 2 行入る高さまで枠をのばす
   let boxH = L.cropH;
@@ -541,7 +542,7 @@ function buildPdf(pages, title) {
 export async function makeReportPdf(o, deps, onProgress = () => {}) {
   const L = DETAIL[o.perPage] || DETAIL[2];
   const plan = [];
-  if (o.cover) plan.push({ type: 'cover' });
+  if (o.cover) layoutCover(o, deps).forEach((tables, i) => plan.push({ type: i ? 'cover2' : 'cover', tables }));
   for (const sec of o.sections) {
     if (o.plan) plan.push({ type: 'plan', sec });
     if (o.list && sec.its.length) {
@@ -566,12 +567,15 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
     const pg = newPage(landscape);
     const meta = { footer: o.footer, pageNo: i + 1, total: plan.length, notice: ['list', 'devlist', 'detail', 'goods'].includes(p.type) };
     if (p.type === 'cover') {
-      drawCover(pg, o, deps);
+      drawCover(pg, o, p.tables);
       pg.ctx.font = font(7.5);
       pg.ctx.fillStyle = '#777';
       pg.ctx.textAlign = 'right';
       pg.ctx.fillText(`${i + 1} / ${plan.length}`, pg.w - M, pg.h - M + 9);
       pg.ctx.textAlign = 'left';
+    } else if (p.type === 'cover2') {
+      drawCoverTables(pg, p.tables, TOP);
+      frame(pg, { title: '集計（続き）', ...meta });
     } else if (p.type === 'plan') {
       const dn = p.sec.devs?.length || 0;
       await drawPlan(pg, p.sec.d, [...p.sec.its, ...(p.sec.devs || [])], deps, p.sec.extra);
