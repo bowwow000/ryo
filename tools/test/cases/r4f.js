@@ -5,10 +5,10 @@ const flat=s=>s.flatMap(l=>Object.entries(l.box).map(([n,b])=>[n,...b]));
 for(const [x,y,o] of [['caseLA','caseAU',0],['caseLA','caseLH',1],['caseDA','caseGLX',0],['caseALVJS','caseTK5LT',0],['caseHM','caseALN',0],['caseGLG','caseGEU',0]]){
  await setup(x,y,o);await p.click('[data-side="1"]');await p.waitForTimeout(150);let s=await st();const parts=flat(s);A.equal(s.length,2);
  for(let i=0;i<parts.length;i++)for(let j=i+1;j<parts.length;j++)A(parts[i][2]<parts[j][1]+.01||parts[j][2]<parts[i][1]+.01,JSON.stringify([x,y,parts[i],parts[j]]));
- A.equal(parts.length,6,x+y);A(await p.$eval('[data-side="1"]',e=>e.classList.contains('on')));
+ A.equal(parts.length,8,x+y);A(await p.$eval('[data-side="1"]',e=>e.classList.contains('on')));
  if(y==='caseAU'){console.log(await p.innerText('.side-tbl'));await p.screenshot({path:D+'s1.png'});const y0=s[1].y;
   await p.click('.nudge [data-up="1"]');A(Math.abs((await st())[1].y-y0-1)<1e-4);
-  await p.click('.rec-list button >> nth=1');s=await st();A(flat(s).length===6);A(/いまの位置/.test(await p.innerText('.rec-list button >> nth=1')));
+  await p.click('.rec-list button >> nth=1');s=await st();A(flat(s).length===8);A(/いまの位置/.test(await p.innerText('.rec-list button >> nth=1')));
   await p.click('[data-part=front]');await p.waitForTimeout(150);s=await st();A(Math.abs(s[0].at.front-s[1].at.front)<1e-4&&Math.abs(s[0].at.strike-s[1].at.strike)>20&&Math.abs(s[0].tip-s[1].tip)>20);await p.screenshot({path:D+'s2.png'});
   await p.click('[data-part=front]');
   const yy=(await st())[1].y;await p.click('[data-side=""]');await p.waitForTimeout(150);s=await st();A(Math.abs(s[0].tip-s[1].tip)<1e-4&&Math.abs(s[0].at.front-s[1].at.front)<1e-4&&Math.abs(s[0].at.strike-s[1].at.strike)<1e-4&&Math.abs(s[1].y-yy)<1e-4);await p.screenshot({path:D+'s3.png'});

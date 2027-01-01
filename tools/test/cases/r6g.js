@@ -13,8 +13,8 @@ if(rev)await p.evaluate(()=>{lockPair=findLocks().map(l=>l.id).reverse()});
 await p.evaluate(()=>setTool('place'));await p.locator('#tidy-opts [data-at="0"]').click();await p.waitForTimeout(200);await p.screenshot({path:D+`r6g${+rev}${+mir}${+frontHole}.png`});
 const r=await at();for(const k of['front','strike','case'])A(Math.abs(r[0][k]-r[1][k])<.05,`${k} ${r[0][k]} ${r[1][k]}`);
 // 部品の中身も一緒に動いている（自作の方の形がくずれない）
-const sh=await p.evaluate(()=>{const l=findLocks()[0],s=lockSplit(l);return Object.fromEntries(['front','strike','case'].map(n=>[n,[...s.pts].filter(p=>s.part(p)===n).length]))});A.deepEqual(sh,{front:sh.front,strike:sh.strike,case:sh.case});A(sh.front>=10&&sh.strike>=18,JSON.stringify(sh));
-const w=await p.evaluate(()=>{const l=findLocks()[0],s=lockSplit(l),v=n=>[...s.pts].filter(p=>s.part(p)===n).map(p=>PT(p).x);return['front','strike'].map(n=>+(Math.max(...v(n))-Math.min(...v(n))).toFixed(2))});A.deepEqual(w,[25,96.5]);
+const sh=await p.evaluate(()=>{const l=findLocks()[0],s=lockSplit(l);return Object.fromEntries(['front','strike','tro','case'].map(n=>[n,[...s.pts].filter(p=>s.part(p)===n).length]))});A.deepEqual(sh,{front:sh.front,strike:sh.strike,tro:sh.tro,case:sh.case});A(sh.front>=10&&sh.strike+sh.tro>=18&&sh.tro>=8,JSON.stringify(sh));
+const w=await p.evaluate(()=>{const l=findLocks()[0],s=lockSplit(l),v=n=>[...s.pts].filter(p=>s.part(p)===n).map(p=>PT(p).x);return['front','strike','tro'].map(n=>+(Math.max(...v(n))-Math.min(...v(n))).toFixed(2))});A.deepEqual(w,[25,36.5,22]);
 await p.locator('#tidy-opts [data-side="1"]').click();await p.waitForTimeout(200);await p.screenshot({path:D+`r6gs${+rev}${+mir}${+frontHole}.png`});A(await p.locator('.side-tbl').count());
 await p.locator('#tidy-opts [data-side=""]').click();await p.waitForTimeout(150);const r2=await at();for(const k of['front','strike'])A(Math.abs(r2[0][k]-r2[1][k])<.05,'戻し '+k);
 // 元穴が見える高さではハッチが入る
