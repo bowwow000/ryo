@@ -107,10 +107,11 @@ function placeScrews(l, gap, r, not) {
 // 新しい錠を候補 o の位置へ動かす。フロントとストライクの正面図は、前の錠の同じ部品に重ねる（o.keep なら上下だけ動かす）
 function placeLock(old, neu, o) {
   if (layerById(neu.id).locked) { toast(`レイヤー「${neu.layer}」がロックされています。外してから押してください`); return false; }
-  const { pts, part, at, cut } = lockSplit(neu);
+  const { pts, part, at, tro, cut } = lockSplit(neu);
   if (pts.has('O') || Object.values(doc.ents).some((e) => lockLayer(e.layer) !== neu.id && entPts(e).some((p) => pts.has(p)))) { toast(`${neu.short} の点が、原点かほかのレイヤーの図形とくっついています。点を右クリックして切り離してから押してください`, 6000); return false; }
-  const dx = o.x - neu.x, dy = o.y - neu.y, shift = {}, to = o.keep ? {} : lockSplit(old).at;
+  const dx = o.x - neu.x, dy = o.y - neu.y, shift = {}, was = lockSplit(old), to = o.keep ? {} : was.at;
   for (const n of ['front', 'strike']) if (at[n] !== undefined && to[n] !== undefined) shift[n] = to[n] - at[n];
+  if (shift.strike !== undefined) shift[SIDE_TRO] = tro !== undefined && was.tro !== undefined ? was.tro - tro : shift.strike;   // トロヨケの図も前の錠の図に重ねる
   return commit(() => {
     for (const id of cut) delete doc.cons[id];
     for (const p of pts) { PT(p).x += shift[part(p)] ?? dx; PT(p).y += dy; }
