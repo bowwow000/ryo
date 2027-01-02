@@ -259,7 +259,7 @@ export class View {
   }
   pick(x, y, want, touch) {   // want: Set('region','face','edge','body','plane','curve','point')
     const hit = this.hitBody(x, y), rc = this.ray(x, y), o = rc.ray.origin.toArray(), d = rc.ray.direction.toArray(), reach = touch ? 18 : 8, slack = this.mmPerPx * 4 + 0.02, near = (p) => V.dot(V.sub(p, o), d);
-    if (want.has('point')) { const q = this.spotAt(x, y, reach + 3, hit); if (q) return { k: 'point', ...q }; }
+    if (want.has('point')) { const q = this.spotAt(x, y, reach + 3); if (q) return { k: 'point', ...q }; }
     if (want.has('edge')) {
       let best = null;
       for (const b of this.pickList) { const m = this.geo(b.shape); m.edges.forEach(([s, n], i) => { for (let j = s; j + 1 < s + n; j += 2) { const a = [...m.lines.subarray(j * 3, j * 3 + 3)], c = [...m.lines.subarray(j * 3 + 3, j * 3 + 6)], A = this.screen(a), C = this.screen(c), t = Math.max(0, Math.min(1, ((x - A[0]) * (C[0] - A[0]) + (y - A[1]) * (C[1] - A[1])) / ((C[0] - A[0]) ** 2 + (C[1] - A[1]) ** 2 || 1))), r = Math.hypot(A[0] + (C[0] - A[0]) * t - x, A[1] + (C[1] - A[1]) * t - y); if (r > reach) continue; const z = near(V.add(a, V.mul(V.sub(c, a), t))); if (hit && z > hit.d + slack * 3) continue; if (!best || r < best.r - 1 || (r < best.r + 1 && z < best.z)) best = { r, z, b: b.id, i }; } }); }
@@ -283,16 +283,16 @@ export class View {
     return best || (hit ? { p: hit.p, label: '面の上の点' } : null);
   }
   // ---------- 穴を開けられる点 ----------
-  // l = スケッチの点 [{ sk, pt, p, label }]（null で消す）。ボディの角・辺の中点・円の中心は、ここで足す
-  setSpots(l) { this.spots = l && [...l, ...this.pickList.flatMap((b) => spotsOf(b.shape).map((s) => ({ b: b.id, ...s })))]; this.spotKey = null; this.draw(); }
-  // 今の向きで開けられる点か。ボディの点は、こちらを向いた平らな面が付いているもの。短い辺の中点は、角と重なるので出さない
-  spotOn(q, e) { if (q.sk) return true; if (!q.faces.some((f) => V.dot(f.n, e) > 0.02)) return false; if (!q.side) return true; const [a, b] = q.side.map((p) => this.screen(p)); return Math.hypot(a[0] - b[0], a[1] - b[1]) > 50; }
-  spotAt(x, y, reach, hit) {   // 近くの点。同じくらいの近さなら、スケッチの点を先に
+  // l = スケッチの点 [{ sk, pt, p, label }]（null で消す）。ボディの角・辺の中点・円の中心は、ここで足す。use(b, s) = 穴を開ける面 { f, on 選んだ面か }（決まらない点は null で、丸を出さない）
+  setSpots(l, use) { this.spots = l && [...l, ...this.pickList.flatMap((b) => spotsOf(b.shape).flatMap((s) => { const u = use(b.id, s); return u ? [{ b: b.id, ...s, i: u.f.i, n: u.f.n, on: u.on }] : []; }))]; this.spotKey = null; this.draw(); }
+  // 今の向きで開けられる点か。ボディの点は、穴を開ける面がこちらを向いているもの。短い辺の中点は、角と重なるので出さない
+  spotOn(q, e) { if (q.sk) return true; if (V.dot(q.n, e) <= 0.02) return false; if (!q.side) return true; const [a, b] = q.side.map((p) => this.screen(p)); return Math.hypot(a[0] - b[0], a[1] - b[1]) > 50; }
+  spotAt(x, y, reach) {   // 近くの点。同じくらいの近さなら、選んだ面の点、スケッチの点の順に
     const e = this.toEye(), l = [];
-    for (const q of this.spots || []) { const s = this.screen(q.p), r = Math.hypot(s[0] - x, s[1] - y); if (r < reach && this.spotOn(q, e)) l.push({ q, s, r: q.sk ? r - 2 : r }); }
+    for (const q of this.spots || []) { const s = this.screen(q.p), r = Math.hypot(s[0] - x, s[1] - y); if (r < reach && this.spotOn(q, e)) l.push({ q, s, r: r - (q.on ? 4 : q.sk ? 2 : 0) }); }
     for (const { q, s } of l.sort((a, b) => a.r - b.r)) {
       if (q.sk) return q; const h = this.hitBody(...s, true); if (h && V.dot(V.sub(h.p, q.p), e) > this.mmPerPx * 3 + 0.02) continue;   // ほかの物の陰
-      const f = q.faces.filter((g) => V.dot(g.n, e) > 0.02); return { ...q, i: (f.find((g) => hit?.b === q.b && hit.i === g.i) || f.reduce((a, g) => (V.dot(g.n, e) > V.dot(a.n, e) + 1e-6 ? g : a))).i };   // 押した側の面 → なければ、いちばんこちらを向いた面
+      return q;
     }
     return null;
   }

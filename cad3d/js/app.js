@@ -54,7 +54,7 @@ const CMD = {
     { seg: 'half', label: '計測', opts: [[true, '片側の長さ'], [false, '全体の長さ']], show: (f) => f.mode === 'sym' && !f.all },   // half がない（0.46.0 まで）= 全体の長さ
     { num: 'dist', label: '距離', show: (f) => !f.all }, { num: 'dist2', label: '反対側の距離', show: (f) => f.mode === 'two' }, { act: 'flip', label: '向きを反対に', show: (f) => f.mode === 'one' }, { pop: 'op', label: '操作', opts: OPS }] },
   revolve: { title: '回転', hint: '囲まれた所を選び、軸にする線を選ぶ', def: () => ({ profiles: [], axis: null, ang: 360, op: 'new' }), main: 'ang', fields: [PROFILE, { sel: 'axis', label: '軸', want: ['curve', 'edge'], axes: true }, { num: 'ang', label: '角度', unit: '°' }, { pop: 'op', label: '操作', opts: OPS }] },
-  hole: { title: '穴', hint: '白い丸（スケッチの点・角・円の中心）をクリック', def: () => ({ pos: [], kind: 'plain', use: 'thru', d: 4, d2: 8, ang2: 90, h2: 3, all: false, depth: 10, own: true }), main: 'd', fields: [{ sel: 'pos', label: '位置', want: ['point'], multi: true }, { pos: true },
+  hole: { title: '穴', hint: '白い丸をクリック。角や辺のまん中に開けるときは、先に開ける面をクリック', def: () => ({ pos: [], kind: 'plain', use: 'thru', d: 4, d2: 8, ang2: 90, h2: 3, all: false, depth: 10, own: true }), main: 'd', fields: [{ sel: 'pos', label: '位置', want: ['point', 'face'], multi: true }, { face: true }, { pos: true },
     { seg: 'kind', label: '種類', opts: (f) => [['plain', '単純'], ['scr', 'ビス穴'], ['csk', '皿（座繰り）'], ...(f.kind === 'cbore' ? [['cbore', 'ザグリ']] : [])] },   // ザグリ（平らに沈める穴）は、前の版で作った穴を直すときだけ出す
     { seg: 'use', label: '用途', opts: [['thru', '通し穴'], ['tap', 'ねじの下穴']], show: (f) => f.kind === 'scr' }, { screw: true, show: (f) => ['scr', 'csk'].includes(f.kind) }, { num: 'd', label: '直径 φ' }, { num: 'd2', label: (f) => (f.kind === 'csk' ? '皿' : 'ザグリ') + 'の直径 φ', show: (f) => ['csk', 'cbore'].includes(f.kind) }, { num: 'ang2', label: '皿の角度', unit: '°', show: (f) => f.kind === 'csk' }, { num: 'h2', label: 'ザグリの深さ', show: (f) => f.kind === 'cbore' },
     { seg: 'all', label: '深さ', opts: [[false, '距離'], [true, '貫通']] }, { num: 'depth', label: '深さ', show: (f) => !f.all }, { seg: 'own', label: '相手', opts: [[true, 'そのボディ'], [false, '通る所すべて']] }] },
@@ -215,7 +215,7 @@ function show() {
   if (wantPlane || showOrigin) for (const [p, color] of [['XY', '#3a6fd8'], ['XZ', '#3f9e57'], ['YZ', '#d84b4b']]) pl.push({ ref: { kind: 'origin', p }, frame: K.ORIGIN[p], color, size: osize });
   for (const f of D.feats.slice(0, cmd?.feat ? cmd.at : end())) if (f.type === 'plane' && !f.off && frames.has(f.id) && (visible(f.id) || wantPlane)) pl.push({ ref: { kind: 'plane', id: f.id }, frame: frames.get(f.id), color: '#d9822b', size });
   if (cmd?.type === 'plane' && !cmd.error && cmd.feat.plane) pl.push({ ref: { kind: 'new' }, frame: frames.get(cmd.feat.id), color: '#d9822b', size });
-  view.setSpots(cmd?.type === 'hole' ? sketchSpots(frames) : null);
+  if (cmd?.type === 'hole') view.setSpots(sketchSpots(frames), holeFace()); else view.setSpots(null);
   view.setPlanes(sketching ? [] : pl); view.g.grid.visible = !sketching;
   arrow(); paint();
 }
@@ -228,8 +228,17 @@ function sketchSpots(frames) {
     return [...l].filter(([k]) => pts[k]).map(([k, label]) => ({ sk: f.id, pt: k, p: K.toWorld(fr, pts[k].x, pts[k].y), label }));
   });
 }
+// 穴を開ける面: 角や辺の中点は面が 2 枚以上付いていて向きが決まらないので、面を選んだとき（cmd.face）だけ、その面の点として使う。向きが 1 つに決まる点は、選ばなくても使える
+function holeFace() {
+  const F = cmd.face, had = cmd.feat.pos.flatMap((h) => { try { return h.sk ? [] : K.holePoints(cmd.base, { ...cmd.feat, pos: [h] }, K.context(D.feats)); } catch { return []; } });
+  return (b, s) => {
+    const on = F?.b === b && s.faces.find((g) => g.i === F.i); if (on) return { f: on, on: true };
+    const h = had.find((q) => q.b === b && V.dist(q.p, s.p) < 1e-3), f = h && s.faces.find((g) => V.dot(g.n, h.z) > 0.999); if (f) return { f };   // もう選んである点（もう一度押すと外せるように）
+    return s.faces.every((g) => V.dot(g.n, s.faces[0].n) > 0.999) ? { f: s.faces[0] } : null;
+  };
+}
 // 今選んでいる物を青く
-function paint() { let l = cmd?.done ? [] : sel; if (cmd?.feat) l = CMD[cmd.type].fields.filter((q) => q.sel).flatMap((q) => picksOf(q.sel)); view.highlight(l.filter(Boolean), hover); }
+function paint() { let l = cmd?.done ? [] : sel; if (cmd?.feat) l = CMD[cmd.type].fields.filter((q) => q.sel).flatMap((q) => picksOf(q.sel)); if (cmd?.face) l = [{ k: 'face', ...cmd.face }, ...l]; view.highlight(l.filter(Boolean), hover); }
 function arrow() {
   const f = cmd?.feat, box = $('dimbox'); let a = null;
   if (f && f.type === 'extrude' && f.profiles.length && !f.all) try { const q = K.profileAnchor(cmd.base, K.context(D.feats), f.profiles), half = f.mode === 'sym' && !f.half ? 2 : 1; a = { ...q, dir: q.z, d: f.dist / half, on: (d) => setNum('dist', d * half) }; } catch { /* */ }
@@ -257,7 +266,8 @@ function startCmd(type, edit) {
   if (!edit) f.skip = [...cmd.base.bodies.keys()].filter((b) => !visible(b));
   if (type === 'hole' && f.own === undefined) f.own = false;   // 前の版で作った穴は、通る所すべてに開ける（形を変えない）
   const pre = sel; sel = []; hover = null;
-  if (!edit) for (const p of pre) for (const q of c.fields) if (q.sel && accepts(q, p)) { addPick(q, p, true); break; }
+  if (type === 'hole' && !edit) { const p = pre.find((q) => q.k === 'face' && faceOf(q).n); if (p) cmd.face = { b: p.b, i: p.i }; }   // 先に選んであった面に開ける
+  else if (!edit) for (const p of pre) for (const q of c.fields) if (q.sel && accepts(q, p)) { addPick(q, p, true); break; }
   if (!edit && type === 'sketch' && f.plane) { okCmd(); return; }
   if (type === 'extrude' && !edit && !f.profiles.length) {   // 選べる領域が 1 つだけなら最初から選ぶ
     show(); if (view.regions.length === 1) addPick(PROFILE, { k: 'region', sk: view.regions[0].sk, r: view.regions[0].r }, true);
@@ -315,7 +325,9 @@ function addPick(q, p, keep) {
   const f = cmd.feat, ref = toRef(q.sel, p), list = Array.isArray(f[q.sel]), auto = cmd.auto; cmd.auto = null;
   if (auto && !keep && q.multi && auto === pickKey(p) && f[q.sel].length === 1) return;   // 最初から選ばれている物を、選ぶつもりで押したときは外さない
   if (!q.multi) { f[q.sel] = list ? [ref] : ref; if (!keep) nextField(); return; }
-  const i = picksOf(q.sel).findIndex((x) => (q.sel === 'pos' ? x && V.dist(x.p, p.p) < 1e-3 : pickKey(x) === pickKey(p))); if (i >= 0) f[q.sel].splice(i, 1); else f[q.sel].push(ref);
+  const i = picksOf(q.sel).findIndex((x) => (q.sel === 'pos' ? x && V.dist(x.p, p.p) < 1e-3 : pickKey(x) === pickKey(p)));
+  if (i >= 0 && q.sel === 'pos' && cmd.face && p.on && V.dot(K.holePoints(cmd.base, { ...f, pos: [f.pos[i]] }, K.context(D.feats))[0].z, p.n) < 0.999) { f.pos[i] = ref; return; }   // 面を選び直して同じ点を押したら、向きだけ替える
+  if (i >= 0) f[q.sel].splice(i, 1); else f[q.sel].push(ref);
 }
 const filled = (v) => (Array.isArray(v) ? v.length > 0 : v != null);
 function nextField() { const c = CMD[cmd.type], cur = c.fields.find((q) => q.sel === cmd.field); if (cur && !filled(cmd.feat[cur.sel])) return; const n = c.fields.find((q) => q.sel && !filled(cmd.feat[q.sel])); if (n) cmd.field = n.sel; }
@@ -378,12 +390,13 @@ function cmdPanel() {
     if (q.sel) { const n = Array.isArray(f[q.sel]) ? f[q.sel].length : f[q.sel] ? 1 : 0, ax = f[q.sel]?.o; return `<div class="row"><span>${q.label}</span><button class="selbox ${m.field === q.sel ? 'on' : ''}" data-field="${q.sel}">${ax ? ax + ' 軸' : n ? `${n} 個 選択` : m.field === q.sel ? 'クリックで選択' : '選択'}</button>${n ? `<button data-clear="${q.sel}" title="選択を外す" aria-label="選択を外す">×</button>` : ''}</div>${q.axes ? `<div class="row"><span></span>${AX.map(([a]) => `<button data-axis="${a}" class="${ax === a ? 'on' : ''}">${a}</button>`).join('')}</div>` : ''}`; }
     if (q.lock) return `<label class="row lock"><span>錠ケース</span><select data-lock aria-label="錠ケース">${caseOptions(f.cid, tplHide)}</select></label>`;
     if (q.num) return `<label class="row"><span>${typeof q.label === 'function' ? q.label(f) : q.label}${q.prov && f.prov.includes(q.prov) ? ' <span class="prov">仮</span>' : ''}</span><input type="text" inputmode="decimal" data-num="${q.num}" value="${fmtNum(K2(f, q.num))}"><span class="unit">${q.unit || 'mm'}</span></label>`;
-    if (q.seg) return `<div class="row${q.seg === 'bs' ? ' bs' : ''}"><span>${q.label}</span>${(typeof q.opts === 'function' ? q.opts(f) : q.opts).map(([v, l]) => `<button data-seg="${q.seg}" data-v='${JSON.stringify(v)}' class="${same(K2(f, q.seg), v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    if (q.seg) return `<div class="row${q.seg === 'bs' ? ' bs' : q.seg === 'kind' ? ' one' : ''}"><span>${q.label}</span>${(typeof q.opts === 'function' ? q.opts(f) : q.opts).map(([v, l]) => `<button data-seg="${q.seg}" data-v='${JSON.stringify(v)}' class="${same(K2(f, q.seg), v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     if (q.pop) return `<label class="row"><span>${q.label}</span><select data-pop="${q.pop}">${q.opts.map(([v, l]) => `<option value="${v}" ${f[q.pop] === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
     if (q.chk) return `<label class="row"><span>${q.label}</span><input type="checkbox" data-chk="${q.chk}" ${f[q.chk] ? 'checked' : ''}></label>`;
     if (q.act) return `<div class="row"><span></span><button data-act="${q.act}">⇅ ${q.label}</button></div>`;
     if (q.note) return `<p class="note">${q.note(f)}</p>`;
     if (q.screw) return `<div class="row"><span>ビス</span>${SCREWS.map((s, i) => `<button data-screw="${i}" class="${isScrew(f, s) ? 'on' : ''}">${s[0]}</button>`).join('')}</div>`;
+    if (q.face) return `<div class="row"><span>開ける面</span><span class="selbox face${m.face ? ' on' : ''}">${m.face ? '選択中' : '角・辺に開けるとき選ぶ'}</span>${m.face ? '<button data-c="noface" title="面の選択を外す" aria-label="面の選択を外す">×</button>' : ''}</div>`;
     if (q.pos) return f.pos.map((h, i) => (h.sk || h.pin ? '' : `<div class="row"><span>${i + 1} の位置</span><input type="text" inputmode="decimal" data-num="pos.${i}.u" value="${fmtNum(h.u)}" style="width:62px" aria-label="横"><input type="text" inputmode="decimal" data-num="pos.${i}.v" value="${fmtNum(h.v)}" style="width:62px" aria-label="縦"></div>`)).join('');
     return '';
   };
@@ -394,6 +407,7 @@ function cmdPanel() {
 $('cmd').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || !cmd) return; const d = b.dataset, f = cmd.feat;
   if (d.c === 'ok') okCmd(); else if (d.c === 'cancel') endCmd(false); else if (d.c === 'keep') { cmd = null; $('cmd').hidden = true; show(); ribbonState(); }
+  else if (d.c === 'noface') { cmd.face = null; show(); cmdPanel(); }
   else if (d.field) { cmd.field = d.field; show(); cmdPanel(); }
   else if (d.clear) { f[d.clear] = Array.isArray(f[d.clear]) ? [] : null; cmd.field = d.clear; autoOp(); show(); cmdPanel(); }
   else if (d.axis) { f.axis = { o: d.axis }; nextField(); autoOp(); show(); cmdPanel(); }
@@ -634,7 +648,7 @@ function listen() {
     const [x, y] = evp(e), touch = e.pointerType === 'touch';
     if (drag) { const a = view.arrows[drag.i], s = a ? view.alongArrow(x, y, a) : null; if (s !== null) { const st = 10 ** Math.floor(Math.log10(Math.max(1e-3, view.mmPerPx * 8))), k = a.k || 1, d = Math.round((drag.v + (s - drag.s) / (a.g || k)) / st) * st * k; if (a.free || Math.abs(d) > 1e-9) a.on(+d.toFixed(8)); if (a.tip) { $('tip').hidden = false; $('tip').textContent = a.tip(+d.toFixed(8)); $('tip').style.left = x + 'px'; $('tip').style.top = y + 'px'; } } return; }
     if (e.buttons || touch || sketching) return;
-    if (cmd?.type === 'measure' || cmd?.type === 'hole') { const q = cmd.type === 'hole' ? view.pick(x, y, want()) : view.snap(x, y); $('tip').hidden = !q; if (q) { $('tip').textContent = q.label; $('tip').style.left = x + 'px'; $('tip').style.top = y + 'px'; } if (cmd.type === 'measure') return; }
+    if (cmd?.type === 'measure' || cmd?.type === 'hole') { const q = cmd.type === 'hole' ? view.pick(x, y, want()) : view.snap(x, y); $('tip').hidden = !q; if (q) { $('tip').textContent = q.k === 'face' ? (faceOf(q).n ? 'この面に開ける' : '平らな面だけに開けられます') : q.label; $('tip').style.left = x + 'px'; $('tip').style.top = y + 'px'; } if (cmd.type === 'measure') return; }
     cv.style.cursor = cmd?.feat && view.arrowHit(x, y) >= 0 ? 'grab' : ''; const h = view.pick(x, y, want()); if (pickKey(h) !== pickKey(hover)) { hover = h; paint(); }
   });
   const up = (e) => {
@@ -653,6 +667,10 @@ function click(x, y, e) {
   const h = view.pick(x, y, want(), lastTouch);
   if (cmd?.feat) {
     if (!h && cmd.type === 'hole') toast('そこには開けられません。白い丸を押してください。ほかの所に開けるときは、先に「スケッチ」で点を描きます');
+    if (h?.k === 'face' && cmd.type === 'hole') {   // 開ける面を選ぶ・選び直す
+      if (!faceOf(h).n) { toast('穴は平らな面にだけ開けられます'); return; }
+      const first = !cmd.face; cmd.face = { b: h.b, i: h.i }; show(); cmdPanel(); if (first) toast('この面に開けます。面の角や辺のまん中にも白い丸が出ました。ほかの所に開けるときは、先に「スケッチ」で点を描きます'); return;
+    }
     if (!h) return; const q = CMD[cmd.type].fields.find((f) => f.sel === cmd.field); if (h.k === 'face' && q.want.includes('flat') && !faceOf(h).n) { toast('平らな面を選んでください'); return; }
     addPick(q, h); if (cmd.type === 'sketch') { okCmd(); return; }
     nextField(); autoOp(); show(); cmdPanel(); if (!lastTouch && !$('dimbox').hidden) { const i = $('dimbox').firstElementChild; i.focus(); i.select(); } return;
