@@ -220,19 +220,14 @@ const DONE = 'genba.practice.done', RUN = 'genba.practice.run';
 const doneList = () => { try { const l = JSON.parse(localStorage.getItem(DONE) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
 const no = (l) => LESSONS.indexOf(l) + 1;
 
-// 練習を選ぶ画面
-export function practiceSheet(x) {
+// 練習の一覧（「使い方・練習」の画面 help.js の中に出す）
+const GROUPS = [['はじめて', 'abc'], ['くわしく残す', 'def'], ['探す・まとめる', 'gh']];
+export function practiceListHtml() {
   const ok = doneList();
-  const s = x.openSheet(`<div class="sheet-title">練習</div><p class="pr-lead">見本の現場を使って、本物と同じ画面で順に試せます。<b>本物の現場には、何も入りません。</b></p>
-    <div class="pr-list">${LESSONS.map((l) => `<button type="button" data-id="${l.id}"><i>${no(l)}</i><span><b>${l.title}</b><small>手順 ${l.steps.length}</small></span><em>${ok.includes(l.id) ? '✓ できた' : ''}</em></button>`).join('')}</div>
-    <p class="pr-lead">クラウドへの保存は、練習ではできません（説明書を見てください）。</p><button type="button" class="sheet-btn cancel" data-x>閉じる</button>`);
-  s.el.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-id]'); if (b) return start(b.dataset.id);
-    if (e.target === s.el || e.target.closest('[data-x]')) s.close();
-  });
+  return `<div class="pr-list">${GROUPS.map(([g, ids]) => `<section><h4>${g}</h4>${LESSONS.filter((l) => ids.includes(l.id)).map((l) => `<button type="button" data-les="${l.id}"><b>練習 ${no(l)}<em>${ok.includes(l.id) ? '✓ できた' : `手順 ${l.steps.length}`}</em></b><span>${l.title}</span></button>`).join('')}</section>`).join('')}</div>`;
 }
 // 始める: 印を消してから開き直す（boot が、練習用の置き場所を空にして見本を入れる）
-function start(id) {
+export function startPractice(id) {
   try { sessionStorage.removeItem(RUN); } catch { /* noop */ }
   if (id === PRACTICE) { history.replaceState(null, '', `./?practice=${id}`); location.reload(); } else location.href = `./?practice=${id}`;
 }
@@ -268,8 +263,8 @@ export async function boot(x) {
   document.body.append(el); document.body.classList.add('pr');
   el.addEventListener('click', (e) => {
     const k = e.target.closest('[data-p]')?.dataset.p; if (!k) return;
-    if (k === 'quit') quit(); if (k === 'redo') start(run.l.id); if (k === 'list') practiceSheet(T);
-    if (k === 'next') start(LESSONS[no(run.l)].id); if (k === 'fold') { run.fold = !run.fold; draw(); }
+    if (k === 'quit') quit(); if (k === 'redo') startPractice(run.l.id); if (k === 'list') T.openHelp();
+    if (k === 'next') startPractice(LESSONS[no(run.l)].id); if (k === 'fold') { run.fold = !run.fold; draw(); }
   });
   new ResizeObserver(() => document.body.style.setProperty('--pr-h', `${el.offsetHeight}px`)).observe(el);
   db.onChange(() => { run.dirty = true; });

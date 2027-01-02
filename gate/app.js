@@ -5,7 +5,8 @@ import { dayPart, dayReport, dayText, DAY_TITLE } from './day-report.js';
 import { goodsText, goodsLines, lockSets, goodsCards, goodsSheet, goodsListSheet, ownGoods, goodsRows } from './goods.js';
 import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote } from './swing.js';
 import { PRACTICE, prefs } from './mode.js';
-import { practiceSheet, samplePick, boot as bootPractice } from './practice.js';
+import { samplePick, boot as bootPractice } from './practice.js';
+import { helpSheet } from './help.js';
 import './keyboard.js';
 
 // ============================================================
@@ -14,8 +15,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.59.1';
-const APP_AT = '202701021315';
+const APP_VER = '0.60.0';
+const APP_AT = '202701021327';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -683,7 +684,7 @@ async function viewHome(stale) {
   if (stale()) return;
   listState.clear();
   const items = worksOf(allItems);
-  setBar({ title: '現場一覧', actions: [{ label: '練習', cls: 'pill pr-pill', onClick: openPractice }, { label: '説明書', cls: 'pill', onClick: openManual }, ...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
+  setBar({ title: '現場一覧', actions: [HELP_BTN, ...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
   projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const cnt = {};
   items.forEach((i) => {
@@ -708,7 +709,7 @@ async function viewHome(stale) {
     </div>
     <div id="cloudNew"></div>
     <button class="fab" id="newProject">＋ 新規現場</button>`;
-  if ($('#toPractice')) $('#toPractice').onclick = openPractice;
+  if ($('#toPractice')) $('#toPractice').onclick = openHelp;
   // まだクラウドにない現場を保存する
   app.querySelectorAll('[data-up]').forEach((b) => b.addEventListener('click', async (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -755,33 +756,31 @@ function progressHtml(c) {
     <div class="prog"><i style="width:${pct}%"></i></div>`;
 }
 
-// 図解の説明書（PDF）。一度開けば、電波がなくても見られる（sw.js がキャッシュする）
-function openManual() {
-  window.open('manual.pdf', '_blank', 'noopener');
-}
-
-const openPractice = () => practiceSheet({ openSheet });
+// 使い方・練習（help.js）。練習・困ったときの答え・図解の説明書（PDF）の入口は、ここ 1 つ
+const openHelp = () => helpSheet({ openSheet, actionSheet, toast, go, projectMenu, exportCsv, exportBackup, importBackup, showUsage, cloudMenu });
+const HELP_BTN = { label: '使い方・練習', cls: 'pill', onClick: openHelp };
+const HELP_SUB = { ...HELP_BTN, cls: 'pill hp-pill' };   // 現場・図面・扉の画面。せまい画面では「⋯」の中から
+const HELP_MENU = { label: '使い方・練習', value: 'help' };
 
 async function homeMenu() {
   const a = await actionSheet(null, [
-    { label: '📖 説明書（図解 PDF）', value: 'manual' },
-    { label: '✏️ 練習（見本の現場で試す）', value: 'practice' },
+    HELP_MENU,
     ...(cloud.isConfigured() ? [{ label: cloud.providers().length > 1 ? '☁ クラウドに保存（連携）' : '☁ OneDrive 連携', value: 'cloud' }] : []),
     ...(PRACTICE ? [] : [{ label: '全データをバックアップ', value: 'backup' }, { label: 'バックアップから復元', value: 'restore' }]),   // 練習の置き場所は毎回空になるので、本物を入れさせない
     { label: '使用容量を確認', value: 'usage' },
   ]);
-  if (a === 'manual') openManual();
-  if (a === 'practice') openPractice();
+  if (a === 'help') openHelp();
   if (a === 'cloud') cloudMenu();
   if (a === 'backup') exportBackup();
   if (a === 'restore') importBackup();
-  if (a === 'usage') {
-    const est = await navigator.storage?.estimate?.();
-    const persisted = await navigator.storage?.persisted?.();
-    if (!est) return toast('この端末では確認できません');
-    const mb = (n) => (n / 1024 / 1024).toFixed(1) + 'MB';
-    toast(`使用量 ${mb(est.usage)} / 上限目安 ${mb(est.quota)}${persisted ? '（保護済み）' : ''}`, 4000);
-  }
+  if (a === 'usage') showUsage();
+}
+async function showUsage() {
+  const est = await navigator.storage?.estimate?.();
+  const persisted = await navigator.storage?.persisted?.();
+  if (!est) return toast('この端末では確認できません');
+  const mb = (n) => (n / 1024 / 1024).toFixed(1) + 'MB';
+  toast(`使用量 ${mb(est.usage)} / 上限目安 ${mb(est.quota)}${persisted ? '（保護済み）' : ''}`, 4000);
 }
 
 // ============================================================
@@ -796,7 +795,7 @@ async function viewProject(id, tab, stale) {
   const [drawings, allItems] = await Promise.all([db.by('drawings', 'projectId', id), db.by('items', 'projectId', id)]);
   const items = worksOf(allItems), logs = allItems.filter(isLog);
   if (stale()) return;
-  setBar({ title: p.name, back: '#/', actions: [{ label: '⋯', onClick: () => projectMenu(p) }] });
+  setBar({ title: p.name, back: '#/', actions: [HELP_SUB, { label: '⋯', onClick: () => projectMenu(p) }] });
   sortDrawings(drawings);
   const pinCount = {}, devCount = {};
   items.forEach((i) => { const c = isDev(i) ? devCount : pinCount; c[i.drawingId] = (c[i.drawingId] || 0) + 1; });
@@ -917,7 +916,7 @@ async function listTab(body, id, stale) {
         <div class="ri-sub">${esc([i.room, isDev(i) && linkText(i, allItems) && `扉 ${linkText(i, allItems)}`, dName[i.drawingId]].filter(Boolean).join(' ・ '))}</div></div>
         <div class="ri-meta"><span class="st" style="--c:${s.color}">${s.label}</span>${photoCount[i.id] ? `<small>📷${photoCount[i.id]}</small>` : ''}${logN[i.id] ? `<small class="${logN[i.id].open ? 'log-open-n' : ''}">履歴${logN[i.id].n}${logN[i.id].open ? ' 対応中' : ''}</small>` : ''}</div>
       </a>`;
-    }).join('') : `<div class="empty">該当する項目がありません${items.length ? '' : '。<br>図面を開いて「＋GATE」で追加します。'}</div>`;
+    }).join('') : `<div class="empty">該当する項目がありません${items.length ? '' : '。<br>図面を開いて「＋追加」で置きます。'}</div>`;
   };
   $('#q').addEventListener('input', (e) => { S.q = e.target.value; render(); });
   $('#chips').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) { S.s = b.dataset.s; render(); } });
@@ -997,8 +996,10 @@ async function projectMenu(p) {
     { label: '一覧をCSVで出力', value: 'csv' },
     ...(PRACTICE ? [] : [{ label: 'この現場をバックアップ', value: 'backup' }]),
     { label: '現場情報を編集', value: 'edit' },
+    HELP_MENU,
     { label: '現場を削除', value: 'delete', danger: true },
   ]);
+  if (a === 'help') openHelp();
   if (a === 'odopen') {
     if (p.cloud.webUrl) window.open(p.cloud.webUrl, '_blank');
     else toast(`フォルダの場所を取得できませんでした。${cl?.name} のアプリで「LOCKSMITH GATE」フォルダを開いてください`, 5000);
@@ -1054,8 +1055,10 @@ async function drawingMenu(d, after) {
     { label: '名前を変更', value: 'rename' },
     { label: '◀ 前へ移動（並び順）', value: 'up' },
     { label: '▶ 後ろへ移動（並び順）', value: 'down' },
+    HELP_MENU,
     { label: '図面を削除', value: 'delete', danger: true },
   ]);
+  if (a === 'help') openHelp();
   if (a === 'up' || a === 'down') {
     await moveDrawing(d, a === 'up' ? -1 : 1);
     after?.();
@@ -1330,6 +1333,7 @@ async function viewDrawing(id, q, stale) {
     title: d.name,
     back: `#/p/${d.projectId}`,
     actions: moveId ? [] : [
+      HELP_SUB,
       { label: '＋追加', id: 'addBtn', onClick: toggleAdd },
       { label: '⋯', onClick: () => drawingMenu(d, () => { titleEl.textContent = d.name; }) },
     ],
@@ -1693,7 +1697,7 @@ async function viewItem(id, stale) {
   setBar({
     title: titleOf(),
     back: `#/d/${it.drawingId}`,
-    actions: [{ label: '⋯', onClick: () => itemMenu(it) }],
+    actions: [HELP_SUB, { label: '⋯', onClick: () => itemMenu(it) }],
   });
   app.innerHTML = '<div class="item-page" id="ipage"></div>';
   const pane = itemPane(it, $('#ipage'), {
@@ -2289,8 +2293,10 @@ async function itemMenu(it) {
   const a = await actionSheet(it.code || noCode(it), [
     { label: '図面上で表示', value: 'show' },
     { label: '同じ内容で複製（位置を指定）', value: 'dup' },
+    HELP_MENU,
     { label: '削除', value: 'delete', danger: true },
   ]);
+  if (a === 'help') openHelp();
   if (a === 'show') go(`#/d/${it.drawingId}?focus=${it.id}`);
   if (a === 'dup') {
     const now = Date.now();
@@ -3060,7 +3066,7 @@ async function migrateItems() {
 
 (async () => {
   if (PRACTICE) {   // 練習: 見本の現場を用意して始める。クラウドのログインも同期もしない
-    try { await bootPractice({ openSheet, resizeToBlob, uid, ymd }); } catch (e) { console.error(e); toast(`練習を始められませんでした: ${e.message}`, 6000); }
+    try { await bootPractice({ openHelp, resizeToBlob, uid, ymd }); } catch (e) { console.error(e); toast(`練習を始められませんでした: ${e.message}`, 6000); }
     return route();
   }
   await migrateItems().catch((e) => console.error('移行', e));
