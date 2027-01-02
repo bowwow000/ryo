@@ -44,6 +44,9 @@ const COLORS = [['#e03131', '赤'], ['#f07018', 'オレンジ'], ['#f5c400', '�
 const AX = [['X', 'X'], ['Y', 'Y'], ['Z', 'Z']];
 const PROFILE = { sel: 'profiles', label: 'プロファイル', want: ['region', 'face', 'flat'], multi: true };
 const BODIES = { sel: 'bodies', label: 'ボディ', want: ['body'], multi: true };
+// ビスの呼び → [呼び, 通し穴（JIS B 1001 の 2 級）, ねじを切る前の下穴（並目）, 皿の頭の径]
+const SCREWS = [['M3', 3.4, 2.5, 6], ['M4', 4.5, 3.3, 8], ['M5', 5.5, 4.2, 10], ['M6', 6.6, 5, 12]];
+const screwHole = (f, s) => (f.kind === 'csk' ? { d: s[1], d2: s[3] } : { d: s[f.use === 'tap' ? 2 : 1] }), isScrew = (f, s) => Object.entries(screwHole(f, s)).every(([k, v]) => Math.abs(f[k] - v) < 1e-9);
 const CMD = {
   sketch: { title: 'スケッチを作成', hint: 'スケッチを描く平面か、平らな面をクリック', def: () => ({ plane: null }), fields: [{ sel: 'plane', label: '平面', want: ['plane', 'face', 'flat'] }] },
   extrude: { title: '押し出し', hint: '囲まれた所か平らな面を選び、矢印を引くか数字を入れる', def: () => ({ profiles: [], mode: 'one', all: false, dist: 10, dist2: 10, half: true, op: 'new' }), main: 'dist', fields: [PROFILE,
@@ -51,9 +54,10 @@ const CMD = {
     { seg: 'half', label: '計測', opts: [[true, '片側の長さ'], [false, '全体の長さ']], show: (f) => f.mode === 'sym' && !f.all },   // half がない（0.46.0 まで）= 全体の長さ
     { num: 'dist', label: '距離', show: (f) => !f.all }, { num: 'dist2', label: '反対側の距離', show: (f) => f.mode === 'two' }, { act: 'flip', label: '向きを反対に', show: (f) => f.mode === 'one' }, { pop: 'op', label: '操作', opts: OPS }] },
   revolve: { title: '回転', hint: '囲まれた所を選び、軸にする線を選ぶ', def: () => ({ profiles: [], axis: null, ang: 360, op: 'new' }), main: 'ang', fields: [PROFILE, { sel: 'axis', label: '軸', want: ['curve', 'edge'], axes: true }, { num: 'ang', label: '角度', unit: '°' }, { pop: 'op', label: '操作', opts: OPS }] },
-  hole: { title: '穴', hint: '白い丸（スケッチの点・角・円の中心）をクリック', def: () => ({ pos: [], kind: 'plain', d: 4, d2: 8, ang2: 90, h2: 3, all: true, depth: 10, own: true }), main: 'd', fields: [{ sel: 'pos', label: '位置', want: ['point'], multi: true }, { pos: true },
-    { seg: 'kind', label: '種類', opts: [['plain', '単純'], ['csk', '皿'], ['cbore', 'ザグリ']] }, { num: 'd', label: '直径 φ' }, { num: 'd2', label: '皿・ザグリの直径 φ', show: (f) => f.kind !== 'plain' }, { num: 'ang2', label: '皿の角度', unit: '°', show: (f) => f.kind === 'csk' }, { num: 'h2', label: 'ザグリの深さ', show: (f) => f.kind === 'cbore' },
-    { seg: 'all', label: '深さ', opts: [[true, '貫通'], [false, '距離']] }, { num: 'depth', label: '深さ', show: (f) => !f.all }, { seg: 'own', label: '相手', opts: [[true, 'そのボディ'], [false, '通る所すべて']] }] },
+  hole: { title: '穴', hint: '白い丸（スケッチの点・角・円の中心）をクリック', def: () => ({ pos: [], kind: 'plain', use: 'thru', d: 4, d2: 8, ang2: 90, h2: 3, all: false, depth: 10, own: true }), main: 'd', fields: [{ sel: 'pos', label: '位置', want: ['point'], multi: true }, { pos: true },
+    { seg: 'kind', label: '種類', opts: (f) => [['plain', '単純'], ['scr', 'ビス穴'], ['csk', '皿（座繰り）'], ...(f.kind === 'cbore' ? [['cbore', 'ザグリ']] : [])] },   // ザグリ（平らに沈める穴）は、前の版で作った穴を直すときだけ出す
+    { seg: 'use', label: '用途', opts: [['thru', '通し穴'], ['tap', 'ねじの下穴']], show: (f) => f.kind === 'scr' }, { screw: true, show: (f) => ['scr', 'csk'].includes(f.kind) }, { num: 'd', label: '直径 φ' }, { num: 'd2', label: (f) => (f.kind === 'csk' ? '皿' : 'ザグリ') + 'の直径 φ', show: (f) => ['csk', 'cbore'].includes(f.kind) }, { num: 'ang2', label: '皿の角度', unit: '°', show: (f) => f.kind === 'csk' }, { num: 'h2', label: 'ザグリの深さ', show: (f) => f.kind === 'cbore' },
+    { seg: 'all', label: '深さ', opts: [[false, '距離'], [true, '貫通']] }, { num: 'depth', label: '深さ', show: (f) => !f.all }, { seg: 'own', label: '相手', opts: [[true, 'そのボディ'], [false, '通る所すべて']] }] },
   fillet: { title: 'フィレット', hint: '丸める角を選び、矢印を引くか数字を入れる（面を選ぶとまわりの角すべて）', def: () => ({ edges: [], r: 2 }), main: 'r', fields: [{ sel: 'edges', label: '角・面', want: ['edge', 'face'], multi: true }, { num: 'r', label: '半径' }] },
   chamfer: { title: '面取り', hint: '面取りする角を選び、矢印を引くか数字を入れる（面を選ぶとまわりの角すべて）', def: () => ({ edges: [], r: 1 }), main: 'r', fields: [{ sel: 'edges', label: '角・面', want: ['edge', 'face'], multi: true }, { num: 'r', label: '距離' }] },
   shell: { title: 'シェル', hint: '開ける面を選ぶ', def: () => ({ faces: [], t: 2 }), main: 't', fields: [{ sel: 'faces', label: '開ける面', want: ['face'], multi: true }, { num: 't', label: '内側の厚み' }] },
@@ -351,6 +355,7 @@ function flushNum() {
   autoOp(); show();
   const el = $('cmd'); for (const i of el.querySelectorAll('[data-num]')) if (i !== q.inp) i.value = fmtNum(K2(f, i.dataset.num));
   for (const b of el.querySelectorAll('[data-seg]')) b.classList.toggle('on', same(K2(f, b.dataset.seg), JSON.parse(b.dataset.v)));
+  for (const b of el.querySelectorAll('[data-screw]')) b.classList.toggle('on', isScrew(f, SCREWS[+b.dataset.screw]));
   for (const i of el.querySelectorAll('[data-pop]')) i.value = f[i.dataset.pop];
   el.querySelector('.err')?.remove(); if (cmd.error) { const p = document.createElement('p'); p.className = 'err'; p.textContent = cmd.error; el.querySelector('.body').appendChild(p); }
   el.querySelector('[data-c=ok]').disabled = !!cmd.error;
@@ -378,6 +383,7 @@ function cmdPanel() {
     if (q.chk) return `<label class="row"><span>${q.label}</span><input type="checkbox" data-chk="${q.chk}" ${f[q.chk] ? 'checked' : ''}></label>`;
     if (q.act) return `<div class="row"><span></span><button data-act="${q.act}">⇅ ${q.label}</button></div>`;
     if (q.note) return `<p class="note">${q.note(f)}</p>`;
+    if (q.screw) return `<div class="row"><span>ビス</span>${SCREWS.map((s, i) => `<button data-screw="${i}" class="${isScrew(f, s) ? 'on' : ''}">${s[0]}</button>`).join('')}</div>`;
     if (q.pos) return f.pos.map((h, i) => (h.sk || h.pin ? '' : `<div class="row"><span>${i + 1} の位置</span><input type="text" inputmode="decimal" data-num="pos.${i}.u" value="${fmtNum(h.u)}" style="width:62px" aria-label="横"><input type="text" inputmode="decimal" data-num="pos.${i}.v" value="${fmtNum(h.v)}" style="width:62px" aria-label="縦"></div>`)).join('');
     return '';
   };
@@ -391,7 +397,11 @@ $('cmd').addEventListener('click', (e) => {
   else if (d.field) { cmd.field = d.field; show(); cmdPanel(); }
   else if (d.clear) { f[d.clear] = Array.isArray(f[d.clear]) ? [] : null; cmd.field = d.clear; autoOp(); show(); cmdPanel(); }
   else if (d.axis) { f.axis = { o: d.axis }; nextField(); autoOp(); show(); cmdPanel(); }
-  else if (d.seg) { put(f, d.seg, JSON.parse(d.v)); if (d.seg === 'bs') { caseBack(f.cid, f.dims, f.bs); f.rev = 1; } autoOp(); show(); cmdPanel(); }
+  else if (d.screw) { Object.assign(f, screwHole(f, SCREWS[+d.screw])); show(); cmdPanel(); }
+  else if (d.seg) {
+    const size = f.type === 'hole' && SCREWS.find((s) => isScrew(f, s)); put(f, d.seg, JSON.parse(d.v));   // 通し穴 ⇔ 下穴・皿 を替えても、選んだ呼びのまま
+    if (f.type === 'hole' && ((d.seg === 'kind' && f.kind === 'scr') || (size && ['kind', 'use'].includes(d.seg) && f.kind !== 'plain'))) { f.use ??= 'thru'; Object.assign(f, screwHole(f, size || SCREWS[1])); }
+    if (d.seg === 'bs') { caseBack(f.cid, f.dims, f.bs); f.rev = 1; } autoOp(); show(); cmdPanel(); }
   else if (d.act === 'flip') { f.dist = -f.dist; autoOp(); show(); cmdPanel(); }
   else cmd.click?.(d);
 });

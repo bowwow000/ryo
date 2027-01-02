@@ -213,10 +213,10 @@ const DO = {
   },
   hole(st, f, ctx) {
     if (!f.pos?.length) throw new Error('穴の位置（点か角）をクリックしてください');
-    const r = num(f.d, '直径', 0.01) / 2, L = f.all ? sizeAll(st) * 2 + 10 : num(f.depth, '深さ', 0.01), R2 = f.kind === 'plain' ? r : f.d2 / 2, up = 1;
-    if (f.kind !== 'plain' && R2 <= r) throw new Error(`${f.kind === 'csk' ? '皿' : 'ザグリ'}の直径は穴より大きくしてください`);
-    const pts = f.kind === 'plain' ? [[0, -up], [r, -up], [r, L], [0, L]] : f.kind === 'csk' ? [[0, -up], [R2, -up], [R2, 0], [r, (R2 - r) / Math.tan((f.ang2 || 90) * Math.PI / 360)], [r, L], [0, L]] : [[0, -up], [R2, -up], [R2, num(f.h2, 'ザグリの深さ', 0.01)], [r, f.h2], [r, L], [0, L]];
-    if (pts[pts.length - 3][1] >= L) throw new Error('皿・ザグリより深い穴にしてください');
+    const flat = !['csk', 'cbore'].includes(f.kind), r = num(f.d, '直径', 0.01) / 2, L = f.all ? sizeAll(st) * 2 + 10 : num(f.depth, '深さ', 0.01), R2 = flat ? r : f.d2 / 2, up = 1;
+    if (!flat && R2 <= r) throw new Error(`${f.kind === 'csk' ? '皿' : 'ザグリ'}の直径は穴より大きくしてください`);
+    const pts = flat ? [[0, -up], [r, -up], [r, L], [0, L]] : f.kind === 'csk' ? [[0, -up], [R2, -up], [R2, 0], [r, (R2 - r) / Math.tan((f.ang2 || 90) * Math.PI / 360)], [r, L], [0, L]] : [[0, -up], [R2, -up], [R2, num(f.h2, 'ザグリの深さ', 0.01)], [r, f.h2], [r, L], [0, L]];
+    if (pts[pts.length - 3][1] >= L) throw new Error((f.kind === 'csk' ? '皿' : 'ザグリ') + 'より深い穴にしてください');
     const skip = new Set(f.skip || []), live = () => [...st.bodies].filter(([k]) => !skip.has(k));
     // 工具と重なる所（体積と、穴の入口から測った近さ）
     const meet = (s, t, h, dir) => { if (!bbHit(s, t)) return null; const x = s.intersect(t); if (!x.solids.length) return null; const v = vol(x), q = shapeInfo(x).bb; let near = Infinity; for (let i = 0; i < 8; i++) near = Math.min(near, V.dot(V.sub([q[i & 1][0], q[i >> 1 & 1][1], q[i >> 2][2]], h.p), dir)); return v > 1e-9 ? { v, near } : null; };
