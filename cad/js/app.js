@@ -172,10 +172,10 @@ function pick(sx, sy, f = {}) {
   if (f.dims) for (const b of dimBoxes) if (sx >= b.x0 && sx <= b.x1 && sy >= b.y0 && sy <= b.y1) return 'k:' + b.id;
   if (f.glyphs) for (const b of glyphBoxes) if (sx >= b.x0 && sx <= b.x1 && sy >= b.y0 && sy <= b.y1) return 'k:' + b.id;
   let best = null, bd = 8;
-  const ps = f.pts ? ptStates() : null;
+  const ps = f.pts ? ptStates() : null, rp = f.ref && f.pts ? refPts() : null;   // ref: 立体の面の輪郭（投影）も、寸法・拘束の相手にできる
   if (f.pts) {
     for (const id in doc.pts) {
-      if (doc.pts[id].anno || !ps.edit.has(id)) continue;
+      if (doc.pts[id].anno || !(ps.edit.has(id) || rp?.has(id))) continue;
       const s = toS(doc.pts[id]);
       const d = Math.hypot(s.x - sx, s.y - sy);
       if (d < bd) { bd = d; best = 'p:' + id; }
@@ -188,7 +188,7 @@ function pick(sx, sy, f = {}) {
     let hatch = null, hArea = Infinity;
     for (const id in doc.ents) {
       const e = doc.ents[id];
-      if (!entEditable(e) || (f.entFilter && !f.entFilter(e))) continue;
+      if (!(entEditable(e) || (f.ref && isRef(e))) || (f.entFilter && !f.entFilter(e))) continue;
       if (e.type === 'hatch') {   // ハッチングは他に何もないときだけ（小さい方を優先）
         if (nearestOnEnt(e, w).d === 0) { const ps = hatchPolys(e); const ar = Math.abs(polyArea(ps[0])); if (ar < hArea) { hArea = ar; hatch = 'e:' + id; } }
         continue;
@@ -1953,8 +1953,8 @@ TOOLS.dim = () => {
     },
     // 円の中心の点は、小さい円でもふちを押せるように、中心に近いときだけ
     pick(sx, sy) {
-      const k = pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo }); if (!k || k[0] !== 'p') return k;
-      const p = k.slice(2), e = Object.values(doc.ents).find((q) => q.type === 'circle' && q.c === p && entEditable(q)); if (!e) return k;
+      const k = pick(sx, sy, { glyphs: false, dims: false, ref: true, entFilter: isGeo }); if (!k || k[0] !== 'p') return k;
+      const p = k.slice(2), e = Object.values(doc.ents).find((q) => q.type === 'circle' && q.c === p && (entEditable(q) || isRef(q))); if (!e) return k;
       const s = toS(PT(p)), r = e.r * view.s; return Math.hypot(s.x - sx, s.y - sy) > r / 2 && r > 5 ? 'e:' + e.id : k;
     },
     // next = 今カーソルを乗せているもの（押したらこうなる、の見本）
@@ -2601,7 +2601,7 @@ TOOLS.con = (type) => {
     down(ev, sx, sy) {
       if (ev.button === 2) { T.reset(); redraw(); return; }
       if (ev.button !== 0) return;
-      const k = pick(sx, sy, { glyphs: false, dims: false, entFilter: isGeo });
+      const k = pick(sx, sy, { glyphs: false, dims: false, ref: true, entFilter: isGeo });
       if (!k) return;
       if (picks.includes(k)) { picks = picks.filter((x) => x !== k); sel.delete(k); redraw(); return; }
       picks.push(k); sel.add(k);
@@ -2613,7 +2613,7 @@ TOOLS.con = (type) => {
       }
       redraw();
     },
-    move(sx, sy) { hoverKey = pick(sx, sy, { glyphs: false, dims: false }); redraw(); },
+    move(sx, sy) { hoverKey = pick(sx, sy, { glyphs: false, dims: false, ref: true }); redraw(); },
     // 2 点目に乗せたら、どちらを合わせるかを見せる
     draw() {
       if (!['hv', 'coll'].includes(type) || picks.length !== 1 || !hoverKey) return;

@@ -49,6 +49,16 @@ const lsCorner = (m) => {
   const [x, y] = [[0, 0], [1, 0], [0, 1], [1, 1]].find(([a, b]) => !arc.some((c) => Math.hypot(c[0] - a * m.W, c[1] - b * m.H) < 12)) || [0, 0], X = x * m.W, Y = y * m.H, sx = x ? -1 : 1, sy = y ? -1 : 1;
   return { b: 'fillet', v: 5, m: [{ k: 'l', a: [X + sx * 8, Y], b: [X + sx * 38, Y], t: y ? '下の線' : '上の線' }, { k: 'l', a: [X, Y + sy * 8], b: [X, Y + sy * 60], t: x ? '右の線' : '左の線' }] };
 };
+// 面に描くスケッチ: 面の輪郭（投影）と、描いた線・円。位置は図面の座標
+function lsFace() {
+  const es = Object.values(doc.ents), lp = es.filter((e) => e.layer === 'LP'), own = es.filter((e) => e.layer !== 'LP' && !e.cons);
+  const ln = (l) => l.filter((e) => e.type === 'line').map((e) => ({ id: e.id, a: PT(e.a), b: PT(e.b) })), cir = (l) => l.filter((e) => e.type === 'circle').map((e) => ({ id: e.id, c: e.c, x: PT(e.c).x, y: PT(e.c).y, d: radius(e) * 2 }));
+  const box = (l) => {   // 四角の 4 辺と大きさ
+    const v = l.filter((q) => lsEq(q.a.x, q.b.x)), h = l.filter((q) => lsEq(q.a.y, q.b.y)); if (v.length < 2 || h.length < 2) return null;
+    const at = (a, f) => a.reduce((m, q) => (f(q, m) ? q : m)), L = at(v, (q, m) => q.a.x < m.a.x), R = at(v, (q, m) => q.a.x > m.a.x), B = at(h, (q, m) => q.a.y < m.a.y), T = at(h, (q, m) => q.a.y > m.a.y); return { L, R, B, T, x: L.a.x, y: B.a.y, W: R.a.x - L.a.x, H: T.a.y - B.a.y };
+  };
+  return { f: box(ln(lp)), old: cir(lp), box: box(ln(own)), c: cir(own) };
+}
 // 寸法の数字の位置（幅 W の寸法）
 const lsDimAt = (m) => { const c = Object.values(doc.cons).find((q) => q.type === 'hdist' && !q.ref && lsEq(q.v, m.W)); if (!c) return null; const F = dimFrame(c), p = G.add(F.o, G.add(G.mul(F.u, c.pos.t), G.mul(F.n, c.pos.h))); return [p.x - m.x0, m.y1 - p.y]; };
 // テンプレートの画面・左の欄の中の、押す所

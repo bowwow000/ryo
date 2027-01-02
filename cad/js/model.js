@@ -81,6 +81,9 @@ function userPtLayers() {
 }
 const entVisible = (e) => entLayer(e).visible !== false;
 const entEditable = (e) => { const l = entLayer(e); return l.visible !== false && !l.locked; };
+// 立体の面に描くときの、面の輪郭（3D 版の sketchDoc が「投影」レイヤー LP に入れる）。動かせないが、寸法・拘束の相手にはできる
+const isRef = (e) => e.layer === 'LP' && entLayer(e).visible !== false && entLayer(e).id === 'LP';
+function refPts() { const s = new Set(); for (const id in doc.ents) if (isRef(doc.ents[id])) for (const p of entPts(doc.ents[id])) s.add(p); return s; }
 // 点の状態: vis = 表示中の図形の点 / edit = 編集できる図形だけに使われている点
 function ptStates() {
   const vis = new Set(['O']), lockedUse = new Set(), editUse = new Set();
@@ -301,7 +304,7 @@ function mergePts(keep, drop) {
   if (drop === 'O') { [keep, drop] = [drop, keep]; }
   const kp = doc.pts[keep], dp = doc.pts[drop];
   // まとまりの点は、ほかのまとまりや原点と 1 つにすると形がくずれるので、左右と上下をそろえる拘束でつなぐ
-  if ((kp.bk && dp.bk && (kp.bk !== dp.bk || G.dist(kp, dp) > 1e-6)) || (keep === 'O' && dp.bk)) {
+  if ((kp.bk && dp.bk && (kp.bk !== dp.bk || G.dist(kp, dp) > 1e-6)) || (keep === 'O' && dp.bk) || [keep, drop].some((p) => refPts().has(p))) {
     addCon({ type: 'ver', p: keep, q: drop }); addCon({ type: 'hor', p: keep, q: drop }); return;
   }
   if (dp.bk) Object.assign(kp, blockAttr(dp));
