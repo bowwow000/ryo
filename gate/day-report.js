@@ -2,6 +2,7 @@
 // 入力（時間・作業した人・そのほかの報告など）は、この端末にだけ残す（同期はしない）。
 // 写真の日付は createdAt（GATE に入れた日）。撮った日ではない。
 import * as db from './db.js';
+import { prefs } from './mode.js';
 import { A4, M, font, newPage, fitText, wrap, line, pill, drawContain, buildPdf } from './report-pdf.js';
 
 const TITLE = '作業報告書';
@@ -10,8 +11,8 @@ const dayDate = (s) => { const [y, m, d] = s.split('-').map(Number); return new 
 const dayText = (s) => { const d = dayDate(s); return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）`; };
 const dayShort = (s) => { const d = dayDate(s); return `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）`; };
 
-const load = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch { return {}; } };
-const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 残せなくても、PDF は作れる */ } };
+const load = (k) => { try { return JSON.parse(prefs().getItem(k) || '{}') || {}; } catch { return {}; } };
+const store = (k, v) => { try { prefs().setItem(k, JSON.stringify(v)); } catch { /* 残せなくても、PDF は作れる */ } };
 
 // その日の分を集める。[{ id, it, logs, photos, edit }]
 // edit: 履歴も写真もなく、情報を直しただけの扉（はじめはチェックを付けない）

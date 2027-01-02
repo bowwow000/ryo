@@ -5,7 +5,9 @@
 // putRaw / delRaw … 同期処理からの書き込み（印を付けない）。
 // 同期の控え（_etag・_base・_blobDone、現場の cloud）は同期処理だけが書く。
 // put では、画面が持っている古い写しではなく、いつも保存してある方の値を引き継ぐ。
-const DB_NAME = 'genba-pin';
+import { PRACTICE } from './mode.js';
+
+const DB_NAME = PRACTICE ? 'genba-pin-practice' : 'genba-pin';   // 練習は、置き場所ごと分ける（本物の現場には触れない）
 const VERSION = 2;
 const TRACKED = new Set(['projects', 'drawings', 'items', 'photos']);
 let dbPromise;
@@ -124,3 +126,10 @@ export async function patchRaw(name, id, fn) {
 }
 export async function putRaw(name, obj) { await write(name, (t) => t.objectStore(name).put(obj)); return obj; }
 export async function delRaw(name, id) { await write(name, (t) => t.objectStore(name).delete(id)); }
+
+// 練習用の置き場所を空にする。本物の置き場所では、何もせずに止まる
+export async function clearPractice() {
+  if (!PRACTICE) throw new Error('練習中ではありません');
+  const names = ['projects', 'drawings', 'items', 'photos', 'tombstones'];
+  await write(names, (t) => names.forEach((n) => t.objectStore(n).clear()));
+}

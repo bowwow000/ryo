@@ -13,6 +13,7 @@
 // この端末で変えた欄はこの端末の値、ほかは保存先の値）。同じ欄を 2 人が変えたときは、あとから直した方（_mtime が新しい方）。
 // 保存先から来た中身は、そのまま信用せずに clean() で形を確かめてから入れる。
 import * as db from './db.js';
+import { PRACTICE } from './mode.js';
 import { SUBS } from './cloud-common.js';
 import onedrive from './cloud-onedrive.js';
 import google from './cloud-google.js';
@@ -20,7 +21,8 @@ import dropbox from './cloud-dropbox.js';
 
 const ALL = [onedrive, google, dropbox];
 // 使える保存先（アプリの登録が済んでいて、番号が入っているもの）
-export const providers = () => ALL.filter((x) => x.isConfigured());
+// 練習中は 1 つもないことにする（ログインも同期もしない）
+export const providers = () => (PRACTICE ? [] : ALL.filter((x) => x.isConfigured()));
 export const provider = (id) => ALL.find((x) => x.id === id) || null;
 const of = (c) => { const x = provider(c?.provider); if (!x) throw new Error('この現場の保存先を使えません。アプリを新しくしてください'); return x; };
 

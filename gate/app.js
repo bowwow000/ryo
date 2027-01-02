@@ -4,6 +4,8 @@ import { makeReportPdf, NOTICE } from './report-pdf.js';
 import { dayReportDialog } from './day-report.js';
 import { goodsText, goodsLines, lockSets, goodsCards, goodsSheet, goodsListSheet, ownGoods, goodsRows } from './goods.js';
 import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote } from './swing.js';
+import { PRACTICE, prefs } from './mode.js';
+import { practiceSheet, samplePick, boot as bootPractice } from './practice.js';
 import './keyboard.js';
 
 // ============================================================
@@ -12,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.51.1';
-const APP_AT = '202701020438';
+const APP_VER = '0.52.0';
+const APP_AT = '202701021008';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -275,7 +277,8 @@ function toast(msg, ms = 2200) {
   if (ms) toast.t = setTimeout(() => toastEl.classList.remove('show'), ms);
 }
 
-function pickFiles({ accept, multiple = false, capture } = {}) {
+const pickFiles = (o = {}) => (PRACTICE ? samplePick(o, { actionSheet, resizeToBlob }, () => pickReal(o)) : pickReal(o));
+function pickReal({ accept, multiple = false, capture } = {}) {
   return new Promise((resolve) => {
     const i = document.createElement('input');
     i.type = 'file';
@@ -610,7 +613,7 @@ async function viewHome(stale) {
   if (stale()) return;
   listState.clear();
   const items = worksOf(allItems);
-  setBar({ title: '現場一覧', actions: [{ label: '説明書', cls: 'pill', onClick: openManual }, ...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
+  setBar({ title: '現場一覧', actions: [{ label: '練習', cls: 'pill pr-pill', onClick: openPractice }, { label: '説明書', cls: 'pill', onClick: openManual }, ...(cloud.isConfigured() ? [{ label: '☁', onClick: cloudMenu }] : []), { label: '⋯', onClick: homeMenu }] });
   projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const cnt = {};
   items.forEach((i) => {
@@ -631,10 +634,11 @@ async function viewHome(stale) {
           <div class="card-sub">${p.cloud ? '☁ ' : ''}${esc(p.address || '')}</div>
           ${!p.cloud && cloud.hasSession() ? `<button class="up-btn" data-up="${esc(p.id)}">☁ まだ${esc(cloudWord())}にありません。押すと保存して、スマホなどでも見られます</button>` : ''}</div>
           <div class="card-meta">${progressHtml(c)}</div></a>`;
-      }).join('') : `<div class="empty">現場がまだありません。<br>右下の「＋ 新規現場」から作成してください。</div>`}
+      }).join('') : `<div class="empty">現場がまだありません。<br>右下の「＋ 新規現場」から作成してください。${PRACTICE ? '' : '<br><br><button class="btn" id="toPractice">はじめての方は、見本で練習できます</button>'}</div>`}
     </div>
     <div id="cloudNew"></div>
     <button class="fab" id="newProject">＋ 新規現場</button>`;
+  if ($('#toPractice')) $('#toPractice').onclick = openPractice;
   // まだクラウドにない現場を保存する
   app.querySelectorAll('[data-up]').forEach((b) => b.addEventListener('click', async (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -686,15 +690,18 @@ function openManual() {
   window.open('manual.pdf', '_blank', 'noopener');
 }
 
+const openPractice = () => practiceSheet({ openSheet });
+
 async function homeMenu() {
   const a = await actionSheet(null, [
     { label: '📖 説明書（図解 PDF）', value: 'manual' },
+    { label: '✏️ 練習（見本の現場で試す）', value: 'practice' },
     ...(cloud.isConfigured() ? [{ label: cloud.providers().length > 1 ? '☁ クラウドに保存（連携）' : '☁ OneDrive 連携', value: 'cloud' }] : []),
-    { label: '全データをバックアップ', value: 'backup' },
-    { label: 'バックアップから復元', value: 'restore' },
+    ...(PRACTICE ? [] : [{ label: '全データをバックアップ', value: 'backup' }, { label: 'バックアップから復元', value: 'restore' }]),   // 練習の置き場所は毎回空になるので、本物を入れさせない
     { label: '使用容量を確認', value: 'usage' },
   ]);
   if (a === 'manual') openManual();
+  if (a === 'practice') openPractice();
   if (a === 'cloud') cloudMenu();
   if (a === 'backup') exportBackup();
   if (a === 'restore') importBackup();
@@ -909,7 +916,7 @@ async function projectMenu(p) {
     { label: '写真付きレポートを画面で見る', value: 'report' },
     { label: '🔩 使う商品の一覧（現場全体）', value: 'goods' },
     { label: '一覧をCSVで出力', value: 'csv' },
-    { label: 'この現場をバックアップ', value: 'backup' },
+    ...(PRACTICE ? [] : [{ label: 'この現場をバックアップ', value: 'backup' }]),
     { label: '現場情報を編集', value: 'edit' },
     { label: '現場を削除', value: 'delete', danger: true },
   ]);
@@ -1666,8 +1673,8 @@ function photoArea(root, itemId, projectId, stages, o) {
     render();
     o.onChange?.();
   };
-  root.querySelectorAll('[data-cam]').forEach((b) => { b.onclick = async () => add(await pickFiles({ accept: 'image/*', capture: 'environment' }), b.dataset.cam); });
-  root.querySelectorAll('[data-lib]').forEach((b) => { b.onclick = async () => add(await pickFiles({ accept: 'image/*', multiple: true }), b.dataset.lib); });
+  root.querySelectorAll('[data-cam]').forEach((b) => { b.onclick = async () => add(await pickFiles({ accept: 'image/*', capture: 'environment', stage: b.dataset.cam }), b.dataset.cam); });
+  root.querySelectorAll('[data-lib]').forEach((b) => { b.onclick = async () => add(await pickFiles({ accept: 'image/*', multiple: true, stage: b.dataset.lib }), b.dataset.lib); });
   render();
   return render;
 }
@@ -1700,7 +1707,7 @@ async function logEditor(host, it, logId, o) {
   if (!host.isConnected) return null;
   const dev = isDev(it), K = dev ? 'dev' : 'door', id = old?.id || uid(), others = logsOf(it.id, items).filter((x) => x.id !== id);
   let exists = !!old, resTouched = !!old, closed = false;
-  const rec = old || { at: ymd(Date.now()), res: 'open', by: (() => { try { return localStorage.getItem('genba.log.by') || ''; } catch { return ''; } })() };
+  const rec = old || { at: ymd(Date.now()), res: 'open', by: (() => { try { return prefs().getItem('genba.log.by') || ''; } catch { return ''; } })() };
   const fields = [
     { k: 'part', label: '交換した所', options: LOG_PARTS[K], other: true, wide: true, ph2: '例: フロアヒンジ' },
     { k: 'toMaker', label: '新しい品のメーカー', options: dev ? DEV_MAKERS : LOCK_MAKERS, other: true, ph2: '例: メーカー名' },
@@ -1746,7 +1753,7 @@ async function logEditor(host, it, logId, o) {
     if (exists && !keys.length) return chain;
     last = v;
     const first = !exists; exists = true;
-    if (v.by) try { localStorage.setItem('genba.log.by', v.by); } catch { /* noop */ }
+    if (v.by) try { prefs().setItem('genba.log.by', v.by); } catch { /* noop */ }
     chain = chain.then(async () => {
       const now = Date.now();
       if (first) {
@@ -2201,7 +2208,7 @@ async function boardedBlob(ph, blob) {
   drawBoard(ctx, c.width, c.height, ph, await boardInfo(ph));
   return new Promise((res) => c.toBlob((b) => res(b || blob), 'image/jpeg', 0.9));
 }
-const boardAuto = () => { try { return JSON.parse(localStorage.getItem('genba.board.auto') || 'null'); } catch { return null; } };
+const boardAuto = () => { try { return JSON.parse(prefs().getItem('genba.board.auto') || 'null'); } catch { return null; } };
 
 // ---------- 写真の拡大表示 ----------
 function openPhoto(ph, onChange, what = '扉', stages = PH_STAGES) {
@@ -2270,8 +2277,8 @@ function openPhoto(ph, onChange, what = '扉', stages = PH_STAGES) {
   });
   $('[data-b=on]', wrap).addEventListener('change', (e) => setBoard({ on: e.target.checked ? 1 : 0 }));
   $('[data-b=auto]', wrap).addEventListener('change', (e) => {
-    if (e.target.checked) localStorage.setItem('genba.board.auto', JSON.stringify({ pos: ph.board?.pos || 'bl', size: ph.board?.size || 'm', style: ph.board?.style || 'white' }));
-    else localStorage.removeItem('genba.board.auto');
+    if (e.target.checked) prefs().setItem('genba.board.auto', JSON.stringify({ pos: ph.board?.pos || 'bl', size: ph.board?.size || 'm', style: ph.board?.style || 'white' }));
+    else prefs().removeItem('genba.board.auto');
   });
   const close = async () => {
     if (closed) return;
@@ -2391,7 +2398,7 @@ async function reportPdfDialog(p) {
   const allItems = await db.by('items', 'projectId', p.id), hasDev = allItems.some(isDev), hasLog = allItems.some(isLog), hasGoods = allItems.some((i) => isDoor(i) && goodsText(i));
   const key = 'genba.report.' + p.id;
   let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* noop */ }
+  try { saved = JSON.parse(prefs().getItem(key) || '{}'); } catch { /* noop */ }
   const o = {
     title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true, dev: true, log: true,
     perPage: 2, filter: 'all', goods: true, drawings: drawings.map((d) => d.id), ...saved,
@@ -2430,7 +2437,7 @@ async function reportPdfDialog(p) {
       perPage: +fd.get('perPage') || 2, filter: String(fd.get('filter') || 'all'), drawings: fd.getAll('d').map(String),
     };
     if (!opts.drawings.length) return toast('図面を1つ以上選んでください');
-    try { localStorage.setItem(key, JSON.stringify({ ...opts, known: drawings.map((d) => d.id) })); } catch { /* noop */ }
+    try { prefs().setItem(key, JSON.stringify({ ...opts, known: drawings.map((d) => d.id) })); } catch { /* noop */ }
     s.close();
     await buildReportPdf(p, drawings, opts);
   });
@@ -2817,6 +2824,10 @@ async function migrateItems() {
 }
 
 (async () => {
+  if (PRACTICE) {   // 練習: 見本の現場を用意して始める。クラウドのログインも同期もしない
+    try { await bootPractice({ openSheet, resizeToBlob, uid, ymd }); } catch (e) { console.error(e); toast(`練習を始められませんでした: ${e.message}`, 6000); }
+    return route();
+  }
   await migrateItems().catch((e) => console.error('移行', e));
   try {
     const x = await cloud.handleRedirect();
