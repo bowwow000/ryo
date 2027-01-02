@@ -2783,6 +2783,7 @@ async function onFileChosen(file, h) {
     if (fresh) autosave(); else pushUndo(before);
     sel.clear(); reanalyze(); renderLayers(); fitView();
     toast('開きました: ' + file.name);
+    noteFile(file.name, new TextDecoder().decode(buf), h);
   }
 }
 

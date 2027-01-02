@@ -15,7 +15,7 @@ await p.evaluate(()=>{fileName='改名:1';next=''});await save();A.equal(await p
 // 新しいタブ・空のタブは、前のファイルとつながらない
 await p.evaluate(()=>{newTab();next='x'});await line();await save();A.equal((await nm())[1],3);A.equal(await p.evaluate(()=>rd('改名_1.lsc2')),5);
 // 開いた .lsc2 には上書き
-await p.evaluate(()=>{next='○○様邸.lsc2'});await save('Control+o');A.equal((await nm())[0],'○○様邸');await line();await save();A.equal((await nm())[1],3);A.equal(await p.evaluate(()=>rd('○○様邸.lsc2')),4);
+await p.evaluate(()=>{next='○○様邸.lsc2'});await save('Control+o');await save('Enter');A.equal((await nm())[0],'○○様邸');await line();await save();A.equal((await nm())[1],3);A.equal(await p.evaluate(()=>rd('○○様邸.lsc2')),4);
 // メニュー
 await p.click('.rgroup[data-group="ファイル"] .rlabel');A(await p.isVisible('[data-run=saveas]'));await p.screenshot({path:D+'sv.png',clip:{x:0,y:0,width:700,height:460}});await x.close(); }
 { // ほかのブラウザ

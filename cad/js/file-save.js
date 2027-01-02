@@ -32,14 +32,16 @@ async function writeFile(h, text) {
 }
 const docText = async () => { await imgReady(); return imgDocText() || JSON.stringify(doc, null, 1); };   // 画像があれば中身も入れる
 async function downloadDoc() {
-  download(safeName(fileName) + FILE_EXT, await docText(), 'application/octet-stream');   // application/json だと .json を付け足すブラウザがある
-  toast('保存しました（' + safeName(fileName) + FILE_EXT + '）');
+  const name = safeName(fileName) + FILE_EXT, text = await docText(); noteFile(name, text);
+  download(name, text, 'application/octet-stream');   // application/json だと .json を付け足すブラウザがある
+  toast('保存しました（' + name + '）');
 }
 async function saveFile() {
   if (!window.showSaveFilePicker) { if (isFirstName(fileName)) return saveFileAs(); downloadDoc(); return; }
   const h = await boundFile(); if (!h) return saveFileAs();
   try {
-    if (await writeFile(h, await docText())) toast('上書き保存しました（' + h.name + '）'); else toast('保存していません（ファイルへの書き込みが許可されませんでした）');
+    const text = await docText();
+    if (await writeFile(h, text)) { toast('上書き保存しました（' + h.name + '）'); noteFile(h.name, text, h); } else toast('保存していません（ファイルへの書き込みが許可されませんでした）');
   } catch (e) {
     console.warn(e); if (e.name === 'NotFoundError') toast('前に保存したファイルが見つかりません。保存する所を選んでください'); return saveFileAs();
   }
@@ -55,14 +57,17 @@ async function saveFileAs() {
   savePicking = true;
   try {
     const h = await window.showSaveFilePicker({ suggestedName: safeName(fileName) + FILE_EXT, types: FILE_TYPES([FILE_EXT]) });
-    if (!await writeFile(h, await docText())) { toast('保存していません（ファイルへの書き込みが許可されませんでした）'); return; }
-    rename(baseName(h.name)); bindFile(h); toast('保存しました（' + h.name + '）。次からは「保存」で上書きします');
+    const text = await docText();
+    if (!await writeFile(h, text)) { toast('保存していません（ファイルへの書き込みが許可されませんでした）'); return; }
+    rename(baseName(h.name)); bindFile(h); noteFile(h.name, text, h); toast('保存しました（' + h.name + '）。次からは「保存」で上書きします');
   } catch (e) {
     if (e.name === 'AbortError') return;   // やめた
     console.warn(e); downloadDoc();
   } finally { savePicking = false; }
 }
-async function openFile() {
+// 「開く」: 小さい絵で選ぶ画面（open-list.js）を出す
+const openFile = () => olOpen({ app: '2d', exts: /\.(lsc2|json|dxf|png|jpe?g|webp|gif|bmp)$/i, pic: picOfFile, open: onFileChosen, pick: pickOsFile, done: () => cv.focus() });
+async function pickOsFile() {
   if (!window.showOpenFilePicker) { $('#file-open').value = ''; $('#file-open').click(); return; }
   try {
     const [h] = await window.showOpenFilePicker({ types: [{ description: '図面（.lsc2・.json）と DXF・画像', accept: { 'application/octet-stream': [FILE_EXT, '.dxf'], 'application/json': ['.json'], 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'] } }] });

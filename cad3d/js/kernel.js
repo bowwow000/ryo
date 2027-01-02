@@ -325,6 +325,7 @@ export function applyFeature(state, f, ctx) {   // 戻り値 { state, error, too
 }
 let memo = [];
 export const forget = () => { memo = []; };
+export function runApart(feats) { const keep = memo; memo = []; try { return runHistory(feats); } finally { memo = keep; } }   // 今のデザインの途中の計算を残したまま、別のデザインを計算する
 export const context = (feats) => ({ feat: (id) => feats.find((f) => f.id === id), tool: null });
 export function runHistory(feats) {   // 戻り値 [{ state, error }]（feats と同じ並び）
   const ctx = context(feats); let same = true, st = emptyState(); const out = [];

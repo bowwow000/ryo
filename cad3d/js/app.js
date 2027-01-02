@@ -74,7 +74,7 @@ const NAMES = { sketch: 'スケッチ', extrude: '押し出し', revolve: '回�
 // デザイン（データ）と元に戻す
 // ============================================================
 const blank = () => ({ v: 2, uid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name: '名称未設定', seq: 1, feats: [], roll: null, vis: {}, names: {}, colors: {} });
-const load = (s) => { try { const d = JSON.parse(s); return d?.v === 2 && Array.isArray(d.feats) ? { ...blank(), ...d } : null; } catch { return null; } };
+const load = (s) => { try { const d = JSON.parse(s); if (d?.v !== 2 || !Array.isArray(d.feats)) return null; delete d.thumb; return { ...blank(), ...d }; } catch { return null; } };
 // タブ: 1 枚に 1 つのデザイン。中身はタブごとに保存する（最初のタブは、タブがなかった頃と同じ場所 KEY）
 const TABS3_KEY = KEY + '.tabs', TAB_NOW = KEY + '.tab', docKey = (id) => (id ? KEY + '.t.' + id : KEY), hasDoc = (id) => localStorage.getItem(docKey(id)) !== null;
 const readTabs = () => { try { return JSON.parse(localStorage.getItem(TABS3_KEY)); } catch { return null; } };
@@ -157,7 +157,7 @@ function travel(from, to) { if (sketching) return; if (cmd) { const c = cmd.type
 const inSketch = (k) => { const w = $('sk').contentWindow; if (sketching) { w[k](); w.focus(); } return !!sketching; };   // スケッチ中は、スケッチの中で戻す・進める
 const undo = () => { if (!inSketch('undo')) travel(undoS, redoS); }, redo = () => { if (!inSketch('redo')) travel(redoS, undoS); };
 // 文字の書体は、文字のあるデザインを開いた時・スケッチを始めた時に読み込む。そろったら作り直す
-const hasText = () => D.feats.some((f) => f.doc && Object.values(f.doc.ents).some((e) => isTextProfile(f.doc, e)));
+const hasText = (d = D) => d.feats.some((f) => f.doc && Object.values(f.doc.ents).some((e) => isTextProfile(f.doc, e)));
 const needText = () => loadText().catch((e) => { console.error(e); toast('文字の書体を読み込めませんでした。通信を確かめて、ページを読み込み直してください'); throw e; });
 function rebuildSafe() {   // 保存してあったデザインを開く時用。開けなければ元のデータを取っておいて、新しく始める
   try { rebuild(); } catch (e) { console.error(e); keepBroken(saved); D = blank(); rebuild(); }
@@ -836,11 +836,24 @@ function putShape(q, plane) {
 // ファイル・書き出し
 // ============================================================
 function save(data, name, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })); a.download = name.replace(/[\\/:*?"<>|]+/g, '_'); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
-const saveFile = () => { save(JSON.stringify(D), D.name + '.lsc3', 'application/octet-stream'); toast('ファイルに保存しました'); };
+// 「開く」の画面に出す小さい絵。h = 計算済みの履歴（なければ計算する）。作れなければ null
+function thumbOf(d, h) {
+  const keep = [D, hist]; try {
+    D = d; hist = h || K.runApart(d.feats); const st = stateAt(end());
+    return view.thumb([...st.bodies].filter(([id]) => visible(id)).map(([id, shape]) => ({ shape, ...lookOf(id) })), D.feats.slice(0, end()).filter((f) => f.type === 'sketch' && !f.off && st.frames.has(f.id) && visible(f.id)).map((f) => ({ frame: st.frames.get(f.id), doc: f.doc })), OL_W, OL_H);
+  } catch (e) { console.warn('絵を作れませんでした', e); return null; } finally { [D, hist] = keep; }
+}
+async function thumbOfFile(f) {   // 前に保存したファイル（絵が入っていない）は、形を計算して作る
+  const s = await f.text(); let t = null; try { t = JSON.parse(s).thumb; } catch { return null; } if (olPicOk(t)) return t;
+  const d = load(s); if (!d) return null; if (!textReady() && hasText(d)) await loadText(); return thumbOf(d);
+}
+const noteDesign = (d, text, pic, name = d.name.replace(/[\\/:*?"<>|]+/g, '_') + '.lsc3') => olNote('3d', { name, pic, text, key: d.uid + '|' + d.name });   // 控えを「最近使ったもの」に
+const saveFile = () => { const thumb = thumbOf(D, hist), s = JSON.stringify(thumb ? { ...D, thumb } : D); noteDesign(D, s, thumb); save(s, D.name + '.lsc3', 'application/octet-stream'); toast('ファイルに保存しました'); };
 const reset = (d) => { if (cmd) endCmd(false, true); sect = null; sel = []; D = d; commit(); view.home(); };
-const openDesign = async (f) => { const s = await f.text(), d = load(s); if (!d) { let q = null; try { q = JSON.parse(s); } catch { /* */ } toast(q?.pts && q.ents ? 'これは 2D 版の図面（.lsc2）です。LOCKSMITHCAD（2D）で開いてください' + (EDITION ? '。DXF に書き出せば、ここでも読み込めます' : '') : 'LOCKSMITHCAD 3D のファイルではありません'); return; } if (D.feats.length) newTab({ ...d, uid: tabs.length && d.uid === D.uid ? blank().uid : d.uid }); else reset(d); };
+const openDesign = async (f) => { const s = await f.text(), d = load(s); if (!d) { let q = null; try { q = JSON.parse(s); } catch { /* */ } toast(q?.pts && q.ents ? 'これは 2D 版の図面（.lsc2）です。LOCKSMITHCAD（2D）で開いてください' + (EDITION ? '。DXF に書き出せば、ここでも読み込めます' : '') : 'LOCKSMITHCAD 3D のファイルではありません'); return; } if (D.feats.length) newTab({ ...d, uid: tabs.length && d.uid === D.uid ? blank().uid : d.uid }); else reset(d); if (D.feats === d.feats) noteDesign(D, s, thumbOf(D, hist), f.name); };   // 開けたときだけ
 async function openLaunched(get) { try { const old = D; await openDesign(await get()); if (D !== old && old.feats.length) toast('新しいタブで開きました'); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); } }
-const openFile = () => pickFile(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? '' : '.lsc3', openDesign);
+const openFile = () => olOpen({ app: '3d', exts: /\.lsc3$/i, pic: thumbOfFile, open: async (f) => { try { await openDesign(f); } catch (e) { console.error(e); toast('ファイルを読み込めませんでした'); } }, pick: pickOsFile, done: () => cv.focus() });   // 小さい絵で選ぶ画面（cad/js/open-list.js）
+const pickOsFile = () => pickFile(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? '' : '.lsc3', openDesign);
 $('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => newTab()], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], ...(localStorage.getItem(BROKEN) ? [['開けなかったデザインを保存', () => saveBroken()]] : []), null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ...(EDITION ? [] : [['2D 版に切り替える', go2d]]), null, ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
 // 2D 版へ切り替える。デザインはブラウザに残る。描きかけのスケッチは、終了して残してから移る
 function go2d() {

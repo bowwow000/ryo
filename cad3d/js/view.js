@@ -14,6 +14,19 @@ const COL = { body: '#b4bcc6', edge: '#2b3440', hov: '#ffb74d', sel: '#1d7bf0', 
 const dark = (c) => { if (!c) return false; const n = parseInt(c.slice(1), 16); return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 70; };
 const BIAS = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
 
+// スケッチの線 { seg 実線, cons 補助線（[x, y, z] を 2 点ずつ）, curves [{ ent, type, q 点の並び }], pts 実線の点 }
+function sketchLines(f, doc) {
+  const seg = [], cons = [], curves = [], pts = [];
+  for (const eid in doc.ents) {
+    const e = doc.ents[eid]; if (!['line', 'arc', 'circle'].includes(e.type)) continue; const lay = doc.layers?.find((l) => l.id === e.layer); if (lay?.visible === false || lay?.locked && e.cons) continue;
+    const p = (k) => doc.pts[e[k]]; let g; if (e.type === 'line') g = { a: p('a'), b: p('b') }; else { const c = p('c'), r = e.type === 'circle' ? e.r : G.dist(p('a'), c), a = e.type === 'circle' ? { x: c.x + r, y: c.y } : p('a'), b = e.type === 'circle' ? a : p('b'); g = { a, b, c, r, s: e.type === 'circle' ? TAU : G.wrap2pi(G.ang(G.sub(b, c)) - G.ang(G.sub(a, c))) }; }
+    const q = [...piecePts(g), [g.b.x, g.b.y]].map(([x, y]) => toWorld(f, x, y)); for (let i = 1; i < q.length; i++) (e.cons ? cons : seg).push(...q[i - 1], ...q[i]); if (!e.cons) pts.push(...q);
+    curves.push({ ent: eid, type: e.type, q });
+  }
+  for (const r of regionsOf(doc)) if (r.shapes) { for (const s of r.shapes) for (const l of [s.poly, ...s.holePolys]) l.forEach(([x, y], i) => { const [u, v] = l[(i + 1) % l.length]; seg.push(...toWorld(f, x, y), ...toWorld(f, u, v)); }); pts.push(...r.poly.map(([x, y]) => toWorld(f, x, y))); }
+  return { seg, cons, curves, pts };
+}
+
 export class View {
   constructor(cv, cubeEl) {
     this.cv = cv; this.stage = cv.parentElement;
@@ -112,18 +125,32 @@ export class View {
     this.pickList = picks; this.draw();
   }
   setTool(shape, op) { this.clear('tool'); if (shape) { const me = new TH.Mesh(this.geo(shape).geo, new TH.MeshBasicMaterial({ color: COL.tool[op] || COL.tool.new, transparent: true, opacity: 0.28, depthWrite: false, side: TH.DoubleSide })); me.userData.shared = true; me.renderOrder = 4; this.g.tool.add(me); } this.draw(); }
+  // 「開く」の画面に出す小さい絵（斜めから全体。画面の向き・表示はそのまま）。bodies = setBodies と同じ、sketches = [{ frame, doc }]
+  thumb(bodies, sketches, w, h) {
+    const scene = new TH.Scene(), cam = new TH.OrthographicCamera(-1, 1, 1, -1, -20000, 20000), old = new Set(this.g.bodies.children.map((o) => o.geometry)), b = new TH.Box3(), g = new TH.Group();
+    const l = new TH.DirectionalLight('#ffffff', 1.7); l.position.set(-0.5, 1, 1.5); cam.add(l); scene.add(new TH.HemisphereLight('#ffffff', '#8b95a1', 2.2), cam, g);
+    try {
+      for (const { shape, color, opacity = 1 } of bodies) {
+        const m = this.geo(shape), tr = opacity < 1, me = new TH.Mesh(m.geo, new TH.MeshStandardMaterial({ color: color || COL.body, roughness: 0.55, metalness: 0.15, transparent: tr, opacity, depthWrite: !tr, side: TH.DoubleSide, ...BIAS })); me.renderOrder = tr ? 3 : 0;
+        const e = new TH.LineSegments(m.lgeo, new TH.LineBasicMaterial({ color: dark(color) ? '#8c98a5' : COL.edge, transparent: tr, opacity: tr ? 0.5 : 1 })); e.renderOrder = 1; g.add(me, e); m.geo.computeBoundingBox(); b.union(m.geo.boundingBox);
+      }
+      for (const { frame, doc } of sketches) { const { seg } = sketchLines(frame, doc); if (!seg.length) continue; for (let i = 0; i < seg.length; i += 3) b.expandByPoint(new TH.Vector3(seg[i], seg[i + 1], seg[i + 2])); g.add(this.lines(seg, COL.sketch)); }
+      if (b.isEmpty()) return null;
+      const c = b.getCenter(new TH.Vector3()), inv = new TH.Matrix4(); cam.up.set(0, 0, 1); cam.position.copy(c).addScaledVector(new TH.Vector3(0.8, -1, 0.75).normalize(), 3000); cam.lookAt(c); cam.updateMatrixWorld(); inv.copy(cam.matrixWorld).invert();
+      let mx = 0.5, my = 0.5; for (let i = 0; i < 8; i++) { const q = new TH.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(inv); mx = Math.max(mx, Math.abs(q.x)); my = Math.max(my, Math.abs(q.y)); }
+      const k = Math.max(mx / w, my / h) * 1.1; cam.left = -w * k; cam.right = w * k; cam.top = h * k; cam.bottom = -h * k; cam.updateProjectionMatrix();
+      this.ren.setPixelRatio(1); this.ren.setSize(w, h, false); this.ren.render(scene, cam);
+      const o = document.createElement('canvas'); o.width = w; o.height = h; const x = o.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.imageSmoothingQuality = 'high'; x.drawImage(this.cv, 0, 0, w, h); return o.toDataURL('image/jpeg', 0.85);
+    } finally {
+      g.traverse((o) => { if (o.geometry && !old.has(o.geometry)) o.geometry.dispose(); o.material?.dispose?.(); });
+      this.frustum(); this.sizeArrow(); this.ren.render(this.scene, this.cam);   // 画面を元の絵に戻す
+    }
+  }
   // ---------- スケッチ・平面 ----------
   setSketches(list) {   // [{ id, frame, doc, fill }]
     this.clear('sketches'); this.regions = []; this.points = []; this.sketchPts = []; this.curves = [];
     for (const { id, frame: f, doc } of list) {
-      const seg = [], cons = [];
-      for (const eid in doc.ents) {
-        const e = doc.ents[eid]; if (!['line', 'arc', 'circle'].includes(e.type)) continue; const lay = doc.layers?.find((l) => l.id === e.layer); if (lay?.visible === false || lay?.locked && e.cons) continue;
-        const p = (k) => doc.pts[e[k]]; let g; if (e.type === 'line') g = { a: p('a'), b: p('b') }; else { const c = p('c'), r = e.type === 'circle' ? e.r : G.dist(p('a'), c), a = e.type === 'circle' ? { x: c.x + r, y: c.y } : p('a'), b = e.type === 'circle' ? a : p('b'); g = { a, b, c, r, s: e.type === 'circle' ? TAU : G.wrap2pi(G.ang(G.sub(b, c)) - G.ang(G.sub(a, c))) }; }
-        const q = [...piecePts(g), [g.b.x, g.b.y]].map(([x, y]) => toWorld(f, x, y)); for (let i = 1; i < q.length; i++) (e.cons ? cons : seg).push(...q[i - 1], ...q[i]); if (!e.cons) this.sketchPts.push(...q);
-        this.curves.push({ sk: id, ent: eid, type: e.type, q });
-      }
-      for (const r of regionsOf(doc)) if (r.shapes) { for (const s of r.shapes) for (const l of [s.poly, ...s.holePolys]) l.forEach(([x, y], i) => { const [u, v] = l[(i + 1) % l.length]; seg.push(...toWorld(f, x, y), ...toWorld(f, u, v)); }); this.sketchPts.push(...r.poly.map(([x, y]) => toWorld(f, x, y))); }
+      const { seg, cons, curves, pts } = sketchLines(f, doc); this.sketchPts.push(...pts); this.curves.push(...curves.map((c) => ({ sk: id, ...c })));
       if (seg.length) this.g.sketches.add(this.lines(seg, COL.sketch)); if (cons.length) this.g.sketches.add(this.lines(cons, '#d9822b', 0.6));
       const ps = []; for (const k in doc.pts) if (doc.pts[k].user && k !== 'O') { const w = toWorld(f, doc.pts[k].x, doc.pts[k].y); ps.push(...w); this.points.push({ sk: id, pt: k, p: w }); }
       if (ps.length) this.g.sketches.add(this.dots(ps, COL.sketch, 6));
