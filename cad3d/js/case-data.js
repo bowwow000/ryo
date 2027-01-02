@@ -64,6 +64,16 @@ export function caseFromTpl(t) {
     upper: q.upper && { y0: q.upper.y + q.case.y0 - o, y1: q.upper.y + q.case.y1 - o, f0: q.upper.y - o, f1: q.upper.y + q.front.H - o, t: q.upper.t }, bodies: (q.bodies || []).length > 0, provisional: [], ...(AU && { tri: au.tri }),
     dims: { pitch: cyl ? cyl.y - o : 0, top: q.case.y1 - o, bottom: o - q.case.y0, back: q.back, thick: q.case.t, frontW: q.front.W, frontTop: q.front.H - o, frontBottom: o, frontT: q.front.T, cylD: cyl ? cyl.d : 38, levD: lev ? (AU ? au.dims.levD : eye ? eye.d : lev.d) : 20 } };
 }
+// 前の錠が扉に残す穴（「合うか調べる」の前の錠の穴）。新しい錠（to, pitch = ハンドル → シリンダー）と、ハンドル（どちらかになければシリンダー）の高さをそろえた位置。x = 扉の先端から
+//   old = 丸い穴 / ex = 四角い穴・長穴 / dy = 高さをそろえるために動かした分
+export function oldHoles(id, bs, to, pitch) {
+  const c = caseBy(id), d = c.dims, l = c.lev, hl = hasLev(c), dy = oldShift(c, to, pitch), old = [], ex = [], put = (D, dx, y, side) => old.push({ d: D, x: +(bs - dx).toFixed(3), y: +(y + dy).toFixed(3), ...(side && { side }), lk: 1 });
+  if (hasCyl(c)) put(d.cylD, 0, d.pitch);
+  if (hl) { put(d.levD, 0, 0, l.side); if (l.type === 'eye') for (const k of [-1, 1]) put(l.r * 2, k * l.p / 2, 0); }
+  for (const e of extOf(c, d, bs)) if (e.d) put(e.d, e.dx, e.y, e.side); else ex.push({ x: +(bs - e.dx).toFixed(3), y: +(e.y + dy).toFixed(3), side: e.side, ...(e.box ? { box: e.box } : { chain: e.chain }), lk: 1 });
+  return { old, ex, dy };
+}
+export const oldShift = (c, to, pitch) => (hasLev(c) === hasLev(to) ? 0 : hasLev(c) ? (hasCyl(c) ? -c.dims.pitch : 0) : (hasCyl(to) ? pitch : 0));
 // 扉に開けるほかの穴の輪郭（x = 軸の位置）
 export const extLoop = (e, x) => (e.chain ? chainOf({ ...e.chain, x: x + e.dx, y: e.y }) : null);
 // 2D 版と同じ品をそろえる（case-tpl.js を先に読み込んでおく）。AU は先頭のまま（前からの保存データの番号を変えない）

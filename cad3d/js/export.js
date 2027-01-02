@@ -59,3 +59,23 @@ function zipFile(files) {
   for (const x of all) { out.set(x, p); p += x.length; }
   return out;
 }
+
+// ============================================================
+// 書き出したファイルを残す（3D の画面と「合うか調べる」で共通）。Chrome・Edge は場所と名前を選ぶ。選べないブラウザは、今までどおりダウンロード
+//   デザインの「保存」とは別: 保存先を覚えず、毎回選ぶ（前に書き出したフォルダから始まる）
+//   make(題) = その題の中身。画面で名前を変えたら、中の部品の名前も合わせて作り直す。戻り値 { name ファイル名, title, picked 場所を選んだか }。やめたら null
+// ============================================================
+const KINDS = { stl: ['STL（3D プリント用）', 'model/stl'], '3mf': ['3MF（3D プリント用）', 'model/3mf'], step: ['STEP（ほかの CAD 用）', 'model/step'] };
+const okName = (s) => s.replace(/[\\/:*?"<>|]+/g, '_');
+let picking = false;
+export async function putExport(kind, title, make) {
+  const [label, type] = KINDS[kind], name = okName(title) + '.' + kind, blob = (d) => new Blob([d], { type }); let data = make(title);
+  const down = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob(data)); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); return { name, title, picked: false }; };
+  if (!window.showSaveFilePicker) return down();
+  if (picking) return null; picking = true;
+  try {
+    const h = await window.showSaveFilePicker({ id: 'lsc3dout', suggestedName: name, types: [{ description: label, accept: { [type]: ['.' + kind] } }] });
+    const t = h.name.replace(/\.[^.]*$/, '') || title; if (h.name !== name) data = make(t);
+    const w = await h.createWritable(); await w.write(blob(data)); await w.close(); return { name: h.name, title: h.name === name ? title : t, picked: true };
+  } catch (e) { if (e.name === 'AbortError') return null; console.warn(e); return down(); } finally { picking = false; }   // AbortError = やめた
+}

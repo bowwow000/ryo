@@ -6,7 +6,7 @@ import * as K from '#kernel';
 import { View } from '#view';
 import { PIVOTS, pivotMode, setPivotMode } from '#pivot';
 import { regionsOf, findRegion, inRegion, inPoly } from '#regions';
-import { stlFile, mf3File } from '#export';
+import { stlFile, mf3File, putExport } from '#export';
 import { textReady, loadText, isTextProfile, missingChars } from '#text';
 import { lessons3D } from '#lesson';
 import { CASES, CASE_FIELDS, caseBy, caseFields, caseOptions, caseStart, caseBack, fileTitle, toB64, keepUndo } from '#cases';
@@ -931,10 +931,12 @@ function exportFile(kind, ids, title) {
 }
 function exportDialog(pre) {
   const ids = [...stateAt(end()).bodies.keys()]; if (!ids.length) { toast('書き出すボディがありません'); return; } const on = Array.isArray(pre) ? pre : ids.filter((b) => visible(b) && !/_door(_\d+)?$/.test(b));
-  dlg.innerHTML = `<h3>書き出し</h3>${ids.map((b) => `<label class="row"><input type="checkbox" value="${b}" ${on.includes(b) ? 'checked' : ''}><span>${esc(bodyName(b))}</span></label>`).join('')}<label class="row xname"><span>ファイル名</span><input type="text" id="xname" autocomplete="off"></label><p class="note">STL・3MF は 3D プリント用（mm、曲面の誤差 0.01mm）。STEP は Fusion などで続きを編集する用です。向きは画面のままなので、印刷の向きはスライサーで変えてください。</p><div class="btns"><button class="cancel">閉じる</button><button data-x="step">STEP</button><button data-x="stl">STL</button><button class="primary" data-x="3mf">3MF</button></div>`;
+  dlg.innerHTML = `<h3>書き出し</h3>${ids.map((b) => `<label class="row"><input type="checkbox" value="${b}" ${on.includes(b) ? 'checked' : ''}><span>${esc(bodyName(b))}</span></label>`).join('')}<label class="row xname"><span>ファイル名</span><input type="text" id="xname" autocomplete="off"></label><p class="note">STL・3MF は 3D プリント用（mm、曲面の誤差 0.01mm）。STEP は Fusion などで続きを編集する用です。向きは画面のままなので、印刷の向きはスライサーで変えてください。${window.showSaveFilePicker ? '<br>下の形式を押すと、保存する場所と名前を選べます。' : ''}</p><div class="btns"><button class="cancel">閉じる</button><button data-x="step">STEP</button><button data-x="stl">STL</button><button class="primary" data-x="3mf">3MF</button></div>`;
   const inp = $('xname'), picks = () => [...dlg.querySelectorAll('input:checked')].map((i) => i.value), key = () => D.uid + '|' + picks().join(); let typed = false;
   const fill = () => { if (!typed) inp.value = expNames.get(key()) || autoName(picks()); }; fill(); inp.addEventListener('input', () => { typed = true; }); for (const c of dlg.querySelectorAll('input[type=checkbox]')) c.addEventListener('change', fill);
-  for (const b of dlg.querySelectorAll('[data-x]')) b.addEventListener('click', () => { const r = exportFile(b.dataset.x, picks(), inp.value); if (!r) { toast('ボディを選んでください'); return; } lessonEnv.exported = b.dataset.x; if (typed) expNames.set(key(), fileTitle(inp.value)); save(r.data, r.name, 'application/octet-stream'); toast(`${r.name} を書き出しました`); dlg.close(); }); dlg.showModal(); inp.focus(); inp.select();
+  for (const b of dlg.querySelectorAll('[data-x]')) b.addEventListener('click', async () => { const kind = b.dataset.x, l = picks(), k = key(); if (!l.length) { toast('ボディを選んでください'); return; }
+    const r = await putExport(kind, fileTitle(inp.value) || autoName(l), (t) => exportFile(kind, l, t).data); if (!r) return;   // やめたときは、この画面に残る
+    lessonEnv.exported = kind; if (typed || r.title !== autoName(l)) expNames.set(k, r.title); toast(`${r.name} を書き出しました${r.picked ? '' : '（ダウンロードに入ります）'}`); dlg.close(); }); dlg.showModal(); inp.focus(); inp.select();
 }
 function helpDialog() {
   const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）。支点は下で選べる'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択、長押しで右クリックのメニュー'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['Ctrl+S / Ctrl+Shift+S', '保存（同じファイルに上書き） / 名前を変えて保存'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
