@@ -7,14 +7,16 @@ import { grabPivot, PIVOTS, pivotMode, setPivotMode } from '#pivot';
 import * as P from '#profile';
 import * as S from '#solid';
 import { stepFile } from '#step';
+import { lessonFit, FIT_LESSON } from '#lesson';
 import { stlFile, mf3File } from '#export';
 import { CASES, caseBy, caseFields, caseOptions, caseStart, caseBack, hasCyl, hasLev, levChain, extLoop, extOf, caseCyl, fileTitle, fromB64, toB64, keepUndo } from '#cases';
 
 const $ = (id) => document.getElementById(id);
 const IS_PREVIEW = location.pathname.includes('/preview/');   // 試し版は本番と保存場所を分ける（2D 版と同じ決まり）
 const KOKAN = new URLSearchParams(location.search).has('kokan');   // 2D 版の「錠の交換」の中に出すとき（cad/js/kokan.js の kj3D）。ふだんの組み合わせとは別に持つ
+const LESSON = new URLSearchParams(location.search).has('lesson');   // 練習（lesson.js の立体 4）。ふだんの組み合わせとは別に持つ
 const KOKAN_KEY = IS_PREVIEW ? 'sketchcad.preview.kokan3d' : 'sketchcad.kokan3d';
-const STATE_KEY = (IS_PREVIEW ? 'sketchcad3d.preview.state' : 'sketchcad3d.state') + (KOKAN ? '.kokan' : '');
+const STATE_KEY = (IS_PREVIEW ? 'sketchcad3d.preview.state' : 'sketchcad3d.state') + (KOKAN ? '.kokan' : LESSON ? '.lesson' : '');
 const PARTS_KEY = (IS_PREVIEW ? 'sketchcad3d.preview.design' : 'sketchcad3d.design') + '.fit';   // 3D の画面から渡された形（js/app.js の openFit）
 const FROM_FIT = PARTS_KEY.replace(/\.fit$/, '.fromfit');   // こちらから 3D の画面へ渡す組み合わせ
 const TABS_KEY = IS_PREVIEW ? 'sketchcad.preview.tabs' : 'sketchcad.tabs';   // 2D 版の図面（cad/js/app.js と同じ）
@@ -104,7 +106,7 @@ function meshOf(p) {
   let m = meshC.get(p.mesh.pos); if (m) return m;
   m = { pos: fromB64(p.mesh.pos, Float32Array), tri: fromB64(p.mesh.tri, Uint32Array) }; if (meshC.size > 40) meshC.clear(); meshC.set(p.mesh.pos, m); return m;
 }
-const partsFrom3D = () => (KOKAN ? null : json(sessionStorage.getItem(PARTS_KEY)));
+const partsFrom3D = () => (KOKAN || LESSON ? null : json(sessionStorage.getItem(PARTS_KEY)));
 const partSig = (q) => { const s = JSON.stringify([q.shapes, q.t, q.mesh]); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h + ':' + s.length; };
 function from3D(q, uid) {
   const p = { name: q.name, src: '3d', from: { uid, id: q.id, sig: partSig(q), turn: 0, flip: false, ...(q.tpl && { tpl: q.tpl }) }, t: q.t, memo: '' };
@@ -166,7 +168,7 @@ function send3D() {
     else items.push({ ...it, k: 'shape', shapes: p.profile.flatMap((g) => [g.outer, ...g.holes.map((h) => h.loop)].flatMap(shapesOf)), rings: p.profile.map((g) => ({ outer: P.loopPts(g.outer), holes: g.holes.map((h) => P.loopPts(h.loop)) })), csk: p.profile.flatMap((g) => g.holes.filter((h) => h.csk && h.loop.circle).map((h) => ({ x: h.loop.circle.x, y: h.loop.circle.y, d: h.loop.circle.r * 2, D: h.csk }))) });
   }
   const gone = mine ? [...src.parts.filter((q) => q.on), ...src.cyls].map((q) => q.id).filter((id) => !kept.has(id)) : [];
-  sessionStorage.setItem(FROM_FIT, JSON.stringify({ uid: mine ? src.uid : null, door: st.door, case: st.case, items, gone, miss })); location.href = './';
+  sessionStorage.setItem(FROM_FIT, JSON.stringify({ uid: mine ? src.uid : null, door: st.door, case: st.case, items, gone, miss })); if (LESSON) { sessionStorage.setItem(FIT_LESSON, '1'); localStorage.removeItem(STATE_KEY); } location.href = './';
 }
 // 3D の画面で直した形に入れ替える（付ける所・向き・合わせる穴はそのまま）
 function syncParts() {
@@ -418,7 +420,8 @@ function frustum() {
   cam.left = -w * k; cam.right = w * k; cam.top = h * k; cam.bottom = -h * k; cam.updateProjectionMatrix();
   ren.setPixelRatio(Math.min(3, window.devicePixelRatio || 1)); ren.setSize(w, h, false);
 }
-function setView(name) {
+const lessonEnv = { checks: [], lastView: '', get st() { return st; } };
+function setView(name) { lessonEnv.lastView = name;
   const d = [...VIEWS[name]]; if (name === 'edge' || name === 'iso') d[0] *= sgn();
   const dir = new TH.Vector3(...d).normalize(), box = new TH.Box3();
   for (const b of bodies) { const q = b.solid.boundingBox(); box.expandByPoint(new TH.Vector3(...q.min)); box.expandByPoint(new TH.Vector3(...q.max)); }
@@ -774,7 +777,7 @@ function doExport(kind) {
 let toastT = 0;
 function toast(s) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3500); }
 function refresh() {
-  bodies = buildBodies(); const checks = runChecks(bodies); solidMark = S.markSolids();
+  bodies = buildBodies(); const checks = lessonEnv.checks = runChecks(bodies); solidMark = S.markSolids();
   if (!bodies.some((b) => b.key === expWhat) && expWhat !== 'all') expWhat = 'plates';
   showBodies(); renderPanel(checks); if (mpts.length) setMeasure(measuring); $('b-undo').disabled = !undo.length; $('b-redo').disabled = !redo.length;
 }
@@ -797,6 +800,7 @@ try {
   if (!applyLink()) syncParts(); setView('iso'); $('busy').hidden = true;
   const add = /^#add=(.+)/.exec(location.hash);
   if (add) { history.replaceState(null, '', location.pathname + location.search); const src = partsFrom3D(), q = src?.parts.find((x) => x.id === decodeURIComponent(add[1])); if (q && !st.plates.some((p) => p.from?.uid === src.uid && p.from.id === q.id)) add3D(q, src.uid); }
+  if (LESSON) lessonFit(lessonEnv, () => { localStorage.removeItem(STATE_KEY); });
   // インストールしたアプリ: この画面のときにアイコンやファイルが押されたら、その画面へ移る（3D のアイコンだけなら、このまま）
   if ('launchQueue' in window) window.launchQueue.setConsumer(async (q) => {
     try { if (await launchPass(q, '../cad/', () => { location.href = '../cad/'; }) || !q.files?.length) return; await launchPass(q, './', () => { location.href = './'; }); } catch (e) { console.error(e); toast('ファイルを開けませんでした'); }

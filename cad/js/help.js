@@ -38,7 +38,7 @@ function helpDialog(q = '') {
   closeNewDialog();
   const dlg = document.createElement('div'); dlg.id = 'new-dlg'; const its = RIBBON.flatMap((g) => g.items.map((it) => ({ ...it, group: g.group, src: it })));
   dlg.innerHTML = `<form class="help"><h3>使い方</h3>
-    <div class="hp-les">${LESSONS.map((l, i) => `<button type="button" data-les="${i}"><b>練習：${l.level}</b><span>${escHtml(l.title)}</span><em>${lessonDone(l.id) ? '✓ できた' : `約 ${l.min} 分`}</em></button>`).join('')}</div>
+    <div class="hp-les">${LESSON_GROUPS.map(([g, ids]) => `<section><h4>練習：${g}</h4>${ids.map((id) => { const i = LESSONS.findIndex((l) => l.id === id), l = LESSONS[i]; return `<button type="button" data-les="${i}"><b>${l.level}<em>${lessonDone(id) ? '✓ できた' : `約 ${l.min} 分`}</em></b><span>${escHtml(l.title)}</span></button>`; }).join('')}</section>`).join('')}</div>
     <input name="q" value="${escHtml(q)}" placeholder="やりたいこと・道具の名前で探す（例: 角を丸く、消す、寸法）" aria-label="使い方を探す" autocomplete="off"><div class="hp-l"></div>
     <div class="btns"><a href="manual.pdf" target="_blank" rel="noopener">図解の説明書（PDF）</a><button type="button" class="cancel">閉じる</button></div></form>`;
   document.body.appendChild(dlg); const f = dlg.querySelector('form'), L = dlg.querySelector('.hp-l');

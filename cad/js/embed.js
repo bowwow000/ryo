@@ -65,6 +65,18 @@ if (EMBED) {
       toast('貼り付ける場所をクリックしてください。Enter なら 2D の図面と同じ位置');
     },
     onpasted: null, onpastekey: null,   // 貼り付けた・何もコピーしていないのに Ctrl+V を押した
+    // 3D の練習（cad3d/js/lesson.js）: 描いている物（d があればその図面）の大きさと文字・見本の板・次に触る所の案内（fn = 手順の sk。null で消す）
+    lessonModel(d) { const keep = doc; try { if (d) { doc = d; ensureLayers(); } return { ...lessonModel(), text: Object.values(doc.ents).filter((e) => e.type === 'text').map((e) => ({ str: e.str, h: e.h })) }; } finally { doc = keep; } },
+    lessonDoc({ W: w, H: h, holes, inW }) { const keep = doc; try { doc = newDoc(); buildTemplate({ id: 'lesson', name: '練習', outline: { type: 'rect', W: w, H: h }, cornerR: 0, features: holes.map(([x, y, d]) => ({ type: 'circle', d, x, y })), screws: false });
+      for (const c of Object.values(doc.cons)) if (c.type === 'hdist' || c.type === 'vdist') { if (c.ref) { delete c.ref; if (inW && c.type === 'hdist') c.pos = { t: 0, h: -inW }; } else if (c.p !== 'O') delete doc.cons[c.id]; }   // 右と上の残りの寸法の代わりに、全体の幅・高さを直せるようにする。inW = 幅の寸法を板の中に書く（スマホで上の欄に隠れないように）
+      for (const k in doc.ents) if (ENT(k).type === 'text') delete doc.ents[k]; cleanup(); solveAll(); return JSON.parse(snapshot()); } finally { doc = keep; } },
+    lessonGuide(fn) {
+      if (!fn) { if (lesson) { lesson = null; lessonGlow(null); redraw(); } return null; }
+      lesson ||= { l: { id: '3d', steps: [{}] }, tab: null, i: 0 };
+      const kit = { lsTop, lsLeft, lsZ, lsDimAt, at: (x, y) => { const p = Object.values(doc.pts).filter((q) => q.layer === 'LP' || Object.values(doc.ents).some((e) => e.layer === 'LP' && entPts(e).includes(q.id))); return { x: Math.min(...p.map((q) => q.x)) + x, y: Math.min(...p.map((q) => q.y)) + y }; },
+        edit: () => { const b = $('#text-edit'); return b && { ta: b.querySelector('textarea'), text: b.querySelector('textarea').value, hi: b.querySelector('[data-k=h]'), h: evalExpr(b.querySelector('[data-k=h]').value), ok: b.querySelector('.ok') }; } };
+      lesson.l.steps[0].g = (m) => fn(m, kit); const q = lessonGuide(); lessonGlow(q.icon, q.el); redraw(); const s = q.cur && lsScr(q.cur), e = s && (s[1] || s[0]), r = cv.getBoundingClientRect(); return { say: q.say, at: s && { x: (s[0].x + e.x) / 2 + r.left, y: (s[0].y + e.y) / 2 + r.top } };
+    },
     // テンプレートを寸法・拘束つきの図面データにする
     template(id, part) {
       const keep = doc; let out;

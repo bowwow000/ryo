@@ -1,0 +1,24 @@
+/* 練習の説明の箱・印（3D の画面と「合うか調べる」で共通。js/lesson.js） */
+#lesson { position: fixed; left: 10px; bottom: 58px; z-index: 9; width: 350px; max-width: calc(100vw - 20px); box-sizing: border-box; padding: 10px 14px 12px; border: 1px solid #1b63c6; border-radius: 8px; background: #fff; color: #1b2733; box-shadow: 0 4px 18px rgba(0, 0, 0, .18); font-size: 13px; line-height: 1.7; text-align: left; }
+#lesson.up { bottom: auto; top: 154px; }
+#lesson header { display: flex; align-items: center; gap: 8px; height: auto; min-height: 0; padding: 0; border: 0; background: none; color: #1b63c6; font-size: 13px; }
+#lesson header span { flex: 1; font-size: 12px; color: #5b6875; } #lesson header button { min-width: 28px; height: 28px; padding: 0; border: 0; background: none; color: #5b6875; }
+#lesson h4 { margin: 8px 0 2px; padding: 0; font-size: 15px; } #lesson p { margin: 0; font-size: 13px; color: inherit; } #lesson kbd { padding: 0 5px; border: 1px solid #cfd6de; border-radius: 3px; background: #f6f8fa; font: 11px ui-monospace, Consolas, monospace; }
+#lesson .ls-bar { height: 4px; margin-top: 4px; border-radius: 2px; background: #e3e8ee; overflow: hidden; } #lesson .ls-bar i { display: block; height: 100%; background: #2b8a3e; }
+#lesson .ls-now { margin-top: 7px; padding: 6px 9px; border-radius: 5px; background: #fff1e8; color: #b23c06; font-weight: 600; } #lesson .ls-now b { margin-right: 8px; padding: 1px 7px; border-radius: 9px; background: #e8590c; color: #fff; font-size: 11px; }
+#lesson .ls-undo { display: flex; gap: 8px; margin-top: 9px; } #lesson .ls-undo button { padding: 4px 12px; border: 1px solid #b9c6d3; border-radius: 6px; background: #fff; color: #1d5fbf; font-size: 12px; font-weight: 600; } #lesson .ls-undo button:disabled { color: #9aa7b3; }
+#lesson .go { margin-top: 9px; padding: 7px 14px; border: 0; border-radius: 4px; background: #1b63c6; color: #fff; }
+#lesson.hit { animation: ls-hit .7s; } @keyframes ls-hit { 30% { border-color: #2b8a3e; box-shadow: 0 0 0 5px rgba(43, 138, 62, .35); } }
+.ls-glow { outline: 3px solid #e03131 !important; outline-offset: 1px; animation: ls-glow 1.2s infinite; } @keyframes ls-glow { 50% { outline-color: #ff8787; } }
+#ls-marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+#ls-marks > div { position: absolute; width: 0; height: 0; } #ls-marks i { position: absolute; left: -13px; top: -13px; width: 20px; height: 20px; border: 3px solid #e8590c; border-radius: 50%; animation: ls-dot 1.2s infinite; } #ls-marks .later i { opacity: .45; animation: none; } @keyframes ls-dot { 50% { box-shadow: 0 0 0 7px rgba(232, 89, 12, .3); } }
+#ls-marks .zone i { left: -25px; top: -25px; width: 46px; height: 46px; border: 2px dashed #e8590c; background: rgba(232, 89, 12, .1); }
+#ls-marks span { position: absolute; left: 18px; top: -10px; white-space: nowrap; color: #b23c06; font-size: 12px; font-weight: 600; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; } #ls-marks .zone span { left: 30px; }
+#links button { padding: 2px 9px; border: 1px solid #c8d1da; border-radius: 12px; background: #fff; color: #1d5fbf; font-size: 12px; line-height: 1.6; white-space: nowrap; cursor: pointer; } #links button:hover { background: #e8f0fc; }
+.ls-list { display: grid; gap: 7px; margin: 10px 0; } .ls-list button { display: grid; grid-template-columns: 62px 1fr auto; align-items: center; gap: 10px; padding: 9px 12px; text-align: left; } .ls-list b { color: #1d5fbf; } .ls-list small { color: #5b6875; white-space: nowrap; } .ls-list .done small { color: #2b8a3e; font-weight: 700; }
+@media (max-width: 760px) {
+  #lesson { left: 6px; bottom: 50px; width: 330px; max-width: calc(100vw - 12px); padding: 5px 10px 8px; font-size: 12px; line-height: 1.5; } #lesson.up { top: 128px; } #lesson h4 { margin-top: 4px; font-size: 13.5px; } #lesson p { font-size: 12px; } #lesson .ls-d:not(:last-child) { display: none; }
+  #links .b-les { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ls-glow, #ls-marks i, #lesson.hit { animation: none; } }
+@media print { #lesson, #ls-marks { display: none; } }

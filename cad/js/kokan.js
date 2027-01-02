@@ -13,9 +13,10 @@ let kj = null, kjBox = null, kjMore = false, kjCalc = null;
 const kjNew = () => ({ i: 0, T: 40, W: 900, dir: 1, old: 'caseLA', obs: 64, neu: 'caseAU', nbs: 76, y: null, esc: null, own: null, off: [], gap: 0, site: '' });
 const kjSets = (id) => { const q = templateById(id).lock; return (q.sets || [[q.bs]]).map((v) => v[0]); };
 const kjBs = (id, want) => { const l = kjSets(id); return l.includes(want) ? want : l.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a)); };
-const kjSave = () => { try { localStorage.setItem(KJ_KEY, JSON.stringify(kj)); } catch { /* 残せなくても使える */ } };
+const kjKey = () => (lsKjOn() ? KJ_KEY + '.lesson' : KJ_KEY);   // 練習の間は、ふだんの内容に触らない
+const kjSave = () => { try { localStorage.setItem(kjKey(), JSON.stringify(kj)); } catch { /* 残せなくても使える */ } };
 function kjLoad() {
-  const v = safeJSON(localStorage.getItem(KJ_KEY)), s = kjNew(), has = (id) => CASE_TPL.some((t) => t.id === id); if (!v || typeof v !== 'object') return s;
+  const v = safeJSON(localStorage.getItem(kjKey())), s = kjNew(), has = (id) => CASE_TPL.some((t) => t.id === id); if (!v || typeof v !== 'object') return s;
   for (const k in s) if (v[k] !== undefined) s[k] = v[k];
   if (!has(s.old) || !has(s.neu) || s.old === s.neu) return kjNew();
   s.obs = kjBs(s.old, s.obs); s.nbs = kjBs(s.neu, s.nbs); s.i = kjSteps().includes(s.i) ? s.i : 0; s.gap = 0; s.dir = s.dir < 0 ? -1 : 1; if (s.own && !(s.own.v && s.own.v.ord && Array.isArray(s.own.v.ds))) s.own = null; if (!Array.isArray(s.off)) s.off = []; return s;
