@@ -1,10 +1,10 @@
 // オフライン対応（アプリ本体をキャッシュ）
 // 番号は app.js の APP_VER と同じ（tools/publish-gate.sh が写すので、ここは手で直さない）
-const VERSION = '0.59.1';
+const VERSION = '0.60.0';
 // 旧版（/ryo/ 直下にあったころ）の genba-pin-* とは別の名前にする（同じサイトでキャッシュを共有するため）
 const CACHE = `gate-${VERSION}`;
 const SHELL = [
-  './', './index.html', './styles.css', './app.js', './mode.js', './practice.js', './db.js', './cloud.js', './cloud-common.js', './cloud-onedrive.js', './cloud-google.js', './cloud-dropbox.js', './report-pdf.js', './day-report.js', './swing.js', './goods.js', './goods-data.js', './keyboard.js', './manifest.webmanifest',
+  './', './index.html', './styles.css', './app.js', './mode.js', './practice.js', './help.js', './db.js', './cloud.js', './cloud-common.js', './cloud-onedrive.js', './cloud-google.js', './cloud-dropbox.js', './report-pdf.js', './day-report.js', './swing.js', './goods.js', './goods-data.js', './keyboard.js', './manifest.webmanifest',
   './logo.png', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './vendor/pdfjs/pdf.min.js', './vendor/pdfjs/pdf.worker.min.js',
 ];
