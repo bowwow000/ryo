@@ -8,7 +8,7 @@ fc-list | grep -q 'Noto Sans CJK JP' || apt-get install -y -q fonts-noto-cjk >/d
 mkdir -p img
 [ -f font/package/400.css ] || (cd font && npm pack @fontsource/noto-sans-jp@5.3.2 >/dev/null 2>&1 && tar xzf fontsource-*.tgz) || { echo "フォントを取れない"; exit 1; }
 if [ "$1" != text ]; then   # all.sh text = 撮り直さず、文だけ直して作る
-  rm -f fail-*.png; printf '%s\n' cap3\ {base,text,move,color,hist,insp,out,top,lock,fit,two,pivot,lesson,open} cap2\ {top,first,dim,rib} | xargs -P 4 -L 1 sh -c 'timeout 90 node $0.js $1 > log-$0-$1.txt 2>&1 || echo "NG $0 $1"'
+  rm -f fail-*.png; printf '%s\n' cap3\ {base,old,text,move,color,hist,insp,out,top,lock,fit,two,pivot,lesson,open} cap2\ {top,first,dim,rib} | xargs -P 4 -L 1 sh -c 'timeout 90 node $0.js $1 > log-$0-$1.txt 2>&1 || echo "NG $0 $1"'
   node cap.js > log-cap.txt 2>&1   # 上と同時に動かすと、重くて撮れない図が出る
   grep -H "FAIL\|印なし\|^PE" log-*.txt && { echo "撮れていない図がある"; exit 1; }
 fi
