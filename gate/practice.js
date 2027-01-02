@@ -178,13 +178,15 @@ export const LESSONS = [
 
   { id: 'f', title: '使う商品を選んで、数をまとめる', seed: () => seed([[1, { ...LOCK, swing: '' }], [2, LOCK], [3, LOCK]]), steps: [
     { t: '扉に、商品を入れる', d: '<b>SD-1</b> を開き、「使う商品」の「<b>＋ 商品を足す</b>」。図を見て 1 つ選び、「<b>この扉に入れる</b>」。<br>品名や品番で探すこともできます（練習では、どれでも大丈夫です）。', ok: (D) => D.doors.some((i) => i.goods?.length), g: (D) => goodsPick(D.door(1)) },
-    { t: '数を 2 にする', d: '入れた商品を押して、「<b>＋</b>」で数を <b>2</b> にし、「<b>決定</b>」。', ok: (D) => D.doors.some((i) => i.goods?.some((g) => g.k > 1)), g: (D) => {
-      const i = D.doors.find((x) => x.goods?.length), n = inSheet('.g-form [name=k]'); if (n) return +n.value > 1 ? tap(inSheet('.g-form .primary'), '決定') : tap(inSheet('.g-form [data-k="1"]'), '＋');
-      return toPane(i) || { el: $('[data-good]:not([data-good=""])', pane()), say: '入れた商品を押す' };
+    { t: '同じ商品を、ほかの扉にも入れる', d: '図面で <b>SD-2</b> を押して、さっきと<b>同じ商品</b>を入れます。<br>錠の数は、扉 1 枚に 1 つのままで大丈夫です。', ok: (D) => sameGood(D).length > 1, g: (D) => {
+      const i = D.doors.find((x) => x.goods?.length), g = i?.goods[0]; if (!g) return goodsPick(D.door(1));
+      const to = D.doors.find((x) => !x.goods?.some((y) => goodKey(y) === goodKey(g))), name = [g.m, g.n].filter(Boolean).join(' ');
+      if (inSheet('.g-form')) return inSheet('.g-form')?.textContent.includes(name) || !g.id ? goodsPick(to) : { el: inSheet('.g-back'), say: `「戻る」を押して、「${name}」を選ぶ` };
+      const p = g.id && inSheet(`[data-pick="${CSS.escape(g.id)}"]`);
+      return p ? { el: p, say: `「${name}」を押す` } : inSheet('[data-rows]') ? { el: inSheet('.g-body'), say: `「${name}」をさがして押す` } : goodsPick(to);
     } },
-    { t: 'ほかの扉にも入れる', d: '図面で <b>SD-2</b> を押して、同じように商品を入れます。', ok: (D) => D.doors.filter((i) => i.goods?.length).length > 1, g: (D) => goodsPick(D.doors.find((i) => !i.goods?.length)) },
     { t: '現場全体の合計を見る', once: true, d: '「使う商品」の「<b>現場全体の一覧</b>」を押すと、同じ品がまとまって、合計の数が出ます。まだ商品が入っていない扉もわかります。', ok: () => $('.g-table'), g: (D) => toPane(D.doors.find((i) => i.goods?.length)) || tap($('[data-goodslist]', pane()), '現場全体の一覧') },
-  ], end: '注文や見積の数を、ここから拾えます。現場の画面の「⋯」→「使う商品の一覧」でも開けます。<br>一覧にない品は、商品を選ぶ画面で自分で書けます。' },
+  ], end: '注文や見積の数を、ここから拾えます。現場の画面の「⋯」→「使う商品の一覧」でも開けます。<br>一覧にない品は、商品を選ぶ画面で自分で書けます。<br>丁番やビスなど、1 枚に何個も使う品は、入れた商品を押すと数を変えられます。同じ錠が 2 つになるのは、2 ロックの扉のときです。' },
 
   { id: 'g', title: '扉を増やす・探す・絞り込む', seed: () => seed([[1, { status: 'done' }], [2, { status: 'wip' }], [3, { status: 'ng', note: 'ストライクの位置を直す' }], [4], [5], [6, { ...LOCK, status: 'done' }]]), steps: [
     { t: '同じ内容の扉を、複製する', d: '<b>SD-6</b>（通用口）を開き、枠の右上の「<b>⋯</b>」→「<b>同じ内容で複製</b>」。続けて、エントランスの扉の位置を押します。<br>符号は次の番号になり、写真と履歴は写りません。', ok: (D) => D.doors.length > 6 && D.doors.some((i) => i.code === 'SD-7' && Math.abs(i.x - 0.095) > 0.002),
@@ -204,6 +206,9 @@ export const LESSONS = [
     { t: '画面でレポートを見る', once: true, d: '「<b>⋯</b>」→「<b>写真付きレポートを画面で見る</b>」。PDF にしなくても、その場で見せられます。', ok: () => view() === 'r' && $('.report'), g: () => (pdfDone() ? closePdf() : menu('写真付きレポート')) },
   ], end: '提出するものは、全部ここから作れます。<br>同じ「⋯」から、一覧を CSV（Excel）で出したり、現場をバックアップしたりできます。' },
 ];
+// 2 つ以上の扉に入っている商品（最初に見つけた扉の品と同じもの）
+const goodKey = (g) => g.id || g.n;
+const sameGood = (D) => { const g = D.doors.find((i) => i.goods?.length)?.goods[0]; return g ? D.doors.filter((i) => i.goods?.some((y) => goodKey(y) === goodKey(g))) : []; };
 // 商品を選ぶところまでの道順
 const goodsPick = (it) => (inSheet('.g-form .primary') ? tap(inSheet('.g-form .primary'), 'この扉に入れる') : inSheet('[data-pick]') ? { el: inSheet('.g-body'), say: '商品を 1 つ押す（どれでも大丈夫）' } : toPane(it) || tap($('[data-good=""]', pane()), '＋ 商品を足す'));
 

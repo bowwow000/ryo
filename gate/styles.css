@@ -634,3 +634,6 @@ body.pr .sheet { max-height: 100%; }
 }
 @media print { #practice { display: none; } }
 @media (max-width: 560px) { .bar-btn.pr-pill { display: none; } }   /* せまい画面では「⋯」の中から */
+/* 錠の数が 2 つ以上のときの、ひとこと */
+.g-two { color: #b35c00; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .g-two { color: #ffb95e; } }

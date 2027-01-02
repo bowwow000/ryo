@@ -15,6 +15,7 @@ const spec = (g) => [g.bs && `BS${g.bs}`, g.col].filter(Boolean).join('　');
 export const goodsLines = (it) => goodsOf(it).map((g) => `${[goodName(g), spec(g)].filter(Boolean).join(' ')} ×${g.k}`);   // 1 品ずつ（色などに「、」が入ることがあるので、つなげたものを切り分けない）
 export const goodsText = (it) => goodsLines(it).join('、');
 const hand = (g) => (BY.get(g.id)?.tab ?? 0) === 0;   // 向きを出す品: 錠ケースと、自分で書いた品
+const isLock = (g) => BY.get(g.id)?.tab === 0;          // 錠（1 枚の扉に 1 つがふつう。2 つになるのは 2 ロックの扉だけ）
 const swingFor = (it) => swingAfter(it) || it;        // 商品に使う向き
 // 錠の名前（例「MIWA AL4M」）から、その錠にある BS。一覧にない錠は空。ALV は形ごとに分かれているので、全部を合わせる
 export function lockSets(lock) {
@@ -80,9 +81,17 @@ export function goodsSheet(it, u, x, h) {
         ${sets.length ? `<div class="fld full"><span>バックセット</span><div class="chips g-wrap">${sets.map((v) => `<button type="button" class="chip ${v === c.bs ? 'on' : ''}" data-bs="${v}" aria-pressed="${v === c.bs}">${v}</button>`).join('')}</div></div>` : ''}
         ${hand(c) ? swing() : ''}
         <label class="fld full"><span>色・仕上げ・扉の厚みなど</span><input name="col" value="${esc(c.col)}" placeholder="例: シルバー、扉厚 40" autocomplete="off"></label>
-        <div class="fld full"><span>数</span><div class="g-num"><button type="button" data-k="-1" aria-label="減らす">−</button><input name="k" type="number" inputmode="numeric" min="1" max="999" value="${c.k}" aria-label="数"><button type="button" data-k="1" aria-label="増やす">＋</button></div></div>
+        <div class="fld full"><span>数</span><div class="g-num"><button type="button" data-k="-1" aria-label="減らす">−</button><input name="k" type="number" inputmode="numeric" min="1" max="999" value="${c.k}" aria-label="数"><button type="button" data-k="1" aria-label="増やす">＋</button></div><small class="g-two" data-two hidden></small></div>
         <div class="row">${old ? '<button type="button" class="btn danger" data-del>外す</button>' : ''}<button class="btn primary">${old ? '決定' : 'この扉に入れる'}</button></div><p class="notice">${x.NOTICE}</p></form>`;
+      two();
     }
+  };
+  // 錠が 2 つ以上になるときだけ、ひとこと出す（止めはしない）
+  const two = () => {
+    const box = q('[data-two]'), c = S.cur; if (!box || !c) return;
+    const k = num(q('[name=k]').value), same = isLock(c) ? goodsOf(it).filter((g) => g.u !== c.u && g.id === c.id).reduce((n, g) => n + g.k, 0) : 0;
+    box.hidden = !isLock(c) || k + same < 2;
+    box.textContent = box.hidden ? '' : same ? `この扉には、同じ錠がもう ${same} つ入っています。2 ロックの扉ですか？` : `同じ錠が ${k} つになります。2 ロックの扉ですか？ ふつうは 1 です。`;
   };
   const num = (v) => Math.min(999, Math.max(1, Math.round(+v) || 1));
   const read = () => { const f = body.querySelector('form'); if (!f) return; if (f.elements.n) S.cur.n = f.elements.n.value; S.cur.col = f.elements.col.value; S.cur.k = num(f.elements.k.value); };
@@ -98,11 +107,12 @@ export function goodsSheet(it, u, x, h) {
     else if ('own' in d) open({ n: d.own });
     else if (d.pick) { const g = BY.get(d.pick); open({ id: g.id, m: g.maker, n: g.name, code: g.code, bs: g.bs ? String(g.bs) : '' }); }
     else if (d.bs) { S.cur.bs = d.bs; redraw(); }
-    else if (d.k) { const f = body.querySelector('[name=k]'); f.value = num(num(f.value) + +d.k); }
+    else if (d.k) { const f = body.querySelector('[name=k]'); f.value = num(num(f.value) + +d.k); two(); }
     else if ('swopen' in d) { S.swing = true; redraw(); }
     else if (d.sw) { h.setSwing(swingAfter(it) ? 'newSwing' : 'swing', d.sw); S.swing = false; redraw(); }
     else if ('del' in d) { h.set(goodsOf(it).filter((g) => g.u !== u)); s.close(); }
   });
+  s.el.addEventListener('input', (e) => { if (e.target.name === 'k') two(); });
   s.el.addEventListener('submit', (e) => {
     e.preventDefault(); read();
     const c = { ...S.cur, n: S.cur.n.trim(), col: S.cur.col.trim() };
