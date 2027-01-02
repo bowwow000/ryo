@@ -164,17 +164,17 @@ export const LESSONS = [
     const t = now - 40 * 864e5; await db.put('items', logRow(its[0], 'seed-log', { at: T.ymd(t), trouble: '鍵が回りにくい', act: '調整', note: 'シリンダーを清掃', createdAt: t, updatedAt: t }));
   }), steps: [
     { t: '不具合を記録する', d: '<b>SD-1</b> を開いて、「不具合・交換の履歴」の「<b>＋ 記録</b>」。<br>不具合の内容から <b>鍵が回りにくい</b> を押します。前にも同じ不具合があると、回数が出ます。', ok: (D) => D.logs[0]?.trouble, g: (D) => toPane(D.door(1), true) || { el: $('.log-edit [data-words]') || $('[data-addlog]', pane()), say: $('.log-edit') ? '「鍵が回りにくい」を押す' : '「＋ 記録」を押す' } },
-    { t: '錠を交換したことを書く', d: '「したこと」で「<b>交換</b>」を押し、交換した所は <b>錠ケース</b>、新しい品のメーカーは <b>MIWA</b>、品番は <b>AU</b>。<br>前の品は自動で入ります。', ok: (D) => D.logs.some((l) => l.act === '交換' && ['錠ケース', '電気錠'].includes(l.part) && l.toMaker && l.toModel), g: (D) => {
+    { t: '錠を交換したことを書く', d: '「したこと」で「<b>交換</b>」を押し、交換した所は <b>錠ケース</b>、新しい品のメーカーは <b>MIWA</b>、品番は <b>AU</b>。<br>前の品は自動で入ります。', ok: (D) => D.logs.some((l) => l.act?.split('、').includes('交換') && ['錠ケース', '電気錠'].includes(l.part) && l.toMaker && l.toModel), g: (D) => {
       const r = toPane(D.door(1), true), e = $('.log-edit'), f = e?.querySelector('form'); if (r) return r;
       if (!e) return { el: $(`[data-log="${D.logs[0].id}"]`), say: '書きかけの履歴を押して開く' };
       const at2 = (k, say) => ({ el: f.elements[k].closest('.fld'), say });
-      return f.act.value !== '交換' ? tap($('[data-act=交換]', e), '交換') : f.part.value !== '錠ケース' ? at2('part', '「交換した所」で 錠ケース を選ぶ') : !f.toMaker.value ? at2('toMaker', '「新しい品のメーカー」で MIWA を選ぶ') : at2('toModel', '「新しい品番」に AU と入れる');
+      return !f.act.value.split('、').includes('交換') ? tap($('[data-act=交換]', e), '交換') : f.part.value !== '錠ケース' ? at2('part', '「交換した所」で 錠ケース を選ぶ') : !f.toMaker.value ? at2('toMaker', '「新しい品のメーカー」で MIWA を選ぶ') : at2('toModel', '「新しい品番」に AU と入れる');
     } },
     { t: '扉の情報も、新しい品に変える', d: '「<b>扉の情報の品番も、新しい品に変える</b>」を押します。扉の品番が、今付いている錠になります。', ok: (D) => D.logs.some((l) => l.toModel && D.items.some((i) => i.id === l.of && i.model === l.toModel)),
       g: (D) => toPane(D.door(1), true) || ($('.log-edit') ? { el: $('.log-edit [data-l=apply]'), say: '「扉の情報の品番も、新しい品に変える」を押す' } : { el: $(`[data-log="${D.logs[0].id}"]`), say: '履歴を押して開く' }) },
     { t: '現場全体の履歴を見る', once: true, d: '「<b>完了</b>」で閉じて、左上の「<b>戻る</b>」で現場の画面へ。「<b>履歴</b>」を押すと、全部の扉の記録が並びます。', ok: () => view() === 'p' && $('#logCsv'), g: () => { const e = $('.log-edit'); return e && !shut() ? tap([...e.querySelectorAll('[data-l=back]')].pop(), '完了') : toProject('log'); } },
     { t: '扉ごとに並べる', once: true, d: '「<b>扉・機器ごと（多い順）</b>」を押すと、何度も不具合が出ている扉が上に来ます。', ok: () => $('[data-o=item].active'), g: () => toProject('log') || tap($('[data-o=item]'), '扉・機器ごと（多い順）') },
-  ], end: '履歴は、検索や「対応中」「交換」での絞り込み、Excel で開ける CSV の出力もできます。<br>対応中の不具合がある扉は、図面の印に赤い「!」が付きます。' },
+  ], end: '履歴は、検索や「対応中」「交換」での絞り込み、Excel で開ける CSV の出力もできます。<br>「したこと」はいくつでも選べます。選ぶボタンの言葉は、横の「ボタンを編集」で足したり変えたりできます。<br>対応中の不具合がある扉は、図面の印に赤い「!」が付きます。' },
 
   { id: 'f', title: '使う商品を選んで、数をまとめる', seed: () => seed([[1, { ...LOCK, swing: '' }], [2, LOCK], [3, LOCK]]), steps: [
     { t: '扉に、商品を入れる', d: '<b>SD-1</b> を開き、「使う商品」の「<b>＋ 商品を足す</b>」。図を見て 1 つ選び、「<b>この扉に入れる</b>」。<br>品名や品番で探すこともできます（練習では、どれでも大丈夫です）。', ok: (D) => D.doors.some((i) => i.goods?.length), g: (D) => goodsPick(D.door(1)) },

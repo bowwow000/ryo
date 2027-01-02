@@ -14,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.54.0';
-const APP_AT = '202701021214';
+const APP_VER = '0.55.0';
+const APP_AT = '202701021219';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -196,7 +196,9 @@ const MEMO_STAGES = [{ v: 'other', label: '写真' }];
 // ---- 不具合対応・交換の履歴 ----
 const LOG_STAGES = [{ v: 'before', label: '対応前' }, { v: 'after', label: '対応後' }];
 const LOG_RES = [{ v: 'open', label: '対応中', color: '#e5242b' }, { v: 'watch', label: '様子見', color: '#c77700' }, { v: 'done', label: '対応済み', color: '#28a745' }];
-const LOG_ACTS = ['調整', '修理', '交換', '清掃・注油', '設定変更', '点検のみ'];
+// 選ぶボタンの、初めの言葉。自分で直した言葉は logLists()
+const LOG_ACTS = { door: ['調整', '建付調整', '修理', '交換', '清掃・注油', '設定変更', '点検のみ'], dev: ['調整', '修理', '交換', '清掃・注油', '設定変更', '点検のみ'] };
+const ACT_LOCK = ['交換', '点検のみ'];   // 特別な動きが付いている言葉。消したり変えたりできない
 const LOG_TROUBLES = {
   door: ['鍵が回りにくい', '鍵が抜けない', '施錠できない', '解錠できない', '扉が閉まりきらない', '扉がこすれる', 'ラッチが引っかかる', '電気錠が動かない', 'ガタつき', '異音'],
   dev: ['反応しない', 'カードを読まない', '番号が押せない', '画面が出ない', 'ときどき動かない', '通信エラー', '警報・ブザーが止まらない', '電源が入らない'],
@@ -214,12 +216,60 @@ const logDate = (l) => logDay(l).split('-').map(Number).join('/');
 const logNew = (a, b) => logDay(b).localeCompare(logDay(a)) || (b.createdAt || 0) - (a.createdAt || 0);   // 新しい順
 const logsOf = (id, items) => items.filter((x) => isLog(x) && x.of === id).sort(logNew);
 const logTo = (l) => [l.toMaker, l.toModel].filter(Boolean).join(' ');
+// したことは、いくつでも（「、」でつなげて 1 つの文で持つ）。交換が 2 か所以上のときは、2 つめからを more に持つ
+const logActs = (l) => String(l.act || '').split(/[、\n]/).map((x) => x.trim()).filter(Boolean);
+const logExs = (l) => (logActs(l).includes('交換') ? [l, ...(Array.isArray(l.more) ? l.more : [])] : []);
 // したこと（交換なら、どこを 何から何に）
-const logAct = (l) => {
-  if (l.act !== '交換') return l.act || '';
+const logAct = (l) => logActs(l).map((w) => (w === '交換' ? logExs(l).map(exText).join('、') : w)).join('、');
+const exText = (l) => {
   const to = logTo(l), what = l.from && to ? `${l.from} → ${to}` : to ? `新 ${to}` : l.from ? `旧 ${l.from}` : '';
   return [`${l.part ? l.part + 'を' : ''}交換`, what].filter(Boolean).join('：');
 };
+// ---- 選ぶボタンの言葉（自分で直せる）----
+// 4 つの一覧（扉・機器 × 不具合・したこと）を、直した日時つきで持つ。この端末の設定と、現場（project.json の words）の両方に書き、
+// いちばん新しいものを使う。現場に書くのは、クラウドを通して、ほかの端末でも同じにするため。
+const WORDS_KEY = 'genba.log.words';
+const WORD_DEF = { door: LOG_TROUBLES.door, dev: LOG_TROUBLES.dev, doorAct: LOG_ACTS.door, devAct: LOG_ACTS.dev };
+async function logLists() {
+  let mine = {}; try { mine = cloud.wordsClean(JSON.parse(prefs().getItem(WORDS_KEY) || '{}')); } catch { /* noop */ }
+  const out = (await db.all('projects')).reduce((x, p) => cloud.wordsMerge(x, p.words), mine);
+  if (JSON.stringify(out) !== JSON.stringify(mine)) try { prefs().setItem(WORDS_KEY, JSON.stringify(out)); } catch { /* noop */ }
+  return out;
+}
+const listOf = (lists, key) => { const l = lists[key]?.w || WORD_DEF[key]; return key.endsWith('Act') ? [...l, ...ACT_LOCK.filter((x) => !l.includes(x))] : l; };
+// 言葉の一覧を、現場に書く（同じなら書かない）
+async function putLists(pid, lists, touch) {
+  const p = await db.get('projects', pid); if (!p) return;
+  const words = Object.keys(lists).length ? lists : p.words, same = JSON.stringify(words) === JSON.stringify(p.words);
+  if (same && !touch) return;
+  if (!same) p.words = words;
+  if (touch) p.updatedAt = Date.now();
+  await db.put('projects', p);
+}
+// 言葉を足す・直す・消す・並べ替えるシート。保存したら新しい一覧、やめたら null
+function wordsSheet(title, list, def, lock = []) {
+  return new Promise((resolve) => {
+    const row = (w) => `<div class="w-row">${lock.includes(w) ? `<b data-lock="${esc(w)}">${esc(w)}<small>（変えられません）</small></b>` : `<input value="${esc(w)}" maxlength="40" placeholder="ボタンの言葉" autocomplete="off" aria-label="ボタンの言葉">`}
+      <button type="button" data-m="-1" aria-label="上へ">▲</button><button type="button" data-m="1" aria-label="下へ">▼</button><button type="button" data-rm aria-label="消す" ${lock.includes(w) ? 'disabled' : ''}>✕</button></div>`;
+    const s = openSheet(`<form class="sheet-form words"><div class="sheet-title">${esc(title)}</div>
+      <p class="w-note">前に書いた履歴の文は変わりません。</p>
+      <div class="w-list">${list.map(row).join('')}</div>
+      <div class="w-foot"><button type="button" class="btn sm" data-add>＋ 言葉を足す</button><button type="button" class="btn sm" data-def>初めの言葉に戻す</button></div>
+      <div class="row"><button type="button" class="btn" data-cancel>キャンセル</button><button type="button" class="btn primary" data-ok>保存</button></div></form>`);
+    const box = $('.w-list', s.el);
+    $('form', s.el).addEventListener('submit', (e) => e.preventDefault());
+    s.el.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const r = b.closest('.w-row');
+      if (b.dataset.m) { if (b.dataset.m < 0) r.previousElementSibling?.before(r); else r.nextElementSibling?.after(r); b.focus(); }
+      else if ('rm' in b.dataset) r.remove();
+      else if ('add' in b.dataset) { box.insertAdjacentHTML('beforeend', row('')); const n = box.lastElementChild; n.scrollIntoView({ block: 'nearest' }); $('input', n).focus(); }
+      else if ('def' in b.dataset) box.innerHTML = def.map(row).join('');
+      else if ('cancel' in b.dataset) { s.close(); resolve(null); }
+      else if ('ok' in b.dataset) { s.close(); resolve(cloud.wordList([...box.children].map((x) => $('[data-lock]', x)?.dataset.lock ?? $('input', x).value))); }
+    });
+  });
+}
 const logWords = (l) => String(l.trouble || '').split(/[、\n]/).map((x) => x.trim()).filter(Boolean);
 // 同じ扉・機器で、同じ不具合が何回目か（1 回目は 0）
 function logTimes(l, logs) {
@@ -871,7 +921,7 @@ async function logTab(body, id, stale) {
     const q = S.q.trim().toLowerCase(), fs = S.s;
     $('#order').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.o === S.order));
     $('#chips').querySelectorAll('.chip').forEach((x) => { x.classList.toggle('on', x.dataset.s === fs); const n = x.querySelector('span'); if (n) n.textContent = D.logs.filter((l) => logRes(l).v === x.dataset.s).length; });
-    const list = D.logs.filter((l) => (!fs || (fs === 'ex' ? l.act === '交換' : logRes(l).v === fs))
+    const list = D.logs.filter((l) => (!fs || (fs === 'ex' ? logActs(l).includes('交換') : logRes(l).v === fs))
       && (!q || [code(l), room(l), l.trouble, logAct(l), l.note, l.by].join('\n').toLowerCase().includes(q)));
     const groups = {};
     list.forEach((l) => (groups[l.of] ??= []).push(l));
@@ -1733,6 +1783,7 @@ function bindOther(form, fields, cur, done) {
 // o = { onClose, onSaved, setItem(メーカー, 品番) }
 async function logEditor(host, it, logId, o) {
   const items = await db.by('items', 'projectId', it.projectId);
+  let lists = await logLists();
   const old = logId ? items.find((x) => x.id === logId && isLog(x)) : null;
   if (logId && !old) { toast('この履歴は削除されています'); return null; }
   if (!host.isConnected) return null;
@@ -1744,21 +1795,31 @@ async function logEditor(host, it, logId, o) {
     { k: 'toMaker', label: '新しい品のメーカー', options: dev ? DEV_MAKERS : LOCK_MAKERS, other: true, ph2: '例: メーカー名' },
     dev ? { k: 'toModel', label: '新しい型番', models: true, ph2: '例: 本体の銘板に書いてある型番' } : { k: 'toModel', label: '新しい品番', ph: '例: U9LA-1' },
   ];
-  const [fPart, fMaker, fModel] = fields;
+  // 交換の欄 1 つ分。2 つめからは、欄の名前の後ろに _番号 を付ける
+  const nm = (k, i) => (i ? `${k}_${i}` : k), exIds = [0];
+  const exHtml = (i, r) => {
+    const f = fields.slice(0, 3).map((x) => ({ ...x, k: nm(x.k, i) })), v = { [nm('part', i)]: r.part, [nm('toMaker', i)]: r.toMaker, [nm('toModel', i)]: r.toModel, kind: it.kind, maker: r.toMaker, model: r.toModel };
+    if (i) { fields.push(...f); exIds.push(i); }
+    return `<div class="log-ex" data-one="${i}">
+        ${i ? '<div class="fld full log-more"><b>もう 1 か所の交換</b><button type="button" class="btn sm danger" data-l="exdel">この欄を消す</button></div>' : ''}
+        ${fieldHtml(f[0], v)}
+        <label class="fld full"><span>前の品</span><input name="${nm('from', i)}" value="${esc(r.from)}" placeholder="例: MIWA LA" autocomplete="off"></label>
+        ${fieldHtml(f[1], v)}${fieldHtml(f[2], v)}
+        <button type="button" class="btn sm fld full" data-l="apply" hidden></button>
+      </div>`;
+  };
+  const wordBtns = () => listOf(lists, K).map((w) => `<button type="button" class="chip" data-w="${esc(w)}">${esc(w)}</button>`).join('');
+  // 一覧から消した言葉でも、この履歴に書いてあれば出す（見えないまま残らないように）
+  const actBtns = (act) => { const l = listOf(lists, K + 'Act'); return [...l, ...logActs({ act }).filter((w) => !l.includes(w))].map((w) => `<button type="button" class="chip" data-act="${esc(w)}">${esc(w)}</button>`).join(''); };
   const el = document.createElement('div');
   el.className = 'log-edit';
   el.innerHTML = `
     <div class="pane-head"><button type="button" class="btn sm" data-l="back">‹ 戻る</button><b class="pane-title">${esc(it.code || noCode(it))} の履歴</b><button type="button" class="btn sm danger" data-l="del">削除</button></div>
     <section><form class="form" autocomplete="off">
-      <div class="fld full"><span>不具合の内容（押して選ぶ。いくつでも）</span><div class="doorpick" data-words>${LOG_TROUBLES[K].map((w) => `<button type="button" class="chip" data-w="${w}">${w}</button>`).join('')}</div>
+      <div class="fld full"><div class="w-head"><span>不具合の内容（押して選ぶ。いくつでも）</span><button type="button" class="btn sm" data-l="words" data-k="">ボタンを編集</button></div><div class="doorpick" data-words>${wordBtns()}</div>
         <textarea name="trouble" rows="2" placeholder="ほかの内容は、ここに書く">${esc(rec.trouble)}</textarea></div>
-      <div class="fld full"><span>したこと</span><div class="doorpick" data-acts>${LOG_ACTS.map((w) => `<button type="button" class="chip" data-act="${w}">${w}</button>`).join('')}</div><input type="hidden" name="act" value="${esc(rec.act)}"></div>
-      <div class="log-ex" data-ex hidden>
-        ${fieldHtml(fPart, rec)}
-        <label class="fld full"><span>前の品</span><input name="from" value="${esc(rec.from)}" placeholder="例: MIWA LA" autocomplete="off"></label>
-        ${fieldHtml(fMaker, rec)}${dev ? fieldHtml(fModel, { kind: it.kind, maker: rec.toMaker, model: rec.toModel, toModel: rec.toModel }) : fieldHtml(fModel, rec)}
-        <button type="button" class="btn sm fld full" data-l="apply" hidden></button>
-      </div>
+      <div class="fld full"><div class="w-head"><span>したこと（押して選ぶ。いくつでも）</span><button type="button" class="btn sm" data-l="words" data-k="Act">ボタンを編集</button></div><div class="doorpick" data-acts>${actBtns(rec.act)}</div><input type="hidden" name="act" value="${esc(rec.act)}"></div>
+      <div class="log-exs" data-ex hidden>${[rec, ...(Array.isArray(rec.more) ? rec.more : [])].map((r, i) => exHtml(i, r)).join('')}<button type="button" class="btn sm" data-l="exadd">＋ 交換した所を足す</button></div>
       <div class="fld full"><span>今の様子</span><div class="seg seg-3">${LOG_RES.map((x) => `<label style="--c:${x.color}"><input type="radio" name="res" value="${x.v}" ${logRes(rec).v === x.v ? 'checked' : ''}><span>${x.label}</span></label>`).join('')}</div></div>
       <label class="fld full"><span>メモ</span><textarea name="note" rows="2" placeholder="例: ストライクを 2mm 調整。次に出たらケース交換">${esc(rec.note)}</textarea></label>
       <label class="fld"><span>日付</span><input type="date" name="at" value="${esc(rec.at)}"></label>
@@ -1771,15 +1832,18 @@ async function logEditor(host, it, logId, o) {
   host.classList.add('log-open');
   if (host.classList.contains('dpanel')) host.scrollTop = 0; else window.scrollTo(0, 0);
   const form = $('form', el);
-  const read = () => { const fd = new FormData(form); return Object.fromEntries(['at', 'trouble', 'act', 'res', 'part', 'from', 'toMaker', 'toModel', 'note', 'by'].map((k) => [k, String(fd.get(k) ?? '').trim()])); };
+  const EX = ['part', 'from', 'toMaker', 'toModel'], vals = {};   // vals = 「一覧にない」を選んでいる間に使う、その前の値
+  const exOf = (fd, i) => Object.fromEntries(EX.map((k) => { const n = nm(k, i), v = String(fd.get(n) ?? '').trim(); if (v !== '__other') vals[n] = v; return [k, vals[n] || '']; }));
+  const read = () => {
+    const fd = new FormData(form);
+    return { ...Object.fromEntries(['at', 'trouble', 'act', 'res', 'note', 'by'].map((k) => [k, String(fd.get(k) ?? '').trim()])), ...exOf(fd, 0), more: exIds.slice(1).map((i) => exOf(fd, i)).filter((x) => EX.some((k) => x[k])) };
+  };
   let last = read(), timer = null, chain = Promise.resolve();
   // 欄の中身は呼ばれたその時に読む（画面が消えるときにも間に合うように）。書くのは順番に 1 つずつ
   const save = (force) => {
     clearTimeout(timer); timer = null;
     const v = read(), was = last;
-    if (v.toModel === '__other') v.toModel = was.toModel;
-    for (const k of ['part', 'toMaker']) if (v[k] === '__other') v[k] = was[k];
-    const keys = Object.keys(v).filter((k) => v[k] !== was[k]);
+    const keys = Object.keys(v).filter((k) => JSON.stringify(v[k]) !== JSON.stringify(was[k]));
     if (!exists && !force && !(v.trouble || v.act || v.note)) return chain;   // まだ何も書いていない → 残さない
     if (exists && !keys.length) return chain;
     last = v;
@@ -1788,12 +1852,13 @@ async function logEditor(host, it, logId, o) {
     chain = chain.then(async () => {
       const now = Date.now();
       if (first) {
-        await db.put('items', { id, projectId: it.projectId, drawingId: 'log', type: 'memo', log: 1, _hw2: 1, of: it.id, ofCode: it.code || '', ...(dev ? { ofDev: 1 } : {}), x: 0.5, y: 0.5, ...v, createdAt: now, updatedAt: now });
-        await touchProject(it.projectId);
+        await db.put('items', { id, projectId: it.projectId, drawingId: 'log', type: 'memo', log: 1, _hw2: 1, of: it.id, ofCode: it.code || '', ...(dev ? { ofDev: 1 } : {}), x: 0.5, y: 0.5, ...v, more: v.more.length ? v.more : undefined, createdAt: now, updatedAt: now });
+        await putLists(it.projectId, lists, true);
       } else {
         const cur = await db.get('items', id);   // 直した欄だけを書く（その間に届いたほかの人の直しを消さない）
         if (!cur) { toast('この履歴は、ほかの人に削除されました', 4000); return; }
         for (const k of keys) cur[k] = v[k];
+        if (!cur.more?.length) delete cur.more;
         cur.updatedAt = now;
         await db.put('items', cur);
       }
@@ -1802,33 +1867,37 @@ async function logEditor(host, it, logId, o) {
     return chain;
   };
   const sync = () => {
-    const words = logWords({ trouble: form.trouble.value }), act = form.act.value;
+    const words = logWords({ trouble: form.trouble.value }), acts = logActs({ act: form.act.value });
     el.querySelectorAll('[data-w]').forEach((b) => b.classList.toggle('on', words.includes(b.dataset.w)));
-    el.querySelectorAll('[data-act]').forEach((b) => b.classList.toggle('on', act === b.dataset.act));
-    $('[data-ex]', el).hidden = act !== '交換';
-    const v = read(), b = $('[data-l=apply]', el), same = v.toModel === (it.model || '') && (!v.toMaker || v.toMaker === (it.maker || ''));
-    b.hidden = !(LOG_MAIN.includes(v.part) && v.toModel && v.toModel !== '__other');
+    el.querySelectorAll('[data-act]').forEach((b) => b.classList.toggle('on', acts.includes(b.dataset.act)));
+    $('[data-ex]', el).hidden = !acts.includes('交換');
+    const fd = new FormData(form);
+    exIds.forEach((i) => syncApply(exOf(fd, i), $(`[data-one="${i}"] [data-l=apply]`, el)));
+  };
+  const syncApply = (v, b) => {
+    const same = v.toModel === (it.model || '') && (!v.toMaker || v.toMaker === (it.maker || ''));
+    b.hidden = !(LOG_MAIN.includes(v.part) && v.toModel);
     b.disabled = same;
     b.textContent = same ? `✓ ${dev ? '機器' : '扉'}の情報も、この品になっています` : `${dev ? '機器の情報の型番' : '扉の情報の品番'}も、新しい品に変える`;
   };
   // 前の品: 同じ所の前の交換で入れた品。なければ、扉・機器の情報の品番
-  const fillFrom = () => {
-    const part = form.part.value;
-    if (form.from.value && form.from.value !== autoFrom) return;
-    const prev = others.find((x) => x.act === '交換' && x.part === part && logTo(x));
-    autoFrom = prev ? logTo(prev) : LOG_MAIN.includes(part) ? [it.maker, it.model].filter(Boolean).join(' ') : '';
-    form.from.value = autoFrom;
+  const autoFrom = {}, fel = (k, i) => form.elements[nm(k, i)];
+  const fillFrom = (i) => {
+    const part = fel('part', i).value, from = fel('from', i);
+    if (from.value && from.value !== autoFrom[i]) return;
+    const prev = others.flatMap(logExs).find((x) => x.part === part && logTo(x));
+    from.value = autoFrom[i] = prev ? logTo(prev) : LOG_MAIN.includes(part) ? [it.maker, it.model].filter(Boolean).join(' ') : '';
   };
-  let autoFrom = null;
-  const models = () => { if (dev) form.toModel.innerHTML = modelOptions({ kind: it.kind, maker: form.toMaker.value, model: form.toModel.value }); };
+  const models = (i) => { if (dev) fel('toModel', i).innerHTML = modelOptions({ kind: it.kind, maker: fel('toMaker', i).value, model: fel('toModel', i).value }); };
   const changed = (name) => {
-    if (name === 'res') resTouched = true;
-    if (name === 'part') fillFrom();
-    if (name === 'toModel' && dev && !form.toMaker.value && makerOfModel(form.toModel.value)) { setSelect(form.toMaker, makerOfModel(form.toModel.value)); models(); }
-    if (name === 'toMaker') models();
+    const [k, n] = String(name).split('_'), i = +n || 0;
+    if (k === 'res') resTouched = true;
+    if (k === 'part') fillFrom(i);
+    if (k === 'toModel' && dev && !fel('toMaker', i).value && makerOfModel(fel('toModel', i).value)) { setSelect(fel('toMaker', i), makerOfModel(fel('toModel', i).value)); models(i); }
+    if (k === 'toMaker') models(i);
     sync(); save();
   };
-  bindOther(form, fields, (k) => last[k], changed);
+  bindOther(form, fields, (k) => vals[k], changed);
   form.addEventListener('submit', (e) => e.preventDefault());
   form.addEventListener('input', (e) => { if (e.target.value === '__other') return; sync(); clearTimeout(timer); timer = setTimeout(save, 500); });
   form.addEventListener('change', (e) => changed(e.target.name));
@@ -1843,19 +1912,43 @@ async function logEditor(host, it, logId, o) {
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.w) {
-      const w = logWords({ trouble: form.trouble.value }), k = w.indexOf(b.dataset.w);
-      if (k >= 0) w.splice(k, 1); else w.push(b.dataset.w);
-      form.trouble.value = w.join('、');
+      // 手で打った文や改行は、そのまま残す
+      const t = form.trouble.value, w = b.dataset.w;
+      if (logWords({ trouble: t }).includes(w)) {
+        const s = t.split(/([、\n])/), k = s.findIndex((x, n) => n % 2 === 0 && x.trim() === w);
+        s.splice(k ? k - 1 : 0, 2);
+        form.trouble.value = s.join('');
+      } else form.trouble.value = t.trim() ? t.replace(/[、\s]+$/, '') + '、' + w : w;
       changed('trouble');
     } else if (b.dataset.act) {
-      form.act.value = form.act.value === b.dataset.act ? '' : b.dataset.act;
+      // いくつでも選べる。「点検のみ」だけは、ほかと一緒に選べない
+      const w = b.dataset.act, was = logActs({ act: form.act.value }), order = [...el.querySelectorAll('[data-act]')].map((x) => x.dataset.act);
+      const acts = was.includes(w) ? was.filter((x) => x !== w) : w === '点検のみ' ? [w] : [...was.filter((x) => x !== '点検のみ'), w].sort((a, c) => order.indexOf(a) - order.indexOf(c));
+      form.act.value = acts.join('、');
       // 対応を選んだら「対応済み」にしておく（自分で様子を選んだあとは変えない）
-      if (!resTouched) form.res.value = form.act.value && form.act.value !== '点検のみ' ? 'done' : 'open';
-      if (form.act.value === '交換' && !form.part.value) { form.part.value = dev ? '本体' : ''; if (dev) fillFrom(); }
+      if (!resTouched) form.res.value = acts.length && !acts.includes('点検のみ') ? 'done' : 'open';
+      if (w === '交換' && acts.includes(w) && !form.part.value && dev) { form.part.value = '本体'; fillFrom(0); }
       changed('act');
     } else if (b.dataset.l === 'back') close();
-    else if (b.dataset.l === 'apply') {
-      const v = read();
+    else if (b.dataset.l === 'words') {
+      const key = K + b.dataset.k, r = await wordsSheet(`「${b.dataset.k ? 'したこと' : '不具合の内容'}」のボタン（${dev ? '機器' : '扉'}）`, listOf(lists, key), WORD_DEF[key], b.dataset.k ? ACT_LOCK : []);
+      if (!r || JSON.stringify(r) === JSON.stringify(listOf(lists, key))) return;
+      lists = await logLists();
+      lists[key] = { at: Math.max(Date.now(), (lists[key]?.at || 0) + 1), w: r };
+      try { prefs().setItem(WORDS_KEY, JSON.stringify(lists)); } catch { /* 端末に残せなくても、現場には書く */ }
+      await putLists(it.projectId, lists);
+      $('[data-words]', el).innerHTML = wordBtns(); $('[data-acts]', el).innerHTML = actBtns(form.act.value);
+      sync(); toast('ボタンの言葉を変えました');
+    } else if (b.dataset.l === 'exadd') {
+      const i = Math.max(...exIds) + 1;
+      b.insertAdjacentHTML('beforebegin', exHtml(i, {}));
+      sync(); fel('part', i).focus();
+    } else if (b.dataset.l === 'exdel') {
+      const x = b.closest('[data-one]'), i = +x.dataset.one;
+      exIds.splice(exIds.indexOf(i), 1); x.remove();
+      sync(); save();
+    } else if (b.dataset.l === 'apply') {
+      const v = exOf(new FormData(form), +b.closest('[data-one]').dataset.one);
       await o.setItem(v.toMaker || makerOfModel(v.toModel) || it.maker || '', v.toModel);
       sync(); toast(`${dev ? '機器' : '扉'}の情報を ${logTo(v)} に変えました`);
     } else if (b.dataset.l === 'del') {
@@ -2565,8 +2658,8 @@ async function exportCsv(p) {
 
 async function exportLogCsv(p, logs, code, room) {
   const cell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const ex = (l, v) => (l.act === '交換' ? v : '');
-  const rows = logs.map((l) => [logDate(l), code(l), room(l), l.trouble, l.act, ex(l, l.part), ex(l, l.from), ex(l, logTo(l)), logRes(l).label, l.note, l.by]);
+  const ex = (l, f) => { const x = logExs(l).map(f); return x.length > 1 ? x.map((v) => v || '-').join(' / ') : x[0] || ''; };   // 2 か所以上は「/」で区切り、3 つの列の順をそろえる
+  const rows = logs.map((l) => [logDate(l), code(l), room(l), l.trouble, l.act, ex(l, (x) => x.part), ex(l, (x) => x.from), ex(l, logTo), logRes(l).label, l.note, l.by]);
   const csv = '\ufeff' + [['日付', '符号', '室名・場所', '不具合の内容', 'したこと', '交換した所', '前の品', '新しい品', '今の様子', 'メモ', '対応した人'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
   await shareOrDownload(new Blob([csv], { type: 'text/csv' }), `${p.name}_履歴_${dateStamp()}.csv`);
 }
