@@ -113,6 +113,9 @@ async function addPhoto(it, stage, caption, now) {
 
 // ---------- 練習の中身 ----------
 const pdfDone = () => !!sheet()?.querySelector('.sheet-title')?.textContent.startsWith('PDFができました');
+// 報告書の画面で「作るもの」を選び、PDF を作るところまでの道順
+const kind = () => $('.report-form [name=kind]:checked')?.value || 'day';
+const makePdf = (k, name) => (inSheet('.report-form') ? (kind() === k ? tap(inSheet('.report-form .primary'), 'PDFを作成') : tap(inSheet(`.report-form [name=kind][value=${k}]`).closest('label'), name)) : pdfDone() ? closePdf() : menu('報告書・日報を作成'));
 const closePdf = () => ({ el: sheetBtn('キャンセル'), say: '見るときは「プレビュー」。見終わったら「キャンセル」で閉じる' });
 export const LESSONS = [
   { id: 'a', title: '現場を作って、扉を登録する', steps: [
@@ -201,8 +204,8 @@ export const LESSONS = [
     await addPhoto(its[0], 'before', '交換前', now - 7000); await addPhoto(its[0], 'after', '交換後', now - 5000);
     await db.put('items', logRow(its[1], 'seed-log', { at: T.ymd(now), trouble: '扉がこすれる', act: '調整', note: '丁番を締め直した', createdAt: now, updatedAt: now }));
   }), steps: [
-    { t: '報告書 PDF を作る', once: true, d: '右上の「<b>⋯</b>」→「<b>報告書PDFを作成</b>」。表紙・図面・一覧・写真など、入れるものを選んで「<b>PDFを作成</b>」。<br>履歴は、扉ごと・日付ごとのまとめ方と、載せる期間も選べます。<br>「プレビュー」で中身を見られます。', ok: () => pdfDone() && run.form === 'report', g: () => (inSheet('.report-form') ? tap(inSheet('.report-form .primary'), 'PDFを作成') : pdfDone() ? closePdf() : menu('報告書PDFを作成')) },
-    { t: '作業報告書（日報）を作る', once: true, d: '「<b>⋯</b>」→「<b>作業報告書（日報）を作成</b>」。その日に入れた写真と履歴が、自動で集まります。時間や作業した人を足して「<b>PDFを作成</b>」。', ok: () => pdfDone() && run.form === 'day', g: () => (inSheet('.day-form') ? tap(inSheet('.day-form .primary'), 'PDFを作成') : pdfDone() ? closePdf() : menu('作業報告書（日報）を作成')) },
+    { t: '報告書 PDF を作る', once: true, d: '右上の「<b>⋯</b>」→「<b>報告書・日報を作成</b>」。「作るもの」は「<b>現場全体</b>」のまま、表紙・図面・一覧・写真など、入れるものを選んで「<b>PDFを作成</b>」。<br>履歴は、扉ごと・日付ごとのまとめ方と、載せる期間も選べます。<br>「プレビュー」で中身を見られます。', ok: () => pdfDone() && run.form === 'site', g: () => makePdf('site', '現場全体') },
+    { t: '作業報告書（日報）を作る', once: true, d: 'もう一度「<b>⋯</b>」→「<b>報告書・日報を作成</b>」。「作るもの」で「<b>その日の作業（日報）</b>」を選びます。その日に入れた写真と履歴が、自動で集まります。時間や作業した人を足して「<b>PDFを作成</b>」。<br>「両方を 1 つに」を選ぶと、報告書と日報を 1 つの PDF にできます。', ok: () => pdfDone() && run.form === 'day', g: () => makePdf('day', 'その日の作業（日報）') },
     { t: '画面でレポートを見る', once: true, d: '「<b>⋯</b>」→「<b>写真付きレポートを画面で見る</b>」。PDF にしなくても、その場で見せられます。', ok: () => view() === 'r' && $('.report'), g: () => (pdfDone() ? closePdf() : menu('写真付きレポート')) },
   ], end: '提出するものは、全部ここから作れます。<br>同じ「⋯」から、一覧を CSV（Excel）で出したり、現場をバックアップしたりできます。' },
 ];
@@ -286,7 +289,7 @@ async function tick() {
   if (busy) return; busy = true;
   try {
     if (run.dirty) await read();
-    if ($('.report-form')) run.form = 'report'; if ($('.day-form')) run.form = 'day';
+    if ($('.report-form')) run.form = kind();
     const st = run.l.steps;
     let i = st.findIndex((s, n) => { if (s.once && run.past[n]) return false; const ok = s.ok(run.D); if (ok && s.once) run.past[n] = 1; return !ok; }); if (i < 0) i = st.length;
     // 2 回続けて同じで、文字を打ち終わっているときだけ進める（1 文字目で次へ行かないように）

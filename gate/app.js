@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import * as cloud from './cloud.js';
 import { makeReportPdf, NOTICE } from './report-pdf.js';
-import { dayReportDialog } from './day-report.js';
+import { dayPart, dayReport, dayText, DAY_TITLE } from './day-report.js';
 import { goodsText, goodsLines, lockSets, goodsCards, goodsSheet, goodsListSheet, ownGoods, goodsRows } from './goods.js';
 import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote } from './swing.js';
 import { PRACTICE, prefs } from './mode.js';
@@ -14,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.57.0';
-const APP_AT = '202701021235';
+const APP_VER = '0.58.0';
+const APP_AT = '202701021238';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -961,8 +961,7 @@ async function projectMenu(p) {
     ...(!cloud.isConfigured() ? [] : p.cloud
       ? [{ label: `☁ ${cl?.name} のフォルダを開く${cl?.canShare ? '（共有設定）' : ''}`, value: 'odopen' }, { label: '☁ 今すぐ同期', value: 'sync' }, { label: '☁ この端末の写真の容量を空ける', value: 'free' }]
       : [{ label: cloud.providers().length > 1 ? '☁ クラウドに保存' : '☁ OneDrive に保存（チームで共有）', value: 'link' }]),
-    { label: '📄 報告書PDFを作成', value: 'pdf' },
-    { label: '📝 作業報告書（日報）を作成', value: 'day' },
+    { label: '📄 報告書・日報を作成', value: 'pdf' },
     { label: '写真付きレポートを画面で見る', value: 'report' },
     { label: '🔩 使う商品の一覧（現場全体）', value: 'goods' },
     { label: '一覧をCSVで出力', value: 'csv' },
@@ -993,8 +992,7 @@ async function projectMenu(p) {
     }
     route();
   }
-  if (a === 'pdf') reportPdfDialog(p);
-  if (a === 'day') dayReportDialog(p, TOOLS);
+  if (a === 'pdf') reportDialog(p);
   if (a === 'report') go(`#/r/${p.id}`);
   if (a === 'goods') showGoodsList(p.id);
   if (a === 'csv') exportCsv(p);
@@ -2562,23 +2560,29 @@ function reportLogs(sections, allItems, o) {
   return { groups: list, n, all, label, by: o.logBy };
 }
 
-async function reportPdfDialog(p) {
-  const drawings = sortDrawings(await db.by('drawings', 'projectId', p.id));
-  if (!drawings.length) return toast('図面がありません');
-  const allItems = await db.by('items', 'projectId', p.id), hasDev = allItems.some(isDev), hasLog = allItems.some(isLog), hasGoods = allItems.some((i) => isDoor(i) && goodsText(i));
+// 作るもの。現場全体の報告書・その日の作業報告書（日報）・両方を 1 つの PDF に
+const REPORT_KINDS = [['site', '現場全体'], ['day', 'その日の作業<br>（日報）'], ['both', '両方を<br>1 つに']];
+async function reportDialog(p) {
+  const [drawings, allItems, allPhotos] = await Promise.all([db.by('drawings', 'projectId', p.id).then(sortDrawings), db.by('items', 'projectId', p.id), db.by('photos', 'projectId', p.id)]);
+  const hasDev = allItems.some(isDev), hasLog = allItems.some(isLog), hasGoods = allItems.some((i) => isDoor(i) && goodsText(i));
   const key = 'genba.report.' + p.id;
   let saved = {};
   try { saved = JSON.parse(prefs().getItem(key) || '{}'); } catch { /* noop */ }
   const o = {
-    title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true, dev: true, log: true,
+    kind: 'site', title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true, dev: true, log: true,
     perPage: 2, filter: 'all', goods: true, logBy: 'item', logRange: 'all', logFrom: '', logTo: '', drawings: drawings.map((d) => d.id), ...saved,
   };
   // 前に報告書を作ったあとで足した図面は、はじめからチェックを入れておく（known = そのとき現場にあった図面）
   if (Array.isArray(saved.drawings)) { const known = Array.isArray(saved.known) ? saved.known : saved.drawings; o.drawings = [...saved.drawings, ...drawings.map((d) => d.id).filter((id) => !known.includes(id))]; }
+  if (!drawings.length) o.kind = 'day';   // 図面がなければ、日報だけ作れる
+  const day = dayPart(p, TOOLS, allItems, allPhotos);
   const chk = (k, label) => `<label class="check"><input type="checkbox" name="${k}" ${o[k] ? 'checked' : ''}><span>${label}</span></label>`;
   const seg = (k, list) => `<div class="seg" style="grid-template-columns:repeat(${list.length},1fr)">${list.map(([v, t]) => `<label style="--c:var(--accent)"><input type="radio" name="${k}" value="${v}" ${o[k] === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
   const s = openSheet(`<form class="sheet-form report-form">
-    <div class="sheet-title">報告書PDFを作成</div>
+    <div class="sheet-title">報告書・日報を作成</div>
+    <div class="fld full" ${drawings.length ? '' : 'hidden'}><span>作るもの</span>${seg('kind', REPORT_KINDS)}</div>
+    <div class="form-part day-part" data-part="day"><h3>その日の作業（日報）</h3>${day.html}</div>
+    <div class="form-part" data-part="site"><h3>現場全体の報告書</h3>
     <label class="fld full"><span>タイトル</span><input name="title" value="${esc(o.title)}"></label>
     <label class="fld full"><span>作成者（会社名・氏名）</span><input name="author" value="${esc(o.author)}" placeholder="例: 高見興業株式会社"></label>
     <div class="fld full"><span>入れる内容</span><div class="checks">
@@ -2587,6 +2591,7 @@ async function reportPdfDialog(p) {
     ${hasLog ? `<div class="fld full log-opts" data-logopts><span>履歴のまとめ方</span>${seg('logBy', hasDev ? [['item', '扉・機器ごと'], LOG_BY[1]] : LOG_BY)}
       <span>載せる履歴</span>${seg('logRange', LOG_RANGE)}
       <div class="log-term" data-term><input type="date" name="logFrom" value="${esc(o.logFrom)}" aria-label="いつから"><b>〜</b><input type="date" name="logTo" value="${esc(o.logTo)}" aria-label="いつまで"></div>
+      <button type="button" class="btn sm" data-sameday>日報の作業日と同じ日にする</button>
       <small data-logn></small></div>` : ''}
     <div class="row2">
       <label class="fld"><span>詳細の配置</span><select name="perPage">
@@ -2597,14 +2602,17 @@ async function reportPdfDialog(p) {
     </div>
     <div class="fld full"><span>図面（フロア）※ 並び順は図面一覧の「⋯」で変更</span><div class="checks">
       ${drawings.map((d) => `<label class="check"><input type="checkbox" name="d" value="${esc(d.id)}" ${o.drawings.includes(d.id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`).join('')}
-    </div></div>
+    </div></div></div>
     <div class="row"><button type="button" class="btn" data-cancel>キャンセル</button><button class="btn primary">PDFを作成</button></div>
   </form>`);
   const form = $('form', s.el);
-  s.el.addEventListener('click', (e) => { if (e.target === s.el || e.target.closest('[data-cancel]')) s.close(); });
+  day.mount($('[data-part=day]', form));
+  let dayShown = false;   // 日報の欄を一度でも開いたら、書きかけを残す
+  s.el.addEventListener('click', (e) => { if (e.target === s.el || e.target.closest('[data-cancel]')) { if (dayShown) day.keep(); s.close(); } });
   const read = () => {
     const fd = new FormData(form);
     return {
+      kind: String(fd.get('kind') || o.kind),
       title: String(fd.get('title') || '').trim() || '建具調査報告書',
       author: String(fd.get('author') || '').trim(),
       cover: fd.has('cover'), plan: fd.has('plan'), list: fd.has('list'), detail: fd.has('detail'), photos: fd.has('photos'), dev: hasDev ? fd.has('dev') : o.dev, log: hasLog ? fd.has('log') : o.log, goods: hasGoods ? fd.has('goods') : o.goods,
@@ -2615,20 +2623,32 @@ async function reportPdfDialog(p) {
   // 履歴の載せ方は「不具合・交換の履歴」を入れるときだけ出す。何件載るかを、選ぶたびに数え直す
   const showLogs = () => {
     const box = $('[data-logopts]', form); if (!box) return;
-    const r = read(); box.hidden = !r.log; $('[data-term]', box).hidden = r.logRange !== 'term';
+    const r = read(); box.hidden = !r.log; $('[data-term]', box).hidden = r.logRange !== 'term'; $('[data-sameday]', box).hidden = r.logRange !== 'term' || r.kind !== 'both';
     const { n, all } = reportLogs(reportSections(drawings, allItems, r), allItems, r);
     $('[data-logn]', box).textContent = (r.logRange === 'term' ? '空けておくと、はじめから・最新までになります。' : r.logRange === 'last' ? `${hasDev ? '扉・機器' : '扉'}ごとに、いちばん新しい 1 件を載せます。` : '')
       + (!n ? '載る履歴はありません（履歴のページは作りません）。' : n === all ? `全部の ${n} 件が載ります。` : `${all} 件のうち ${n} 件が載ります。`);
   };
-  form.addEventListener('input', showLogs); form.addEventListener('change', showLogs);
-  showLogs();
+  // 選んだものの欄だけを出す。見出しは、両方のときだけ
+  const showKind = () => {
+    const k = read().kind;
+    for (const el of form.querySelectorAll('[data-part]')) { el.hidden = k !== 'both' && k !== el.dataset.part; $('h3', el).hidden = k !== 'both'; }
+    form.elements.author.placeholder = k === 'both' ? '空けておくと、日報の会社名・作業した人が入ります' : '例: 高見興業株式会社';
+    if (k !== 'site') dayShown = true;
+  };
+  const showAll = () => { showKind(); showLogs(); };
+  form.addEventListener('input', showAll); form.addEventListener('change', showAll);
+  $('[data-sameday]', form)?.addEventListener('click', () => { form.elements.logFrom.value = form.elements.logTo.value = day.day(); showLogs(); });
+  showAll();
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const opts = read();
-    if (!opts.drawings.length) return toast('図面を1つ以上選んでください');
-    try { prefs().setItem(key, JSON.stringify({ ...opts, known: drawings.map((d) => d.id) })); } catch { /* noop */ }
+    if (opts.kind !== 'day' && !opts.drawings.length) return toast('図面を1つ以上選んでください');
+    const d = opts.kind === 'site' ? null : day.pick();
+    if (opts.kind !== 'site' && !d) return toast('日報に入れる扉を選ぶか、「そのほかの報告」を書いてください', 4000);
+    if (opts.kind === 'site' && dayShown) day.keep();
+    if (drawings.length) try { prefs().setItem(key, JSON.stringify({ ...opts, known: drawings.map((d) => d.id) })); } catch { /* noop */ }
     s.close();
-    await buildReportPdf(p, drawings, opts);
+    await buildReportPdf(p, drawings, opts, d);
   });
 }
 
@@ -2647,7 +2667,10 @@ async function pdfDone(blob, name, pageCount, small) {
   if (a === 'share') shareOrDownload(blob, name);
 }
 
-async function buildReportPdf(p, drawings, opts) {
+// dayO = 日報に入れるもの（dayPart の pick）。なければ現場全体の報告書だけ
+async function buildReportPdf(p, drawings, opts, dayO) {
+  if (opts.kind === 'day') opts = { ...opts, title: DAY_TITLE, cover: false, log: false, goods: false, drawings: [] };
+  else if (dayO && !opts.author) opts = { ...opts, author: [dayO.org, dayO.who].filter(Boolean).join('　') };
   const filter = REPORT_FILTERS.find((f) => f.v === opts.filter) || REPORT_FILTERS[0];
   const [allItems, photos] = await Promise.all([db.by('items', 'projectId', p.id), db.by('photos', 'projectId', p.id)]);
   const pcs = {};
@@ -2662,9 +2685,10 @@ async function buildReportPdf(p, drawings, opts) {
   let small = 0;   // 元の写真を取ってこられず、小さい見本で入れた枚数
   try {
     toast('PDFを作成中…', 0);
+    const dayPages = dayO ? await dayReport(p, TOOLS, dayO, () => small++) : [];
     const { blob, pageCount } = await makeReportPdf({
-      ...opts, project: p, sections, logs, goods, date,
-      footer: `${p.name}　${opts.title}　${date}${opts.author ? '　' + opts.author : ''}`,
+      ...opts, project: p, sections, logs, goods, date, dayPages,
+      footer: opts.kind === 'day' ? `${p.name}　${DAY_TITLE}　${dayText(dayO.day)}` : `${p.name}　${opts.title}　${date}${opts.author ? '　' + opts.author : ''}`,
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
       STATUSES, statusOf, newWord, newBsText, isDev, isMemo, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMark, loadImageFromBlob,
@@ -2672,7 +2696,7 @@ async function buildReportPdf(p, drawings, opts) {
       phStageLabel,
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
     toast('', 1);
-    const name = `${p.name}_${opts.title}_${dateStamp()}.pdf`;
+    const name = `${p.name}_${opts.title}_${opts.kind === 'day' ? dayO.day.replace(/-/g, '') : dateStamp()}.pdf`;
     await pdfDone(blob, name, pageCount, small);
   } catch (e) {
     console.error(e);

@@ -562,13 +562,15 @@ function buildPdf(pages, title) {
 // ------------------------------------------------------------
 // 公開関数
 // o = { project, sections: [{ d, its（扉）, devs（機器）, memos（写真を付けたメモ）, siblings, extra（メモ・文字）}], title, author, date, footer,
-//       logs（履歴 { by: 'item'|'day', n, label, groups: [{ head, sub, rows: [{ date, code, room, trouble, act, res }] }] } か null）, cover, plan, list, detail, perPage(1|2), photos(bool), filterLabel }
+//       logs（履歴 { by: 'item'|'day', n, label, groups: [{ head, sub, rows: [{ date, code, room, trouble, act, res }] }] } か null）, cover, plan, list, detail, perPage(1|2), photos(bool), filterLabel,
+//       dayPages（日報のページ。day-report.js の dayReport） }
 // deps = { STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, loadImageFromBlob, photosOf(itemId) }
 // ------------------------------------------------------------
 export async function makeReportPdf(o, deps, onProgress = () => {}) {
   const L = DETAIL[o.perPage] || DETAIL[2];
   const plan = [];
   if (o.cover) layoutCover(o, deps).forEach((tables, i) => plan.push({ type: i ? 'cover2' : 'cover', tables }));
+  plan.push(...(o.dayPages || []));   // 作業報告書（日報）。表紙のすぐあと
   for (const sec of o.sections) {
     if (o.plan) plan.push({ type: 'plan', sec });
     if (o.list && sec.its.length) {
@@ -602,6 +604,11 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
     } else if (p.type === 'cover2') {
       drawCoverTables(pg, p.tables, TOP);
       frame(pg, { title: '集計（続き）', ...meta });
+    } else if (p.type === 'day') {   // 見出しはページの中にあるので、下の文字だけ
+      await p.draw(pg);
+      pg.ctx.font = font(7.5); pg.ctx.fillStyle = '#777';
+      pg.ctx.fillText(fitText(pg.ctx, o.footer, pg.w - 2 * M - 50), M, pg.h - M + 4);
+      pg.ctx.textAlign = 'right'; pg.ctx.fillText(`${i + 1} / ${plan.length}`, pg.w - M, pg.h - M + 4); pg.ctx.textAlign = 'left';
     } else if (p.type === 'plan') {
       const dn = p.sec.devs?.length || 0;
       await drawPlan(pg, p.sec.d, [...p.sec.its, ...(p.sec.devs || [])], deps, p.sec.extra);
@@ -636,4 +643,4 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
   return { blob: buildPdf(pages, `${o.project.name} ${o.title}`), pageCount: pages.length };
 }
 
-export { A4, M, font, newPage, fitText, wrap, line, pill, drawContain, buildPdf };
+export { A4, M, font, fitText, wrap, line, pill, drawContain };

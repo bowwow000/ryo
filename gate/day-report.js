@@ -1,14 +1,15 @@
 // 作業報告書（日報）: 日付を選ぶと、その日に入れた履歴と写真を 1 つの PDF にまとめる。
+// 画面は app.js の reportDialog の一部（dayPart）、ページは report-pdf.js の makeReportPdf に渡す（dayReport）。
 // 入力（時間・作業した人・そのほかの報告など）は、この端末にだけ残す（同期はしない）。
 // 写真の日付は createdAt（GATE に入れた日）。撮った日ではない。
 import * as db from './db.js';
 import { prefs } from './mode.js';
-import { A4, M, font, newPage, fitText, wrap, line, pill, drawContain, buildPdf } from './report-pdf.js';
+import { A4, M, font, fitText, wrap, line, pill, drawContain } from './report-pdf.js';
 
-const TITLE = '作業報告書';
+export const DAY_TITLE = '作業報告書';
 const WEEK = '日月火水木金土';
 const dayDate = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
-const dayText = (s) => { const d = dayDate(s); return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）`; };
+export const dayText = (s) => { const d = dayDate(s); return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）`; };
 const dayShort = (s) => { const d = dayDate(s); return `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）`; };
 
 const load = (k) => { try { return JSON.parse(prefs().getItem(k) || '{}') || {}; } catch { return {}; } };
@@ -54,25 +55,21 @@ function draftWork(it, x) {
   return `錠を取り付け：${to}`;   // 交換か追加かを選んでいない扉は、決めつけない
 }
 
-export async function dayReportDialog(p, x) {
+// 画面の、日報の欄。{ html, mount(el), day(), keep(), pick() }
+export function dayPart(p, x, items, photos) {
   const { esc } = x;
-  const [items, photos] = await Promise.all([db.by('items', 'projectId', p.id), db.by('photos', 'projectId', p.id)]);
   const days = daysOf(items, photos, x), today = x.ymd(Date.now());
   const key = `genba.day.${p.id}`, all = load(key), who = load('genba.day.who');
   all.days ??= {};
-  let day = days.includes(today) || !days.length ? today : days[0], list = [];
-  const s = x.openSheet(`<form class="sheet-form day-form">
-    <div class="sheet-title">作業報告書（日報）</div>
-    <label class="fld full"><span>作業日</span><input type="date" name="day" value="${day}" required></label>
+  let day = days.includes(today) || !days.length ? today : days[0], list = [], form, root, box;
+  const html = `<label class="fld full"><span>作業日</span><input type="date" name="day" value="${day}"></label>
     ${days.length ? `<div class="chips day-chips">${days.slice(0, 8).map((d) => `<button type="button" class="chip" data-day="${d}">${dayShort(d)}</button>`).join('')}</div>` : ''}
     <div class="row2"><label class="fld"><span>始めた時間</span><input type="time" name="from"></label>
       <label class="fld"><span>終わった時間</span><input type="time" name="to"></label></div>
     <label class="fld full"><span>会社名</span><input name="org" value="${esc(who.org || '')}" autocomplete="off"></label>
     <label class="fld full"><span>作業した人</span><input name="who" value="${esc(who.who || '')}" autocomplete="off"></label>
     <div class="fld full"><span>この日に記録した扉・機器</span><div class="day-list" data-list></div><small class="day-hint">履歴は「日付」の欄の日、写真は GATE に入れた日（撮った日ではありません）で選んでいます</small></div>
-    <label class="fld full"><span>そのほかの報告</span><textarea name="other" rows="3" placeholder="例: 次回、2F の調査をします"></textarea></label>
-    <div class="row"><button type="button" class="btn" data-cancel>キャンセル</button><button class="btn primary">PDFを作成</button></div></form>`);
-  const form = s.el.querySelector('form'), box = form.querySelector('[data-list]');
+    <label class="fld full"><span>そのほかの報告</span><textarea name="other" rows="3" placeholder="例: 次回、2F の調査をします"></textarea></label>`;
 
   const keep = () => {
     const f = form.elements;
@@ -94,7 +91,7 @@ export async function dayReportDialog(p, x) {
     const v = all.days[day] || {}, f = form.elements;
     if (v.v !== 2) { delete v.on; for (const k of Object.keys(v.work || {})) if (!v.work[k]) delete v.work[k]; }   // 前の版が残したもの: 自分で変えた所かどうかわからない
     f.from.value = v.from ?? all.from ?? ''; f.to.value = v.to ?? all.to ?? ''; f.other.value = v.other || '';
-    form.querySelectorAll('[data-day]').forEach((b) => b.classList.toggle('on', b.dataset.day === day));
+    root.querySelectorAll('[data-day]').forEach((b) => b.classList.toggle('on', b.dataset.day === day));
     list = collect(day, items, photos, x);
     box.innerHTML = list.length ? list.map((e) => {
       const sub = e.edit ? '情報を直しただけ' : [e.logs.length && `履歴 ${e.logs.length} 件`, e.photos.length && `写真 ${e.photos.length} 枚`].filter(Boolean).join('・');
@@ -102,66 +99,48 @@ export async function dayReportDialog(p, x) {
         ${e.logs.length ? '' : `<input data-work value="${esc(v.work?.[e.id] ?? draftWork(e.it, x))}" placeholder="したこと（例: 錠ケースを取り付け）" aria-label="${esc(nameOf(e, x))} でしたこと" autocomplete="off">`}</div>`;
     }).join('') : '<div class="day-none">この日の記録はありません。日付を変えるか、下の「そのほかの報告」だけでも作れます。</div>';
   };
-  const setDay = (d) => { if (!d || d === day) return; keep(); day = d; form.elements.day.value = d; show(); };
-  show();
-  form.elements.day.addEventListener('change', (e) => setDay(e.target.value));
-  form.addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) setDay(b.dataset.day); });
-  s.el.addEventListener('click', (e) => { if (e.target === s.el || e.target.closest('[data-cancel]')) { keep(); s.close(); } });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const v = keep(), use = list.filter((x2) => v.on[x2.id]);
-    if (!use.length && !v.other.trim()) return x.toast('入れる扉を選ぶか、「そのほかの報告」を書いてください', 4000);
-    s.close();
-    await build(p, x, { day, use, v, items, org: form.elements.org.value.trim(), who: form.elements.who.value.trim() });
-  });
+  const setDay = (d) => { if (!d) form.elements.day.value = day; if (!d || d === day) return; keep(); day = d; form.elements.day.value = d; show(); };
+  const mount = (el) => {
+    root = el; form = el.closest('form'); box = el.querySelector('[data-list]');
+    show();
+    form.elements.day.addEventListener('change', (e) => setDay(e.target.value));
+    root.addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) setDay(b.dataset.day); });
+  };
+  // PDF に入れるもの。何もなければ null
+  const pick = () => {
+    const v = keep(), use = list.filter((e) => v.on[e.id]);
+    return use.length || v.other.trim() ? { day, use, v, org: form.elements.org.value.trim(), who: form.elements.who.value.trim() } : null;
+  };
+  return { html, mount, keep, pick, day: () => day };
 }
 
 // ---------- PDF ----------
 const W = A4.w - 2 * M, PAD = 8, PH = 104, CELL = (W - PAD * 2 - 6 * 3) / 4, LH = 13.5, BOTTOM = A4.h - M - 14;
 
-async function build(p, x, o) {
-  let small = 0;
-  try {
-    x.toast('PDFを作成中…', 0);
-    // 扉ごとのまとまり: 履歴は 1 件ずつ、その日の写真は扉ごとに 1 つ
-    const blocks = [];
-    for (const e of o.use) {
-      const name = nameOf(e, x);
-      for (const l of e.logs) {
-        const ph = x.sortPhotos(await db.by('photos', 'itemId', l.id));
-        blocks.push({ name, tag: x.logRes(l), photos: ph, stage: (q) => (q.stage === 'after' ? '対応後' : '対応前'),
-          text: [['不具合', l.trouble], ['したこと', x.logAct(l)], ['メモ', l.note], ['対応した人', l.by && l.by !== o.who ? l.by : '']] });
-      }
-      const work = (o.v.work[e.id] || '').trim();
-      if (e.photos.length || !e.logs.length) {
-        const memo = x.isMemo(e.it);
-        blocks.push({ name, tag: x.isWork(e.it) ? x.statusOf(e.it.status) : null, photos: e.photos, stage: (q) => (memo ? '' : x.phStageLabel(q)),
-          text: [['したこと', work], ['メモ', memo ? e.it.note : '']] });
-      }
+// 日報のページ。[{ type: 'day', draw(pg) }] を makeReportPdf に渡す。onSmall = 元の写真を取ってこられなかったとき
+export async function dayReport(p, x, o, onSmall) {
+  // 扉ごとのまとまり: 履歴は 1 件ずつ、その日の写真は扉ごとに 1 つ
+  const blocks = [];
+  for (const e of o.use) {
+    const name = nameOf(e, x);
+    for (const l of e.logs) {
+      const ph = x.sortPhotos(await db.by('photos', 'itemId', l.id));
+      blocks.push({ name, tag: x.logRes(l), photos: ph, stage: (q) => (q.stage === 'after' ? '対応後' : '対応前'),
+        text: [['不具合', l.trouble], ['したこと', x.logAct(l)], ['メモ', l.note], ['対応した人', l.by && l.by !== o.who ? l.by : '']] });
     }
-    const time = [o.v.from, o.v.to].some(Boolean) ? `${o.v.from}〜${o.v.to}` : '';
-    const pages = layout({ project: p, blocks, other: o.v.other.trim(), head: [
-      ['現場名', p.name], ['住所・メモ', p.address], ['作業日時', [dayText(o.day), time].filter(Boolean).join('　')], ['作業者', [o.org, o.who].filter(Boolean).join('　')],
-    ].filter(([, v]) => v) });
-    const out = [], footer = `${p.name}　${TITLE}　${dayText(o.day)}`;
-    for (let i = 0; i < pages.length; i++) {
-      x.toast(`PDFを作成中… ${i + 1} / ${pages.length} ページ`, 0);
-      const pg = newPage(false);
-      for (const d of pages[i]) await d(pg.ctx, async (ph) => { const r = await x.photoFor(ph); if (r.small) small++; return x.loadImageFromBlob(r.blob); });
-      pg.ctx.font = font(7.5); pg.ctx.fillStyle = '#777';
-      pg.ctx.fillText(fitText(pg.ctx, footer, W - 50), M, A4.h - M + 4);
-      pg.ctx.textAlign = 'right'; pg.ctx.fillText(`${i + 1} / ${pages.length}`, A4.w - M, A4.h - M + 4);
-      const blob = await new Promise((res, rej) => pg.c.toBlob((b) => (b ? res(b) : rej(new Error('ページの画像化に失敗しました'))), 'image/jpeg', 0.88));
-      out.push({ bytes: new Uint8Array(await blob.arrayBuffer()), wPx: pg.c.width, hPx: pg.c.height, wPt: pg.w, hPt: pg.h });
-      pg.c.width = pg.c.height = 0;
-      await new Promise((r) => setTimeout(r, 0));
+    const work = (o.v.work[e.id] || '').trim();
+    if (e.photos.length || !e.logs.length) {
+      const memo = x.isMemo(e.it);
+      blocks.push({ name, tag: x.isWork(e.it) ? x.statusOf(e.it.status) : null, photos: e.photos, stage: (q) => (memo ? '' : x.phStageLabel(q)),
+        text: [['したこと', work], ['メモ', memo ? e.it.note : '']] });
     }
-    x.toast('', 1);
-    await x.pdfDone(buildPdf(out, `${p.name} ${TITLE}`), `${p.name}_${TITLE}_${o.day.replace(/-/g, '')}.pdf`, out.length, small);
-  } catch (e) {
-    console.error(e);
-    x.toast(`PDFを作成できませんでした: ${e.message}`, 6000);
   }
+  const time = [o.v.from, o.v.to].some(Boolean) ? `${o.v.from}〜${o.v.to}` : '';
+  const pages = layout({ project: p, blocks, other: o.v.other.trim(), head: [
+    ['現場名', p.name], ['住所・メモ', p.address], ['作業日時', [dayText(o.day), time].filter(Boolean).join('　')], ['作業者', [o.org, o.who].filter(Boolean).join('　')],
+  ].filter(([, v]) => v) });
+  const img = async (ph) => { const r = await x.photoFor(ph); if (r.small) onSmall(); return x.loadImageFromBlob(r.blob); };
+  return pages.map((fns) => ({ type: 'day', draw: async (pg) => { for (const d of fns) await d(pg.ctx, img); } }));
 }
 
 // 描く手順をページごとに分ける。写真は描くときに 1 枚ずつ開く（枚数が多くても重くならないように）
@@ -172,7 +151,7 @@ function layout({ blocks, other, head }) {
   const put = (fn) => pages[pages.length - 1].push(fn);
   const feed = () => { pages.push([]); y = M; };
 
-  put((c) => { c.font = font(20, true); c.fillStyle = '#111'; c.textAlign = 'center'; c.fillText(TITLE, A4.w / 2, M + 4); c.textAlign = 'left'; });
+  put((c) => { c.font = font(20, true); c.fillStyle = '#111'; c.textAlign = 'center'; c.fillText(DAY_TITLE, A4.w / 2, M + 4); c.textAlign = 'left'; });
   y += 38;
   for (const [k, v] of head) {
     m.font = font(10);
