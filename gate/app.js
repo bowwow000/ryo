@@ -14,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.58.1';
-const APP_AT = '202701021242';
+const APP_VER = '0.58.2';
+const APP_AT = '202701021244';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -1550,6 +1550,8 @@ async function viewDrawing(id, q, stale) {
       renderPins();
     },
     onTap: (nx, ny) => {
+      // 枠が出ているときに図面の何もない所（図面の外の灰色も）を押したら、枠を閉じる。場所を決めている間は、そちらが先
+      if (pane && !moveId && !addMode) { closePane(); return false; }
       if (nx < 0 || ny < 0 || nx > 1 || ny > 1) return false;
       if (moveId) {
         (async () => {
