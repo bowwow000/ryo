@@ -85,7 +85,7 @@ python3 tools/edition/build.py          # 両方 → /tmp/lsc-edition/2d・3d（
 
 画像がたくさんできるので、リポジトリの中では動かさない（`all.sh` は自分で作業用のフォルダに写す）。
 
-### `cad/` — 2D・3D（公開中の PDF と同じもの。2D は Ver. 0.63.0、3D は 0.36.0 の画面）
+### `cad/` — 2D・3D（公開中の PDF と同じもの。2D は Ver. 0.75.4、3D は 0.40.4 の画面）
 
 ```
 bash tools/manual/cad/all.sh         # 画面を撮って PDF を作る（1 分ほど）→ /tmp/lsc-manual/2d.pdf・3d.pdf

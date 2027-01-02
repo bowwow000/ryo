@@ -93,9 +93,9 @@ async function mockGraph(ctx) {
     const lg = (id, of, o) => ({ id, type: 'memo', log: 1, _hw2: 1, projectId: pid, drawingId: 'log', of: 'i_' + of, ofCode: of, x: 0.5, y: 0.5, by: '', note: '', createdAt: old, updatedAt: old, ...o });
     const [d1, d2] = ds; d1.name = '1F 平面図'; d2.name = '2F 平面図'; await db.put('drawings', d1); await db.put('drawings', d2);
     await db.putMany('items', [
-      mk(d1, '1F-1', 0.19, 0.465, { swing: 'k-lo', goods: [good('g1', 'caseLA', 'MIWA', 'LA ケース（レバーハンドル錠）', 1, '64', 'シルバー'), good('g2', '', '', 'MIWA レバーハンドル', 1, '', 'シルバー')], room: '事務室', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', otherHw: 'レバーハンドル', bs: '64', newLock: 'MIWA LA', newBs: '64', newNote: 'U9LA-1 シルバー', status: 'done', note: '既存錠前を交換済み' }),
-      mk(d1, '1F-2', 0.45, 0.465, { swing: 'k-ro', goods: [good('g3', 'caseLA', 'MIWA', 'LA ケース（レバーハンドル錠）', 1, '64', 'シルバー')], room: '会議室', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', bs: '64', status: 'done' }),
-      mk(d1, '1F-3', 0.69, 0.465, { swing: 'k-li', newSwing: 'k-ri', goods: [good('g4', 'caseLA', 'MIWA', 'LA ケース（レバーハンドル錠）', 1, '51', 'シルバー')], room: '応接室', w: '850', h: '2000', t: '36', maker: 'GOAL', model: 'LX', bs: '51', newLock: 'MIWA LA', newBs: '51', status: 'wip', note: 'ストライク調整中' }),
+      mk(d1, '1F-1', 0.19, 0.465, { swing: 'k-lo', goods: [good('g1', 'caseLA', 'MIWA', 'LA ケース（レバーハンドル錠）', 1, '64', 'シルバー'), good('g2', '', '', 'MIWA レバーハンドル', 1, '', 'シルバー')], room: '事務室', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', otherHw: 'レバーハンドル', bs: '64', newWork: '交換', newLock: 'MIWA LA', newBs: '64', newNote: 'U9LA-1 シルバー', status: 'done', note: '既存錠前を交換済み' }),
+      mk(d1, '1F-2', 0.45, 0.465, { swing: 'k-ro', goods: [good('g3', 'caseLA', 'MIWA', 'LA ケース（レバーハンドル錠）', 1, '64', 'シルバー')], room: '会議室', w: '900', h: '2000', t: '40', maker: 'MIWA', model: 'LA', bs: '64', newWork: '追加', newLock: 'MIWA AL4M', newBs: '64', newNote: '電気錠を足す', status: 'done' }),
+      mk(d1, '1F-3', 0.69, 0.465, { swing: 'k-li', newSwing: 'k-ri', goods: [good('g4', 'caseLA', 'MIWA', 'LA ケース（レバーハンドル錠）', 1, '51', 'シルバー')], room: '応接室', w: '850', h: '2000', t: '36', maker: 'GOAL', model: 'LX', bs: '51', newWork: '交換', newLock: 'MIWA LA', newBs: '51', status: 'wip', note: 'ストライク調整中' }),
       mk(d1, '1F-4', 0.87, 0.465, { swing: 'k-ro', room: '倉庫', w: '800', h: '2000', t: '40', fire: '防火設備', maker: 'MIWA', model: 'DA', status: 'ng', note: 'ドアクローザー油漏れ\n交換が必要', showNote: '1' }),
       mk(d1, '1F-5', 0.14, 0.6, { room: '階段', fire: '特定防火設備', w: '900', h: '2000', t: '45', maker: 'MIWA', model: 'LH', otherHw: 'ドアクローザー' }),
       mk(d1, '1F-6', 0.66, 0.6, { room: 'WC(男)', w: '750', h: '2000', t: '36', otherHw: '表示錠' }),
@@ -116,6 +116,7 @@ async function mockGraph(ctx) {
     await ph('ph_b', 'i_1F-1', '_manual_ph4.jpg', '錠・レバー', 'before');
     await ph('ph_e', 'i_1F-1', '_manual_ph3.jpg', '交換後', 'after');
     await ph('ph_c', 'i_1F-4', '_manual_ph2.jpg', '正面');
+    await ph('ph_m', 'm_1', '_manual_ph2.jpg', '搬入口', 'other');
     await ph('ph_d', 'i_1F-3', '_manual_ph3.jpg', '正面');
     // △△マンションは OneDrive に保存済みにしておく
     const o = await db.get('projects', 'p_other'); o.cloud = { provider: 'onedrive', driveId: 'x', folderId: 'fo', sub: {}, webUrl: '' }; await db.putRaw('projects', o);
@@ -130,7 +131,7 @@ async function mockGraph(ctx) {
   await pg.click('.sheet-btn.cancel');
   const btns = await pg.$$('#actions button');
   for (const x of btns) if ((await x.textContent()) === '☁') { await x.click(); break; }
-  await shot('21_cloudpick', [['.sheet-btn:has-text("OneDrive")', 2, 'in'], ['.sheet-btn:has-text("Google")', 3, 'in']]);
+  await shot('21_cloudpick', [['.sheet-btn:has-text("OneDrive")', 2, 'in'], ['.sheet-btn:has-text("Google")', 3, 'in'], ['.sheet-btn:has-text("Dropbox")', 4, 'in']]);
   await pg.click('.sheet-btn:has-text("OneDrive")');
   await shot('21_cloudmenu', [['.sheet-btn:has-text("今すぐ同期")', 1, 'in'], ['.sheet-btn:has-text("OneDrive の現場を開く")', 2, 'in'], ['.sheet-btn:has-text("共有リンク")', 3, 'in'], ['.sheet-btn:has-text("ほかの保存先")', 4, 'in'], ['.sheet-btn:has-text("ログアウト")', 5, 'in']]);
   await pg.click('.sheet-btn.cancel');
@@ -165,7 +166,7 @@ async function mockGraph(ctx) {
   await panelTo('[name=code]');
   await shot('07_pinfo', [['#dpanel [name=code]', 1, 'l'], ['#dpanel [name=room]', 2, 'l'], ['#dpanel [name=openType]', 3, 'l'], ['#dpanel [data-swing=swing]', 4, 'l'], ['#dpanel [name=w]', 5, 'l'], ['#dpanel [name=maker]', 6, 'l']]);
   await panelTo('[name=maker]');
-  await shot('07b_pinfo2', [['#dpanel [name=maker]', 6, 'l'], ['#dpanel [name=model]', 7, 'ir'], ['#dpanel [name=bs]', 8, 'ir'], ['#dpanel [name=newLock]', 9, 'l'], ['#dpanel [name=newBs]', 10, 'r'], ['#dpanel [data-swing=newSwing]', 11, 'l'], ['#dpanel [name=newNote]', 12, 'l']]);
+  await shot('07b_pinfo2', [['#dpanel [name=maker]', 6, 'l'], ['#dpanel [name=model]', 7, 'ir'], ['#dpanel [name=bs]', 8, 'ir'], ['#dpanel [name=newWork] >> nth=0', 9, 'l'], ['#dpanel [name=newLock]', 10, 'l'], ['#dpanel [data-swing=newSwing]', 11, 'l'], ['#dpanel [name=newNote]', 12, 'l']]);
   await panelTo('[data-goods]');
   await shot('31_goods', [['#dpanel .g-card >> nth=0', 1, 'l'], ['#dpanel [data-good=""]', 2, 'l'], ['#dpanel [data-goodslist]', 3, 'a']]);
   await pg.click('#dpanel [data-good=""]'); await pg.waitForSelector('.g-sheet [data-rows] .g-card');
@@ -185,7 +186,15 @@ async function mockGraph(ctx) {
   await pg.click('.sheet-btn.cancel'); await pg.waitForTimeout(300);
   await pg.click('#dpanel [data-a=close]');
 
-  // 開く向き: 変更後も選ぶ扉
+  // 錠の工事: 追加と交換
+  for (const [id, n] of [['i_1F-2', '40_work'], ['i_1F-1', '40b_work']]) {
+    await pg.click(`.pin[data-id="${id}"] span`); await pg.waitForSelector('#dpanel .form'); await pg.waitForTimeout(400);
+    await panelTo('[name=maker]');
+    await shot(n, [['#dpanel [name=newWork] >> nth=0', 1, 'l'], ['#dpanel [name=maker]', 2, 'l'], ['#dpanel [name=newLock]', 3, 'l'], ['#dpanel [name=newBs]', 4, 'ir']]);
+    await pg.click('#dpanel [data-a=close]');
+  }
+
+  // 開く向き: 施工後も選ぶ扉
   await pg.click('.pin[data-id="i_1F-3"] span'); await pg.waitForSelector('#dpanel .form'); await pg.waitForTimeout(400);
   await pg.click('#dpanel [data-swing=swing] [data-swopen]'); await panelTo('[name=openType]');
   await shot('34_swing', [['#dpanel [name=openType]', 1, 'l'], ['#dpanel [data-swing=swing] .swing.on', 2, 'l']]);
