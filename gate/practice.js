@@ -45,7 +45,7 @@ const toPane = (it, log) => {
   if (!open) {
     const r = toPlan() || moving(); if (r) return r;
     const p = $(`.pin[data-id="${it.id}"]`), name = it.code || it.kind || '印';
-    return p ? { el: p, pin: true, say: `図面の「${name}」を押す` } : { el: $('#chips'), say: `「${name}」が隠れています。下の色のボタンを押して出す` };
+    return { el: p, pin: true, say: `図面の「${name}」を押す` };
   }
   const e = $('.log-edit'); return e && !log ? tap([...e.querySelectorAll('[data-l=back]')].pop(), '完了') : null;
 };
@@ -191,7 +191,7 @@ export const LESSONS = [
   { id: 'g', title: '扉を増やす・探す・絞り込む', seed: () => seed([[1, { status: 'done' }], [2, { status: 'wip' }], [3, { status: 'ng', note: 'ストライクの位置を直す' }], [4], [5], [6, { ...LOCK, status: 'done' }]]), steps: [
     { t: '同じ内容の扉を、複製する', d: '<b>SD-6</b>（通用口）を開き、枠の右上の「<b>⋯</b>」→「<b>同じ内容で複製</b>」。続けて、エントランスの扉の位置を押します。<br>符号は次の番号になり、写真と履歴は写りません。', ok: (D) => D.doors.length > 6 && D.doors.some((i) => i.code === 'SD-7' && Math.abs(i.x - 0.095) > 0.002),
       g: (D) => (sheetBtn('複製') ? tap(sheetBtn('複製'), '同じ内容で複製') : view() === 'd' && $('#hint') ? { at: { x: 0.7875, y: 0.87 }, say: '図面の、丸が光っている所を押す' } : D.door(7) ? toPane(D.door(7)) || tap($('[data-a=move]', pane()), '図面上の位置を変更') : toPane(D.door(6)) || { el: $('[data-a=menu]', pane()) || $('#actions .bar-btn:last-child'), say: '枠の右上の「⋯」を押す' }) },
-    { t: '終わった扉を、図面で隠す', once: true, d: '図面の下の、色のついたボタンは状態ごとの数です。「<b>完了</b>」を押すと、終わった扉が隠れて、残りだけが見えます。もう一度押すと戻ります。', ok: () => view() === 'd' && $('#chips [data-s=done]:not(.on)'), g: () => toPlan() || moving() || tap($('#chips [data-s=done]'), '完了', '（図面の下）') },
+    { t: '終わった扉を、図面で薄くする', once: true, d: '図面の下の、色のついたボタンは状態ごとの数です。「<b>完了</b>」を押すと、終わった扉が薄くなり、残りの扉が目立ちます。もう一度押すと戻ります。薄い扉も、押せば開けます。', ok: () => view() === 'd' && $('#chips [data-s=done]:not(.on)'), g: () => toPlan() || moving() || tap($('#chips [data-s=done]'), '完了', '（図面の下）') },
     { t: '扉を、言葉で探す', once: true, d: '左上の「<b>戻る</b>」で現場の画面へ。「<b>一覧</b>」を押して、検索に <b>会議</b> と入れます。<br>符号・室名・型番・メモ・商品など、何でも探せます。', ok: () => view() === 'p' && $('#q')?.value.trim() && $('#rows .row-item'), g: () => toProject('list') || { el: $('#q'), say: '検索の欄に 会議 と入れる' } },
     { t: '「要是正」だけを出す', once: true, d: '検索の文字を消してから、「<b>要是正</b>」を押します。直しが要る扉だけが残ります。', ok: () => view() === 'p' && $('#chips [data-s=ng].on') && $('#rows .row-item'), g: () => toProject('list') || ($('#q').value.trim() ? { el: $('#q'), say: '検索の文字を消す' } : tap($('#chips [data-s=ng]'), '要是正')) },
     { t: '直した扉を「完了」にする', d: '一覧の <b>SD-3</b> を押して開き、「<b>状態</b>」を「<b>完了</b>」にします。', ok: (D) => D.doors.every((i) => i.status !== 'ng'), g: (D) => { const i = D.doors.find((x) => x.status === 'ng'), r = view() === 'p' && !shut() && $(`.row-item[href="#/i/${i.id}"]`); return r ? { el: r, say: `「${i.code}」を押す` } : toPane(i) || pick('status', 'done', '「状態」の「完了」を押す'); } },

@@ -14,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.55.1';
-const APP_AT = '202701021221';
+const APP_VER = '0.55.2';
+const APP_AT = '202701021226';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -1190,7 +1190,7 @@ function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag, onTipDrag
     if (pts.size === 1) {
       const p = local(e);
       g = { type: 'pan', sx: p.x, sy: p.y, tx, ty, moved: false, t: Date.now(), pin: e.target.closest('.pin')?.dataset.id };
-      if (g.pin && onPinDrag) g.type = 'pin';   // 番号の札をつかんだ: 動かせば札が動く（扉の位置はそのまま）
+      if (g.pin && onPinDrag && !e.target.closest('.off')) g.type = 'pin';   // 番号の札をつかんだ: 動かせば札が動く（扉の位置はそのまま）。薄い札は押して開くだけで、動かすと図面が動く
       else if (!g.pin && (g.tip = tipAt(e, p))) g.type = 'tip';   // 指している先をつかんだ: 先だけが動く（札はそのまま）
     } else if (pts.size === 2) {
       if ((g?.type === 'pin' || g?.type === 'tip') && g.moved) dragTo(pts.values().next().value, true);   // 動かしている途中で 2 本目の指: そこまでで決める
@@ -1289,7 +1289,7 @@ async function viewDrawing(id, q, stale) {
   const ADD_HINT = { door: '扉の位置をタップ', dev: '', memo: 'メモを置く位置をタップ', text: '矢印の先（指したい所）をタップ' };
   const showAddBar = () => {
     $('#addBtn')?.classList.toggle('active', addMode);
-    $('#addbar').hidden = !addMode;
+    $('#addbar').hidden = !addMode; $('#stage').classList.toggle('placing', !!moveId || addMode);
     $('#addhint').textContent = addKind === 'dev' ? `${addDev}の位置をタップ` : ADD_HINT[addKind];
     $('#adddev').hidden = addKind !== 'dev';
     $('#adddev').querySelectorAll('[data-dk]').forEach((b) => b.classList.toggle('on', b.dataset.dk === addDev));
@@ -1334,20 +1334,24 @@ async function viewDrawing(id, q, stale) {
   const renderPins = () => {
     if (stale() || !$('#pins')) return;   // ほかの画面に移ったあとに呼ばれても何もしない
     const W = d.width, H = d.height;
-    const shown = items.filter((i) => !isWork(i) || (!hidden.has(i.status || 'todo') && !(hideDev && isDev(i)))), led = shown.filter(hasLead);
+    const isOff = (i) => isWork(i) && (hidden.has(i.status || 'todo') || (hideDev && isDev(i)));   // 下の色のボタンで外した状態: 薄く残す
+    $('#stage').classList.toggle('placing', !!moveId || addMode);
     // 引き出し線（図面の大きさの SVG に描き、線の太さは拡大しても変わらない）と、扉の位置の点（文字は矢印）
-    $('#pins').innerHTML = (led.length ? `<svg class="leads" viewBox="0 0 ${+W || 1} ${+H || 1}" preserveAspectRatio="none">${led.map((i) => `<line x1="${n01(i.x) * W}" y1="${n01(i.y) * H}" x2="${n01(i.lx) * W}" y2="${n01(i.ly) * H}" stroke="${markColor(i)}"/>`).join('')}</svg>
+    const draw = (shown, off) => { const led = shown.filter(hasLead); return (led.length ? `<svg class="leads" viewBox="0 0 ${+W || 1} ${+H || 1}" preserveAspectRatio="none">${led.map((i) => `<line x1="${n01(i.x) * W}" y1="${n01(i.y) * H}" x2="${n01(i.lx) * W}" y2="${n01(i.ly) * H}" stroke="${markColor(i)}"/>`).join('')}</svg>
       ${led.map((i) => (i.type === 'text'
         ? `<div class="ahead" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)};--a:${Math.atan2((i.y - i.ly) * H, (i.x - i.lx) * W)}rad"></div>`
-        : `<div class="gdot" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)}"></div>`)).join('')}${moveId ? '' : led.map((i) => `<div class="ptip" data-tip="${esc(i.id)}" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%"></div>`).join('')}` : '') + shown
+        : `<div class="gdot" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)}"></div>`)).join('')}${moveId || off ? '' : led.map((i) => `<div class="ptip" data-tip="${esc(i.id)}" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%"></div>`).join('')}` : '') + shown
       .map((i) => {
         const L = hasLead(i);
         const cls = ['pin', L ? 'lead' : '', tcls(i), i.id === moveId ? 'moving' : '', i.id === focusId ? 'focus' : '', i.id === paneId ? 'sel' : ''].join(' ');
         const style = `left:${n01(L ? i.lx : i.x) * 100}%;top:${n01(L ? i.ly : i.y) * 100}%;--c:${markColor(i)}`;
         if (i.type === 'text') return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.note || '（文字）')}</span></div>`;
         const c = cmtOf(i), n = pc[i.id];
-        return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.code || '●')}</span>${n ? `<i class="pc">${n}</i>` : ''}${bad.has(i.id) ? '<i class="bad" title="対応中の不具合があります">!</i>' : ''}${c ? `<div class="cmt">${esc(c)}</div>` : ''}</div>`;
-      }).join('');
+        return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.code || '●')}</span>${n ? `<i class="pc">${n}</i>` : ''}${bad.has(i.id) ? '<i class="bad" title="対応中の不具合があります">!</i>' : ''}${c && !off ? `<div class="cmt">${esc(c)}</div>` : ''}</div>`;
+      }).join(''); };
+    // 薄い札を先に描き、濃い札が必ず上になる（重なったら濃い札が先に押せる）。開いている扉・動かしている扉は、外した状態でも見つけられる濃さにする
+    const offs = items.filter(isOff), cur = (i) => i.id === paneId || i.id === moveId || i.id === focusId;
+    $('#pins').innerHTML = `<div class="off">${draw(offs.filter((i) => !cur(i)), true)}</div><div class="off cur">${draw(offs.filter(cur), true)}</div>${draw(items.filter((i) => !isOff(i)))}`;
     $('#chips').innerHTML = STATUSES.map((s) => {
       const n = items.filter((i) => isWork(i) && (i.status || 'todo') === s.v).length;
       return `<button class="chip ${hidden.has(s.v) ? '' : 'on'}" data-s="${s.v}" style="--c:${s.color}">${s.label} <b>${n}</b></button>`;
@@ -1544,7 +1548,7 @@ async function viewDrawing(id, q, stale) {
         (async () => {
           const projectItems = await db.by('items', 'projectId', d.projectId);
           const now = Date.now();
-          hidden.delete('todo'); if (kind === 'dev') hideDev = false;   // 隠している状態でも、足したものは見えるように
+          hidden.delete('todo'); if (kind === 'dev') hideDev = false;   // 外している状態でも、足したものは濃く見えるように
           const base = { id: uid(), projectId: d.projectId, drawingId: d.id, x: nx, y: ny, createdAt: now, updatedAt: now };
           let it;
           if (kind === 'text') {
