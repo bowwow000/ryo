@@ -85,7 +85,7 @@ python3 tools/edition/build.py          # 両方 → /tmp/lsc-edition/2d・3d（
 
 画像がたくさんできるので、リポジトリの中では動かさない（`all.sh` は自分で作業用のフォルダに写す）。
 
-### `cad/` — 2D・3D（公開中の PDF と同じもの。2D は Ver. 0.75.4、3D は 0.40.4 の画面）
+### `cad/` — 2D・3D（公開中の PDF と同じもの。2D は Ver. 0.77.1、3D は 0.43.1 の画面）
 
 ```
 bash tools/manual/cad/all.sh         # 画面を撮って PDF を作る（1 分ほど）→ /tmp/lsc-manual/2d.pdf・3d.pdf
@@ -99,20 +99,20 @@ bash tools/manual/cad/all.sh text    # 撮り直さず、文だけ直したと�
 
 | ファイル | 中身 |
 |---|---|
-| `pdf3.py`・`cap3.js` | 3D の全 16 ページの文と並び・画面の写真 |
-| `pdf2.py`・`cap2.js` | 2D のうち 8 ページ（表紙と 1・2・5・9・24・32・33 章）の文と並び・画面の写真 |
-| `build.js`・`cap.js` | 2D のほかの 26 ページの文と並び・画面の写真（`cut.py`・`shrink.py` は画像の切り抜きと縮小、`scan.jpg` は自作の見本の図） |
-| `join.py` | 2D の 26 ページと 8 ページを合わせて 34 ページにする（ページの番号は中に書いてある。番号がずれたら止まる） |
+| `pdf3.py`・`cap3.js` | 3D の全 18 ページの文と並び・画面の写真 |
+| `pdf2.py`・`cap2.js` | 2D のうち 8 ページ（表紙と 1・2・5・9・24・33・34 章）の文と並び・画面の写真 |
+| `build.js`・`cap.js` | 2D のほかの 27 ページの文と並び・画面の写真（`cut.py`・`shrink.py` は画像の切り抜きと縮小、`scan.jpg` は自作の見本の図） |
+| `join.py` | 2D の 27 ページと 8 ページを合わせて 35 ページにする（ページの番号は中に書いてある。番号がずれたら止まる） |
 | `lib.js`・`pdf.js`・`start.json` | 共通の部品、PDF にする道具、図に使う見本の板 |
 
 24 章（取り込んだ DXF どうしを比べる）の 3 枚は、公開中の PDF から取り出して使う。撮り直すにはメーカーの DXF が要る（リポジトリに入れない）。
 
-画面を変えて 26 ページの写真を直すときは `cap.js`。一部だけ撮るなら、作業用のフォルダで `node cap.js 名前,名前`。`build.js` の `at` で、番号の印を置く位置を変えられる（`'r'` は枠の右上）。`python3 n.py 列数 画像…` で見比べ用の一覧画像を作れる。
+画面を変えて 27 ページの写真を直すときは `cap.js`。一部だけ撮るなら、作業用のフォルダで `node cap.js 名前,名前`。`build.js` の `at` で、番号の印を置く位置を変えられる（`'r'` は枠の右上）。`python3 n.py 列数 画像…` で見比べ用の一覧画像を作れる。
 
 ### `gate/` — LOCKSMITH GATE（全部を最初から作る）
 
 ```
-bash tools/manual/gate/run.sh /tmp/gate-manual    # → /tmp/gate-manual/manual.pdf（27 ページ、1〜2 分）
+bash tools/manual/gate/run.sh /tmp/gate-manual    # → /tmp/gate-manual/manual.pdf（29 ページ、1〜2 分）
 ```
 
 - `run.sh` が順に動かす: アプリを `localhost:8123` で動かす（もう動いていればそのまま）→ `assets.py`（見本の図面 2 枚と扉の写真 4 枚。すべて絵で描いた架空のもの）→ `shoot.js`（タブレット横向き 1180×820 で画面の写真を撮り、番号の印の位置を `marks.json` に書く。報告書 PDF も作る）→ 報告書の 4 ページを画像に → `build.js`（A4 横の PDF）

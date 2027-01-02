@@ -126,7 +126,7 @@ async function mockGraph(ctx) {
 
   // 現場一覧
   await pg.goto(BASE + '#/'); await pg.waitForSelector('.card');
-  await shot('01_home', [['#actions .pill', 1, 'l'], ['#actions button:has-text("☁")', 2, 'b'], ['#actions button:last-child', 3, 'b'], ['#cloudLine', 4, 'l'], ['.card >> nth=0', 5, 't'], ['.up-btn', 6, 'r'], ['#newProject', 7, 'l'], ['#ver', 8, 'l']], 900);
+  await shot('01_home', [['#actions .pr-pill', 1, 'l'], ['#actions .pill:has-text("説明書")', 2, 'b'], ['#actions button:has-text("☁")', 3, 'b'], ['#actions button:last-child', 4, 'b'], ['#cloudLine', 5, 'l'], ['.card >> nth=0', 6, 't'], ['.up-btn', 7, 'r'], ['#newProject', 8, 'l'], ['#ver', 9, 'l']], 900);
   await pg.click('#actions button:last-child'); await shot('20_homemenu', [['.sheet-btn:has-text("全データをバックアップ")', 1, 'in'], ['.sheet-btn:has-text("バックアップから復元")', 2, 'in'], ['.sheet-btn:has-text("使用容量")', 3, 'in']]);
   await pg.click('.sheet-btn.cancel');
   const btns = await pg.$$('#actions button');
@@ -290,6 +290,13 @@ async function mockGraph(ctx) {
   await p2.evaluate(async () => { const db = await import('./db.js'); await db.put('projects', { id: 'p1', name: '○○ビル 建具改修工事', address: '大阪市中央区（サンプル）', createdAt: 1, updatedAt: Date.now() }); });
   await p2.reload(); await p2.waitForSelector('.card');
   await shot('22_nolog', [['#nolog', 1, 'in']], 600, p2);
+
+  // 練習（選ぶ画面と、「扉と錠の情報を入れる」をしている所）
+  await p2.click('#actions .pr-pill'); await p2.waitForSelector('.pr-list');
+  await shot('41_practice', [['.pr-list button >> nth=0', 1, 'l']], 600, p2);
+  await p2.goto(BASE + '?practice=b'); await p2.waitForSelector('.pr-now'); await p2.waitForSelector('.pin');
+  await p2.click('.pin span'); await p2.waitForSelector('#dpanel .form');
+  await shot('41b_practice', [['.pr-glow', 2, 'l'], ['#practice .pr-now', 3, 'r'], ['#practice [data-p=redo]', 4, 'r'], ['#practice [data-p=quit]', 5, 'r']], 1500, p2);
 
   fs.writeFileSync(A('marks.json'), JSON.stringify(marks, null, 1));
   await b.close();

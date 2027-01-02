@@ -1,8 +1,8 @@
 # m3.pdf → 3d.pdf。m21.pdf の空けてある 8 ページに m2.pdf を入れる → 2d.pdf
 from pypdf import PdfReader,PdfWriter
-new=PdfReader('m2.pdf'); old=PdfReader('m21.pdf'); at={0:0,1:1,2:2,5:3,9:4,24:5,32:6,33:7}
-assert len(new.pages)==len(at) and len(old.pages)==34,'ページの数が変わった。at を直す'
-pages=[new.pages[at[i]] if i in at else old.pages[i] for i in range(34)]
+new=PdfReader('m2.pdf'); old=PdfReader('m21.pdf'); at={0:0,1:1,2:2,5:3,9:4,24:5,33:6,34:7}
+assert len(new.pages)==len(at) and len(old.pages)==35,'ページの数が変わった。at を直す'
+pages=[new.pages[at[i]] if i in at else old.pages[i] for i in range(35)]
 for i,p in enumerate(pages[1:],2): t=''.join(p.extract_text().split()); assert t.startswith(str(i-1)) or f'図解説明書{i}' in t,f'{i} ページの番号が違う'
 def out(pages,title,f):
     w=PdfWriter(); [w.add_page(p) for p in pages]; w.add_metadata({'/Title':title,'/Creator':'LOCKSMITHCAD'}); w.compress_identical_objects(); w.write(f); print(f,len(pages),'ページ')
