@@ -45,7 +45,7 @@ const toPane = (it, log) => {
   if (!open) {
     const r = toPlan() || moving(); if (r) return r;
     const p = $(`.pin[data-id="${it.id}"]`), name = it.code || it.kind || '印';
-    return p ? { el: p, pin: true, say: `図面の「${name}」を押す` } : { el: $('#chips'), say: `「${name}」が隠れています。下の色のボタンを押して出す` };
+    return { el: p, pin: true, say: `図面の「${name}」を押す` };
   }
   const e = $('.log-edit'); return e && !log ? tap([...e.querySelectorAll('[data-l=back]')].pop(), '完了') : null;
 };
@@ -113,6 +113,9 @@ async function addPhoto(it, stage, caption, now) {
 
 // ---------- 練習の中身 ----------
 const pdfDone = () => !!sheet()?.querySelector('.sheet-title')?.textContent.startsWith('PDFができました');
+// 報告書の画面で「作るもの」を選び、PDF を作るところまでの道順
+const kind = () => $('.report-form [name=kind]:checked')?.value || 'day';
+const makePdf = (k, name) => (inSheet('.report-form') ? (kind() === k ? tap(inSheet('.report-form .primary'), 'PDFを作成') : tap(inSheet(`.report-form [name=kind][value=${k}]`).closest('label'), name)) : pdfDone() ? closePdf() : menu('報告書・日報を作成'));
 const closePdf = () => ({ el: sheetBtn('キャンセル'), say: '見るときは「プレビュー」。見終わったら「キャンセル」で閉じる' });
 export const LESSONS = [
   { id: 'a', title: '現場を作って、扉を登録する', steps: [
@@ -164,32 +167,34 @@ export const LESSONS = [
     const t = now - 40 * 864e5; await db.put('items', logRow(its[0], 'seed-log', { at: T.ymd(t), trouble: '鍵が回りにくい', act: '調整', note: 'シリンダーを清掃', createdAt: t, updatedAt: t }));
   }), steps: [
     { t: '不具合を記録する', d: '<b>SD-1</b> を開いて、「不具合・交換の履歴」の「<b>＋ 記録</b>」。<br>不具合の内容から <b>鍵が回りにくい</b> を押します。前にも同じ不具合があると、回数が出ます。', ok: (D) => D.logs[0]?.trouble, g: (D) => toPane(D.door(1), true) || { el: $('.log-edit [data-words]') || $('[data-addlog]', pane()), say: $('.log-edit') ? '「鍵が回りにくい」を押す' : '「＋ 記録」を押す' } },
-    { t: '錠を交換したことを書く', d: '「したこと」で「<b>交換</b>」を押し、交換した所は <b>錠ケース</b>、新しい品のメーカーは <b>MIWA</b>、品番は <b>AU</b>。<br>前の品は自動で入ります。', ok: (D) => D.logs.some((l) => l.act === '交換' && ['錠ケース', '電気錠'].includes(l.part) && l.toMaker && l.toModel), g: (D) => {
+    { t: '錠を交換したことを書く', d: '「したこと」で「<b>交換</b>」を押し、交換した所は <b>錠ケース</b>、新しい品のメーカーは <b>MIWA</b>、品番は <b>AU</b>。<br>前の品は自動で入ります。', ok: (D) => D.logs.some((l) => l.act?.split('、').includes('交換') && ['錠ケース', '電気錠'].includes(l.part) && l.toMaker && l.toModel), g: (D) => {
       const r = toPane(D.door(1), true), e = $('.log-edit'), f = e?.querySelector('form'); if (r) return r;
       if (!e) return { el: $(`[data-log="${D.logs[0].id}"]`), say: '書きかけの履歴を押して開く' };
       const at2 = (k, say) => ({ el: f.elements[k].closest('.fld'), say });
-      return f.act.value !== '交換' ? tap($('[data-act=交換]', e), '交換') : f.part.value !== '錠ケース' ? at2('part', '「交換した所」で 錠ケース を選ぶ') : !f.toMaker.value ? at2('toMaker', '「新しい品のメーカー」で MIWA を選ぶ') : at2('toModel', '「新しい品番」に AU と入れる');
+      return !f.act.value.split('、').includes('交換') ? tap($('[data-act=交換]', e), '交換') : f.part.value !== '錠ケース' ? at2('part', '「交換した所」で 錠ケース を選ぶ') : !f.toMaker.value ? at2('toMaker', '「新しい品のメーカー」で MIWA を選ぶ') : at2('toModel', '「新しい品番」に AU と入れる');
     } },
     { t: '扉の情報も、新しい品に変える', d: '「<b>扉の情報の品番も、新しい品に変える</b>」を押します。扉の品番が、今付いている錠になります。', ok: (D) => D.logs.some((l) => l.toModel && D.items.some((i) => i.id === l.of && i.model === l.toModel)),
       g: (D) => toPane(D.door(1), true) || ($('.log-edit') ? { el: $('.log-edit [data-l=apply]'), say: '「扉の情報の品番も、新しい品に変える」を押す' } : { el: $(`[data-log="${D.logs[0].id}"]`), say: '履歴を押して開く' }) },
     { t: '現場全体の履歴を見る', once: true, d: '「<b>完了</b>」で閉じて、左上の「<b>戻る</b>」で現場の画面へ。「<b>履歴</b>」を押すと、全部の扉の記録が並びます。', ok: () => view() === 'p' && $('#logCsv'), g: () => { const e = $('.log-edit'); return e && !shut() ? tap([...e.querySelectorAll('[data-l=back]')].pop(), '完了') : toProject('log'); } },
     { t: '扉ごとに並べる', once: true, d: '「<b>扉・機器ごと（多い順）</b>」を押すと、何度も不具合が出ている扉が上に来ます。', ok: () => $('[data-o=item].active'), g: () => toProject('log') || tap($('[data-o=item]'), '扉・機器ごと（多い順）') },
-  ], end: '履歴は、検索や「対応中」「交換」での絞り込み、Excel で開ける CSV の出力もできます。<br>対応中の不具合がある扉は、図面の印に赤い「!」が付きます。' },
+  ], end: '履歴は、検索や「対応中」「交換」での絞り込み、Excel で開ける CSV の出力もできます。<br>「したこと」はいくつでも選べます。選ぶボタンの言葉は、横の「ボタンを編集」で足したり変えたりできます。<br>対応中の不具合がある扉は、図面の印に赤い「!」が付きます。' },
 
   { id: 'f', title: '使う商品を選んで、数をまとめる', seed: () => seed([[1, { ...LOCK, swing: '' }], [2, LOCK], [3, LOCK]]), steps: [
     { t: '扉に、商品を入れる', d: '<b>SD-1</b> を開き、「使う商品」の「<b>＋ 商品を足す</b>」。図を見て 1 つ選び、「<b>この扉に入れる</b>」。<br>品名や品番で探すこともできます（練習では、どれでも大丈夫です）。', ok: (D) => D.doors.some((i) => i.goods?.length), g: (D) => goodsPick(D.door(1)) },
-    { t: '数を 2 にする', d: '入れた商品を押して、「<b>＋</b>」で数を <b>2</b> にし、「<b>決定</b>」。', ok: (D) => D.doors.some((i) => i.goods?.some((g) => g.k > 1)), g: (D) => {
-      const i = D.doors.find((x) => x.goods?.length), n = inSheet('.g-form [name=k]'); if (n) return +n.value > 1 ? tap(inSheet('.g-form .primary'), '決定') : tap(inSheet('.g-form [data-k="1"]'), '＋');
-      return toPane(i) || { el: $('[data-good]:not([data-good=""])', pane()), say: '入れた商品を押す' };
+    { t: '同じ商品を、ほかの扉にも入れる', d: '図面で <b>SD-2</b> を押して、さっきと<b>同じ商品</b>を入れます。<br>錠の数は、扉 1 枚に 1 つのままで大丈夫です。', ok: (D) => sameGood(D).length > 1, g: (D) => {
+      const i = D.doors.find((x) => x.goods?.length), g = i?.goods[0]; if (!g) return goodsPick(D.door(1));
+      const to = D.doors.find((x) => !x.goods?.some((y) => goodKey(y) === goodKey(g))), name = [g.m, g.n].filter(Boolean).join(' ');
+      if (inSheet('.g-form')) return inSheet('.g-form')?.textContent.includes(name) || !g.id ? goodsPick(to) : { el: inSheet('.g-back'), say: `「戻る」を押して、「${name}」を選ぶ` };
+      const p = g.id && inSheet(`[data-pick="${CSS.escape(g.id)}"]`);
+      return p ? { el: p, say: `「${name}」を押す` } : inSheet('[data-rows]') ? { el: inSheet('.g-body'), say: `「${name}」をさがして押す` } : goodsPick(to);
     } },
-    { t: 'ほかの扉にも入れる', d: '図面で <b>SD-2</b> を押して、同じように商品を入れます。', ok: (D) => D.doors.filter((i) => i.goods?.length).length > 1, g: (D) => goodsPick(D.doors.find((i) => !i.goods?.length)) },
     { t: '現場全体の合計を見る', once: true, d: '「使う商品」の「<b>現場全体の一覧</b>」を押すと、同じ品がまとまって、合計の数が出ます。まだ商品が入っていない扉もわかります。', ok: () => $('.g-table'), g: (D) => toPane(D.doors.find((i) => i.goods?.length)) || tap($('[data-goodslist]', pane()), '現場全体の一覧') },
-  ], end: '注文や見積の数を、ここから拾えます。現場の画面の「⋯」→「使う商品の一覧」でも開けます。<br>一覧にない品は、商品を選ぶ画面で自分で書けます。' },
+  ], end: '注文や見積の数を、ここから拾えます。現場の画面の「⋯」→「使う商品の一覧」でも開けます。<br>一覧にない品は、商品を選ぶ画面で自分で書けます。<br>丁番やビスなど、1 枚に何個も使う品は、入れた商品を押すと数を変えられます。同じ錠が 2 つになるのは、2 ロックの扉のときです。' },
 
   { id: 'g', title: '扉を増やす・探す・絞り込む', seed: () => seed([[1, { status: 'done' }], [2, { status: 'wip' }], [3, { status: 'ng', note: 'ストライクの位置を直す' }], [4], [5], [6, { ...LOCK, status: 'done' }]]), steps: [
     { t: '同じ内容の扉を、複製する', d: '<b>SD-6</b>（通用口）を開き、枠の右上の「<b>⋯</b>」→「<b>同じ内容で複製</b>」。続けて、エントランスの扉の位置を押します。<br>符号は次の番号になり、写真と履歴は写りません。', ok: (D) => D.doors.length > 6 && D.doors.some((i) => i.code === 'SD-7' && Math.abs(i.x - 0.095) > 0.002),
       g: (D) => (sheetBtn('複製') ? tap(sheetBtn('複製'), '同じ内容で複製') : view() === 'd' && $('#hint') ? { at: { x: 0.7875, y: 0.87 }, say: '図面の、丸が光っている所を押す' } : D.door(7) ? toPane(D.door(7)) || tap($('[data-a=move]', pane()), '図面上の位置を変更') : toPane(D.door(6)) || { el: $('[data-a=menu]', pane()) || $('#actions .bar-btn:last-child'), say: '枠の右上の「⋯」を押す' }) },
-    { t: '終わった扉を、図面で隠す', once: true, d: '図面の下の、色のついたボタンは状態ごとの数です。「<b>完了</b>」を押すと、終わった扉が隠れて、残りだけが見えます。もう一度押すと戻ります。', ok: () => view() === 'd' && $('#chips [data-s=done]:not(.on)'), g: () => toPlan() || moving() || tap($('#chips [data-s=done]'), '完了', '（図面の下）') },
+    { t: '終わった扉を、図面で薄くする', once: true, d: '図面の下の、色のついたボタンは状態ごとの数です。「<b>完了</b>」を押すと、終わった扉が薄くなり、残りの扉が目立ちます。もう一度押すと戻ります。薄い扉も、押せば開けます。', ok: () => view() === 'd' && $('#chips [data-s=done]:not(.on)'), g: () => toPlan() || moving() || tap($('#chips [data-s=done]'), '完了', '（図面の下）') },
     { t: '扉を、言葉で探す', once: true, d: '左上の「<b>戻る</b>」で現場の画面へ。「<b>一覧</b>」を押して、検索に <b>会議</b> と入れます。<br>符号・室名・型番・メモ・商品など、何でも探せます。', ok: () => view() === 'p' && $('#q')?.value.trim() && $('#rows .row-item'), g: () => toProject('list') || { el: $('#q'), say: '検索の欄に 会議 と入れる' } },
     { t: '「要是正」だけを出す', once: true, d: '検索の文字を消してから、「<b>要是正</b>」を押します。直しが要る扉だけが残ります。', ok: () => view() === 'p' && $('#chips [data-s=ng].on') && $('#rows .row-item'), g: () => toProject('list') || ($('#q').value.trim() ? { el: $('#q'), say: '検索の文字を消す' } : tap($('#chips [data-s=ng]'), '要是正')) },
     { t: '直した扉を「完了」にする', d: '一覧の <b>SD-3</b> を押して開き、「<b>状態</b>」を「<b>完了</b>」にします。', ok: (D) => D.doors.every((i) => i.status !== 'ng'), g: (D) => { const i = D.doors.find((x) => x.status === 'ng'), r = view() === 'p' && !shut() && $(`.row-item[href="#/i/${i.id}"]`); return r ? { el: r, say: `「${i.code}」を押す` } : toPane(i) || pick('status', 'done', '「状態」の「完了」を押す'); } },
@@ -199,11 +204,14 @@ export const LESSONS = [
     await addPhoto(its[0], 'before', '交換前', now - 7000); await addPhoto(its[0], 'after', '交換後', now - 5000);
     await db.put('items', logRow(its[1], 'seed-log', { at: T.ymd(now), trouble: '扉がこすれる', act: '調整', note: '丁番を締め直した', createdAt: now, updatedAt: now }));
   }), steps: [
-    { t: '報告書 PDF を作る', once: true, d: '右上の「<b>⋯</b>」→「<b>報告書PDFを作成</b>」。表紙・図面・一覧・写真など、入れるものを選んで「<b>PDFを作成</b>」。<br>「プレビュー」で中身を見られます。', ok: () => pdfDone() && run.form === 'report', g: () => (inSheet('.report-form') ? tap(inSheet('.report-form .primary'), 'PDFを作成') : pdfDone() ? closePdf() : menu('報告書PDFを作成')) },
-    { t: '作業報告書（日報）を作る', once: true, d: '「<b>⋯</b>」→「<b>作業報告書（日報）を作成</b>」。その日に入れた写真と履歴が、自動で集まります。時間や作業した人を足して「<b>PDFを作成</b>」。', ok: () => pdfDone() && run.form === 'day', g: () => (inSheet('.day-form') ? tap(inSheet('.day-form .primary'), 'PDFを作成') : pdfDone() ? closePdf() : menu('作業報告書（日報）を作成')) },
+    { t: '報告書 PDF を作る', once: true, d: '右上の「<b>⋯</b>」→「<b>報告書・日報を作成</b>」。「作るもの」は「<b>現場全体</b>」のまま、表紙・図面・一覧・写真など、入れるものを選んで「<b>PDFを作成</b>」。<br>履歴は、扉ごと・日付ごとのまとめ方と、載せる期間も選べます。<br>「プレビュー」で中身を見られます。', ok: () => pdfDone() && run.form === 'site', g: () => makePdf('site', '現場全体') },
+    { t: '作業報告書（日報）を作る', once: true, d: 'もう一度「<b>⋯</b>」→「<b>報告書・日報を作成</b>」。「作るもの」で「<b>その日の作業（日報）</b>」を選びます。その日に入れた写真と履歴が、自動で集まります。時間や作業した人を足して「<b>PDFを作成</b>」。<br>「両方を 1 つに」を選ぶと、報告書と日報を 1 つの PDF にできます。', ok: () => pdfDone() && run.form === 'day', g: () => makePdf('day', 'その日の作業（日報）') },
     { t: '画面でレポートを見る', once: true, d: '「<b>⋯</b>」→「<b>写真付きレポートを画面で見る</b>」。PDF にしなくても、その場で見せられます。', ok: () => view() === 'r' && $('.report'), g: () => (pdfDone() ? closePdf() : menu('写真付きレポート')) },
   ], end: '提出するものは、全部ここから作れます。<br>同じ「⋯」から、一覧を CSV（Excel）で出したり、現場をバックアップしたりできます。' },
 ];
+// 2 つ以上の扉に入っている商品（最初に見つけた扉の品と同じもの）
+const goodKey = (g) => g.id || g.n;
+const sameGood = (D) => { const g = D.doors.find((i) => i.goods?.length)?.goods[0]; return g ? D.doors.filter((i) => i.goods?.some((y) => goodKey(y) === goodKey(g))) : []; };
 // 商品を選ぶところまでの道順
 const goodsPick = (it) => (inSheet('.g-form .primary') ? tap(inSheet('.g-form .primary'), 'この扉に入れる') : inSheet('[data-pick]') ? { el: inSheet('.g-body'), say: '商品を 1 つ押す（どれでも大丈夫）' } : toPane(it) || tap($('[data-good=""]', pane()), '＋ 商品を足す'));
 
@@ -281,7 +289,7 @@ async function tick() {
   if (busy) return; busy = true;
   try {
     if (run.dirty) await read();
-    if ($('.report-form')) run.form = 'report'; if ($('.day-form')) run.form = 'day';
+    if ($('.report-form')) run.form = kind();
     const st = run.l.steps;
     let i = st.findIndex((s, n) => { if (s.once && run.past[n]) return false; const ok = s.ok(run.D); if (ok && s.once) run.past[n] = 1; return !ok; }); if (i < 0) i = st.length;
     // 2 回続けて同じで、文字を打ち終わっているときだけ進める（1 文字目で次へ行かないように）

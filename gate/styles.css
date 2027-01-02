@@ -211,10 +211,23 @@ body.kb-low[data-view="d"] main { top: 0; height: var(--vh); }
 .pin.moving { opacity: .45; }
 /* 引き出し線で離した番号の札 */
 .pins .leads, .r-plan .leads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.leads line { stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+/* 札と先をつなぐ線。画面で 2.5px。大きく拡大したときだけ、図面の線に合わせて 4.5px まで太くなる。
+   太さは倍率の逆数（--inv）で合わせる（non-scaling-stroke は、図面を縮めると細くなってしまう） */
+.leads { --w: clamp(2.5px * var(--inv, 1), 1.2px, 4.5px * var(--inv, 1)); --e: calc(var(--w) + 2px * var(--inv, 1)); }
+.leads .ink { stroke-width: var(--w); }
+.leads .edge { stroke-width: var(--e); }
+.pins .leads .t { stroke-dasharray: max(0px, var(--len) - 10px * var(--inv, 1)) 99999px; }   /* 矢印の先から、線がはみ出さないように */
 .pin.lead { padding-bottom: 0; transform: translate(-50%, -50%) scale(var(--inv, 1)); transform-origin: 50% 50%; }
 .pin.lead::after { display: none; }
 .pin { cursor: grab; touch-action: none; }
+/* 下の色のボタンで外した状態の札: 薄く残し、濃い札の下に置く。位置を決めている間は、薄い札の上も押せる */
+.pins .off { position: absolute; inset: 0; opacity: .8; pointer-events: none; }
+.pins .off .pin { pointer-events: auto; cursor: pointer; }
+.placing .pins .off .pin { pointer-events: none; }
+/* 札の地だけを淡くして、符号は読めるようにする。開いている扉（.cur）は少しだけ薄く */
+.pins .off:not(.cur) .pin span { color: #555; box-shadow: none; background: color-mix(in srgb, var(--c) 28%, #fff); }
+.pins .off:not(.cur) .pin.t-dev span { background: #fff; border-color: color-mix(in srgb, var(--c) 35%, #fff); }
+.pins .off:not(.cur) :is(.leads, .gdot, .pc, .bad), .pins .off:not(.cur) .pin::after { opacity: .4; }
 .gdot { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 0 2px rgba(0,0,0,.5); transform: translate(-50%, -50%) scale(var(--inv, 1)); pointer-events: none; }
 /* 指している先（矢印の先・線の先の丸）をつかむ所。見えないが、丸より大きい */
 .ptip { position: absolute; width: 30px; height: 30px; border-radius: 50%; transform: translate(-50%, -50%) scale(var(--inv, 1)); cursor: grab; touch-action: none; }
@@ -339,6 +352,15 @@ body.kb-low[data-view="d"] main { top: 0; height: var(--vh); }
   width: 22px; height: 22px; min-height: 0; padding: 0; margin: 0; border: 0; border-radius: 0; background: none;
   -webkit-appearance: checkbox; appearance: auto; accent-color: var(--accent); flex: none;
 }
+.log-opts[hidden], .form-part[hidden], .form-part h3[hidden] { display: none; }
+.report-form .seg label { display: grid; }
+.report-form .seg span { display: flex; align-items: center; justify-content: center; }
+.log-opts .btn.sm { align-self: flex-start; }
+.form-part { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.form-part h3 { margin: 6px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px; }
+.log-opts > span:nth-of-type(2) { margin-top: 6px; }
+.log-term { display: flex; align-items: center; gap: 8px; }
+.log-term input { flex: 1; min-width: 0; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 #toast {
@@ -364,7 +386,8 @@ body.kb-low[data-view="d"] main { top: 0; height: var(--vh); }
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
 .r-pin.lead { transform: translate(-50%, -50%); }
-.r-plan .leads line { stroke-width: 1.2; }
+.r-plan .leads { --w: 1.7px; --e: 3.1px; }
+.r-plan .leads line { vector-effect: non-scaling-stroke; }
 .r-item { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin-bottom: 10px; break-inside: avoid; }
 .r-item-head { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 8px; }
 .r-item-head .st { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -422,7 +445,7 @@ body.nolog #bar { padding-bottom: 30px; }
 .pin.t-text span { background: rgba(255,255,255,.88); color: #e03131; border: 1px solid rgba(224,49,49,.5); border-radius: 4px; box-shadow: none; white-space: pre; text-align: left; font-size: 13px; }
 .r-pin.t-text { background: rgba(255,255,255,.9) !important; color: #e03131 !important; white-space: pre; border: 1px solid rgba(224,49,49,.5) !important; }
 .pin.sel span { outline: 3px solid #1c7ed6; outline-offset: 2px; }
-.ahead { position: absolute; width: 14px; height: 12px; background: var(--c); clip-path: polygon(0 0, 100% 50%, 0 100%);
+.ahead { position: absolute; width: 16px; height: 14px; background: var(--c); clip-path: polygon(0 0, 100% 50%, 0 100%);
   transform-origin: 0 0; transform: rotate(var(--a)) scale(var(--inv, 1)) translate(-100%, -50%); pointer-events: none; }
 /* 追加するものを選ぶ */
 .addbar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -507,6 +530,23 @@ body.kb-low .dpanel .pane-head { position: static; }
 .log-edit .chip.on { color: #fff; }
 .log-edit .bottom-actions .btn.primary { background: var(--accent); }
 .log-ex { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+/* 選ぶボタンの言葉を直す */
+.w-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.w-head span { font-size: 12px; color: var(--sub); font-weight: 600; }
+.w-head .btn, .log-exs > .btn { white-space: nowrap; }
+.log-exs { grid-column: 1 / -1; display: grid; gap: 8px; justify-items: start; }
+.log-exs .log-ex { width: 100%; box-sizing: border-box; }
+.log-more { display: flex !important; flex-direction: row !important; align-items: center; justify-content: space-between; }
+.log-ex .log-more .btn { border-color: transparent; color: var(--danger, #e5242b); }
+.w-note { margin: 0 0 8px; font-size: 13px; color: var(--sub); }
+.w-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-height: 50vh; max-height: 50dvh; overflow-y: auto; }
+.w-row { display: flex; gap: 4px; align-items: center; }
+.w-row input, .w-row b { flex: 1 1 0; width: 0; min-width: 0; }
+.w-row input { height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 16px; }
+.w-row b { padding: 0 10px; font-size: 15px; } .w-row b small { color: var(--sub); font-weight: 400; }
+.w-row button { width: 38px; height: 40px; flex: none; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text); font-size: 13px; }
+.w-row [data-rm] { color: #e5242b; } .w-row button:disabled { opacity: .25; }
+.w-foot { display: flex; justify-content: space-between; gap: 8px; margin: 10px 0; }
 .log-ex .btn { white-space: normal; border: 1px solid var(--accent); color: var(--accent); }
 .log-ex .btn:disabled { border-color: transparent; color: var(--sub); }
 .seg.seg-3 { grid-template-columns: repeat(3, 1fr); }
@@ -516,7 +556,7 @@ body.kb-low .dpanel .pane-head { position: static; }
 
 /* 作業報告書（日報） */
 .day-chips { flex-wrap: wrap; }
-.day-form .row2 .fld { grid-column: auto; }
+.day-part .row2 .fld { grid-column: auto; }
 .day-list { display: flex; flex-direction: column; background: var(--bg); border-radius: 10px; padding: 4px 10px; }
 .day-e { padding: 4px 0; }
 .day-e + .day-e { border-top: 1px solid var(--line); }
@@ -617,3 +657,6 @@ body.pr .sheet { max-height: 100%; }
 }
 @media print { #practice { display: none; } }
 @media (max-width: 560px) { .bar-btn.pr-pill { display: none; } }   /* せまい画面では「⋯」の中から */
+/* 錠の数が 2 つ以上のときの、ひとこと */
+.g-two { color: #b35c00; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .g-two { color: #ffb95e; } }

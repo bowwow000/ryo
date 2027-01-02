@@ -1,6 +1,6 @@
 // オフライン対応（アプリ本体をキャッシュ）
 // 番号は app.js の APP_VER と同じ（tools/publish-gate.sh が写すので、ここは手で直さない）
-const VERSION = '0.54.0';
+const VERSION = '0.58.2';
 // 旧版（/ryo/ 直下にあったころ）の genba-pin-* とは別の名前にする（同じサイトでキャッシュを共有するため）
 const CACHE = `gate-${VERSION}`;
 const SHELL = [

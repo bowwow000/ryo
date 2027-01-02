@@ -58,6 +58,11 @@ export function goodsMerge(L, B, R, newerLocal) {
   }
   return out;
 }
+// 履歴の、選ぶボタンの言葉（app.js の logLists）。「、」は区切りに使うので、言葉の中には入れない
+export const wordList = (l) => [...new Set((Array.isArray(l) ? l : []).filter((x) => typeof x === 'string').map((x) => x.replace(/[、\n]/g, '・').trim().slice(0, 40)).filter(Boolean))].slice(0, 60);
+export const wordsClean = (o) => Object.fromEntries(['door', 'dev', 'doorAct', 'devAct'].filter((k) => Array.isArray(o?.[k]?.w) && num(o[k].at)).map((k) => [k, { at: o[k].at, w: wordList(o[k].w) }]));
+// 2 つの言葉の組を合わせる: 一覧ごとに、あとから直した方
+export const wordsMerge = (a, b) => { const x = wordsClean(a), y = wordsClean(b); return wordsClean(Object.fromEntries([...new Set([...Object.keys(x), ...Object.keys(y)])].map((k) => [k, !x[k] || y[k]?.at > x[k].at ? y[k] : x[k]]))); };
 // store の 1 件を確かめて返す。使えない形なら null。id・projectId は呼び出し側の値を優先する
 export function clean(store, raw, id, pid) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -74,6 +79,7 @@ export function clean(store, raw, id, pid) {
   if (store === 'projects') {
     r.name = String(r.name ?? '').slice(0, 200) || '現場';
     if ('address' in r) r.address = String(r.address ?? '');
+    if ('words' in r) r.words = wordsClean(r.words);
     return r;
   }
   r.projectId = pid ?? r.projectId;
@@ -92,6 +98,8 @@ export function clean(store, raw, id, pid) {
       r.log = 1; r.drawingId = 'log'; delete r.dev;
       for (const k of ['ofCode', 'at', 'trouble', 'act', 'res', 'part', 'from', 'toMaker', 'toModel', 'note', 'by']) r[k] = String(r[k] ?? '');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(r.at)) r.at = '';
+      // 2 か所め からの交換
+      if (Array.isArray(r.more) && r.more.length) r.more = r.more.filter((x) => x && typeof x === 'object').slice(0, 20).map((x) => Object.fromEntries(['part', 'from', 'toMaker', 'toModel'].map((k) => [k, String(x[k] ?? '')]))); else delete r.more;
     } else delete r.log;
     if (r.type === 'memo' && r.dev) r.dev = 1; else delete r.dev;
     if (Array.isArray(r.doors)) r.doors = r.doors.filter((x) => typeof x === 'string' && ID_OK.test(x)).slice(0, 500); else delete r.doors;
@@ -123,6 +131,7 @@ function merge(loc, remote) {
     if (k === '_mtime' || k === 'updatedAt' || k === 'id') continue;
     const l = J(L[k]), b = J(base[k]), r = J(remote[k]);
     if (l === b || l === r) continue;        // この端末では変えていない / 同じ値
+    if (k === 'words') { out[k] = wordsMerge(remote[k], L[k]); if (J(out[k]) !== r) changed = true; continue; }
     if (k === 'goods' && r !== b) { out[k] = goodsMerge(L[k], base[k], remote[k], newerLocal); changed = true; continue; }
     if (r !== b && !newerLocal) continue;    // 2 人とも変えた → あとから直した方
     if (L[k] === undefined) delete out[k]; else out[k] = L[k];

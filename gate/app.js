@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import * as cloud from './cloud.js';
 import { makeReportPdf, NOTICE } from './report-pdf.js';
-import { dayReportDialog } from './day-report.js';
+import { dayPart, dayReport, dayText, DAY_TITLE } from './day-report.js';
 import { goodsText, goodsLines, lockSets, goodsCards, goodsSheet, goodsListSheet, ownGoods, goodsRows } from './goods.js';
 import { swingList, swingOf, swingText, swingAfter, swingSvg, miwaName, miwaNote } from './swing.js';
 import { PRACTICE, prefs } from './mode.js';
@@ -14,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.54.0';
-const APP_AT = '202701021214';
+const APP_VER = '0.58.2';
+const APP_AT = '202701021244';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -196,7 +196,9 @@ const MEMO_STAGES = [{ v: 'other', label: '写真' }];
 // ---- 不具合対応・交換の履歴 ----
 const LOG_STAGES = [{ v: 'before', label: '対応前' }, { v: 'after', label: '対応後' }];
 const LOG_RES = [{ v: 'open', label: '対応中', color: '#e5242b' }, { v: 'watch', label: '様子見', color: '#c77700' }, { v: 'done', label: '対応済み', color: '#28a745' }];
-const LOG_ACTS = ['調整', '修理', '交換', '清掃・注油', '設定変更', '点検のみ'];
+// 選ぶボタンの、初めの言葉。自分で直した言葉は logLists()
+const LOG_ACTS = { door: ['調整', '建付調整', '修理', '交換', '清掃・注油', '設定変更', '点検のみ'], dev: ['調整', '修理', '交換', '清掃・注油', '設定変更', '点検のみ'] };
+const ACT_LOCK = ['交換', '点検のみ'];   // 特別な動きが付いている言葉。消したり変えたりできない
 const LOG_TROUBLES = {
   door: ['鍵が回りにくい', '鍵が抜けない', '施錠できない', '解錠できない', '扉が閉まりきらない', '扉がこすれる', 'ラッチが引っかかる', '電気錠が動かない', 'ガタつき', '異音'],
   dev: ['反応しない', 'カードを読まない', '番号が押せない', '画面が出ない', 'ときどき動かない', '通信エラー', '警報・ブザーが止まらない', '電源が入らない'],
@@ -214,12 +216,60 @@ const logDate = (l) => logDay(l).split('-').map(Number).join('/');
 const logNew = (a, b) => logDay(b).localeCompare(logDay(a)) || (b.createdAt || 0) - (a.createdAt || 0);   // 新しい順
 const logsOf = (id, items) => items.filter((x) => isLog(x) && x.of === id).sort(logNew);
 const logTo = (l) => [l.toMaker, l.toModel].filter(Boolean).join(' ');
+// したことは、いくつでも（「、」でつなげて 1 つの文で持つ）。交換が 2 か所以上のときは、2 つめからを more に持つ
+const logActs = (l) => String(l.act || '').split(/[、\n]/).map((x) => x.trim()).filter(Boolean);
+const logExs = (l) => (logActs(l).includes('交換') ? [l, ...(Array.isArray(l.more) ? l.more : [])] : []);
 // したこと（交換なら、どこを 何から何に）
-const logAct = (l) => {
-  if (l.act !== '交換') return l.act || '';
+const logAct = (l) => logActs(l).map((w) => (w === '交換' ? logExs(l).map(exText).join('、') : w)).join('、');
+const exText = (l) => {
   const to = logTo(l), what = l.from && to ? `${l.from} → ${to}` : to ? `新 ${to}` : l.from ? `旧 ${l.from}` : '';
   return [`${l.part ? l.part + 'を' : ''}交換`, what].filter(Boolean).join('：');
 };
+// ---- 選ぶボタンの言葉（自分で直せる）----
+// 4 つの一覧（扉・機器 × 不具合・したこと）を、直した日時つきで持つ。この端末の設定と、現場（project.json の words）の両方に書き、
+// いちばん新しいものを使う。現場に書くのは、クラウドを通して、ほかの端末でも同じにするため。
+const WORDS_KEY = 'genba.log.words';
+const WORD_DEF = { door: LOG_TROUBLES.door, dev: LOG_TROUBLES.dev, doorAct: LOG_ACTS.door, devAct: LOG_ACTS.dev };
+async function logLists() {
+  let mine = {}; try { mine = cloud.wordsClean(JSON.parse(prefs().getItem(WORDS_KEY) || '{}')); } catch { /* noop */ }
+  const out = (await db.all('projects')).reduce((x, p) => cloud.wordsMerge(x, p.words), mine);
+  if (JSON.stringify(out) !== JSON.stringify(mine)) try { prefs().setItem(WORDS_KEY, JSON.stringify(out)); } catch { /* noop */ }
+  return out;
+}
+const listOf = (lists, key) => { const l = lists[key]?.w || WORD_DEF[key]; return key.endsWith('Act') ? [...l, ...ACT_LOCK.filter((x) => !l.includes(x))] : l; };
+// 言葉の一覧を、現場に書く（同じなら書かない）
+async function putLists(pid, lists, touch) {
+  const p = await db.get('projects', pid); if (!p) return;
+  const words = Object.keys(lists).length ? lists : p.words, same = JSON.stringify(words) === JSON.stringify(p.words);
+  if (same && !touch) return;
+  if (!same) p.words = words;
+  if (touch) p.updatedAt = Date.now();
+  await db.put('projects', p);
+}
+// 言葉を足す・直す・消す・並べ替えるシート。保存したら新しい一覧、やめたら null
+function wordsSheet(title, list, def, lock = []) {
+  return new Promise((resolve) => {
+    const row = (w) => `<div class="w-row">${lock.includes(w) ? `<b data-lock="${esc(w)}">${esc(w)}<small>（変えられません）</small></b>` : `<input value="${esc(w)}" maxlength="40" placeholder="ボタンの言葉" autocomplete="off" aria-label="ボタンの言葉">`}
+      <button type="button" data-m="-1" aria-label="上へ">▲</button><button type="button" data-m="1" aria-label="下へ">▼</button><button type="button" data-rm aria-label="消す" ${lock.includes(w) ? 'disabled' : ''}>✕</button></div>`;
+    const s = openSheet(`<form class="sheet-form words"><div class="sheet-title">${esc(title)}</div>
+      <p class="w-note">前に書いた履歴の文は変わりません。</p>
+      <div class="w-list">${list.map(row).join('')}</div>
+      <div class="w-foot"><button type="button" class="btn sm" data-add>＋ 言葉を足す</button><button type="button" class="btn sm" data-def>初めの言葉に戻す</button></div>
+      <div class="row"><button type="button" class="btn" data-cancel>キャンセル</button><button type="button" class="btn primary" data-ok>保存</button></div></form>`);
+    const box = $('.w-list', s.el);
+    $('form', s.el).addEventListener('submit', (e) => e.preventDefault());
+    s.el.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const r = b.closest('.w-row');
+      if (b.dataset.m) { if (b.dataset.m < 0) r.previousElementSibling?.before(r); else r.nextElementSibling?.after(r); b.focus(); }
+      else if ('rm' in b.dataset) r.remove();
+      else if ('add' in b.dataset) { box.insertAdjacentHTML('beforeend', row('')); const n = box.lastElementChild; n.scrollIntoView({ block: 'nearest' }); $('input', n).focus(); }
+      else if ('def' in b.dataset) box.innerHTML = def.map(row).join('');
+      else if ('cancel' in b.dataset) { s.close(); resolve(null); }
+      else if ('ok' in b.dataset) { s.close(); resolve(cloud.wordList([...box.children].map((x) => $('[data-lock]', x)?.dataset.lock ?? $('input', x).value))); }
+    });
+  });
+}
 const logWords = (l) => String(l.trouble || '').split(/[、\n]/).map((x) => x.trim()).filter(Boolean);
 // 同じ扉・機器で、同じ不具合が何回目か（1 回目は 0）
 function logTimes(l, logs) {
@@ -373,28 +423,51 @@ async function renderCrop(d, focus, others, canvas, cssW, cssH, frac = 0.22) {
   }
   const toC = (it) => [(it.x * d.width - sx) * k, (it.y * d.height - sy) * k];
   const lead = (it) => (hasLead(it) ? [(it.lx * d.width - sx) * k, (it.ly * d.height - sy) * k] : []);
+  const marks = [];
   for (const o of others) {
     if (o.id === focus.id) continue;
     const [x, y] = toC(o);
     if (x < -50 || y < -50 || x > canvas.width + 50 || y > canvas.height + 50) continue;
-    drawMark(ctx, o, x, y, ...(lead(o).length ? lead(o) : [null, null]), dpr * 0.8, 0.55);
+    marks.push([ctx, o, x, y, ...(lead(o).length ? lead(o) : [null, null]), dpr * 0.8, 0.55]);
   }
-  const [fx, fy] = toC(focus);
-  drawMark(ctx, focus, fx, fy, ...(lead(focus).length ? lead(focus) : [null, null]), dpr * 1.1, 1);
+  marks.push([ctx, focus, ...toC(focus), ...(lead(focus).length ? lead(focus) : [null, null]), dpr * 1.1, 1]);
+  drawMarks(marks);
 }
 
-// 図面の印を 1 つ描く（扉・メモ・文字）。pc は写真の枚数
+// 札と先をつなぐ線。図面の線にまぎれないように、白いふちを付ける（画面の図面と、画面のレポート）
+const leadSvg = (l, W, H) => {
+  const line = (i, c, col) => `<line class="${c}${i.type === 'text' ? ' t' : ''}" x1="${n01(i.lx) * W}" y1="${n01(i.ly) * H}" x2="${n01(i.x) * W}" y2="${n01(i.y) * H}" stroke="${col}" style="--len:${Math.hypot((i.lx - i.x) * W, (i.ly - i.y) * H)}px"/>`;
+  return `<svg class="leads" viewBox="0 0 ${+W || 1} ${+H || 1}" preserveAspectRatio="none">${l.map((i) => line(i, 'edge', '#fff')).join('')}${l.map((i) => line(i, 'ink', markColor(i))).join('')}</svg>`;
+};
+// 図面の印をまとめて描く。線が札の上を横切らないように、線と先を全部描いてから、札を描く。marks = drawMark に渡すもの
+function drawMarks(marks) { marks.forEach((m) => drawLead(...m)); marks.forEach((m) => drawMark(...m)); }
+// 札と先をつなぐ線と、先の丸（文字は矢印）
+function drawLead(ctx, it, X, Y, LX, LY, scale, alpha) {
+  if (LX == null || LY == null) return;
+  const text = it.type === 'text', color = text ? TEXT_COLOR : markColor(it), len = Math.hypot(X - LX, Y - LY) || 1;
+  ctx.save(); ctx.globalAlpha = alpha;
+  const t = text ? Math.max(0, 1 - 9 * scale / len) : 1;   // 矢印の先から線がはみ出さないように、手前で止める
+  for (const [w, c] of [[4.4, '#fff'], [2.4, color]]) {
+    ctx.strokeStyle = c; ctx.lineWidth = w * scale;
+    ctx.beginPath(); ctx.moveTo(LX, LY); ctx.lineTo(LX + (X - LX) * t, LY + (Y - LY) * t); ctx.stroke();
+  }
+  ctx.fillStyle = color;
+  if (text) {
+    const a = Math.atan2(Y - LY, X - LX), L = 13 * scale, w = 6 * scale, c = Math.cos(a), s = Math.sin(a);
+    ctx.beginPath(); ctx.moveTo(X, Y); ctx.lineTo(X - L * c + w * s, Y - L * s - w * c); ctx.lineTo(X - L * c - w * s, Y - L * s + w * c); ctx.closePath(); ctx.fill();
+  } else {
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * scale;
+    ctx.beginPath(); ctx.arc(X, Y, 4.5 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// 図面の印を 1 つ描く（扉・メモ・文字。線は drawLead）。pc は写真の枚数
 function drawMark(ctx, it, X, Y, LX, LY, scale, alpha, pc) {
   const lead = LX != null && LY != null;
   if (it.type === 'text') {
     ctx.save(); ctx.globalAlpha = alpha;
     const tx = lead ? LX : X, ty = lead ? LY : Y;
-    if (lead) {
-      ctx.strokeStyle = ctx.fillStyle = TEXT_COLOR; ctx.lineWidth = 1.6 * scale;
-      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(X, Y); ctx.stroke();
-      const a = Math.atan2(Y - ty, X - tx), L = 11 * scale, w = 5 * scale, c = Math.cos(a), s = Math.sin(a);
-      ctx.beginPath(); ctx.moveTo(X, Y); ctx.lineTo(X - L * c + w * s, Y - L * s - w * c); ctx.lineTo(X - L * c - w * s, Y - L * s + w * c); ctx.closePath(); ctx.fill();
-    }
     textBlock(ctx, it.note || '', tx, ty, scale, 'center');
     ctx.restore();
     return;
@@ -441,10 +514,7 @@ function drawPinMarker(ctx, x, y, label, color, scale, alpha, lx, ly, square, pc
     ctx.fillText(String(pc), w / 2, -h / 2 + 0.5);
   };
   if (lx != null) {
-    ctx.strokeStyle = color; ctx.lineWidth = 1.8 * scale;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(lx, ly); ctx.stroke();
-    ctx.fillStyle = color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * scale;
-    ctx.beginPath(); ctx.arc(x, y, 4 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = color; ctx.strokeStyle = '#fff';
     ctx.translate(lx, ly); ctx.scale(scale, scale);
     ctx.lineWidth = 2;
     plate(0);
@@ -871,7 +941,7 @@ async function logTab(body, id, stale) {
     const q = S.q.trim().toLowerCase(), fs = S.s;
     $('#order').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.o === S.order));
     $('#chips').querySelectorAll('.chip').forEach((x) => { x.classList.toggle('on', x.dataset.s === fs); const n = x.querySelector('span'); if (n) n.textContent = D.logs.filter((l) => logRes(l).v === x.dataset.s).length; });
-    const list = D.logs.filter((l) => (!fs || (fs === 'ex' ? l.act === '交換' : logRes(l).v === fs))
+    const list = D.logs.filter((l) => (!fs || (fs === 'ex' ? logActs(l).includes('交換') : logRes(l).v === fs))
       && (!q || [code(l), room(l), l.trouble, logAct(l), l.note, l.by].join('\n').toLowerCase().includes(q)));
     const groups = {};
     list.forEach((l) => (groups[l.of] ??= []).push(l));
@@ -911,8 +981,7 @@ async function projectMenu(p) {
     ...(!cloud.isConfigured() ? [] : p.cloud
       ? [{ label: `☁ ${cl?.name} のフォルダを開く${cl?.canShare ? '（共有設定）' : ''}`, value: 'odopen' }, { label: '☁ 今すぐ同期', value: 'sync' }, { label: '☁ この端末の写真の容量を空ける', value: 'free' }]
       : [{ label: cloud.providers().length > 1 ? '☁ クラウドに保存' : '☁ OneDrive に保存（チームで共有）', value: 'link' }]),
-    { label: '📄 報告書PDFを作成', value: 'pdf' },
-    { label: '📝 作業報告書（日報）を作成', value: 'day' },
+    { label: '📄 報告書・日報を作成', value: 'pdf' },
     { label: '写真付きレポートを画面で見る', value: 'report' },
     { label: '🔩 使う商品の一覧（現場全体）', value: 'goods' },
     { label: '一覧をCSVで出力', value: 'csv' },
@@ -943,8 +1012,7 @@ async function projectMenu(p) {
     }
     route();
   }
-  if (a === 'pdf') reportPdfDialog(p);
-  if (a === 'day') dayReportDialog(p, TOOLS);
+  if (a === 'pdf') reportDialog(p);
   if (a === 'report') go(`#/r/${p.id}`);
   if (a === 'goods') showGoodsList(p.id);
   if (a === 'csv') exportCsv(p);
@@ -1081,13 +1149,16 @@ async function importPdf(projectId, file, base) {
 // ============================================================
 // 図面ビューア（パン・ピンチズーム）
 // ============================================================
-function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag, onTipDrag } = {}) {
-  let s = 1, tx = 0, ty = 0, minS = 0.05, maxS = 10;
+function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag, onTipDrag, onPan } = {}) {
+  let s = 1, tx = 0, ty = 0, minS = 0.05, maxS = 10, still = 0;
   content.style.width = W + 'px';
   content.style.height = H + 'px';
   const apply = () => {
     content.style.transform = `translate3d(${tx}px,${ty}px,0) scale(${s})`;
     content.style.setProperty('--inv', 1 / s);
+    // 動かしている間だけ軽い描き方にし、止まったら今の倍率で描き直す（付けたままだと、大きくしたときに線や札がぼやける）
+    content.style.willChange = 'transform';
+    clearTimeout(still); still = setTimeout(() => { content.style.willChange = 'auto'; }, 200);
   };
   const rect = () => stage.getBoundingClientRect();
   function fit() {
@@ -1139,8 +1210,8 @@ function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag, onTipDrag
     pts.set(e.pointerId, local(e));
     if (pts.size === 1) {
       const p = local(e);
-      g = { type: 'pan', sx: p.x, sy: p.y, tx, ty, moved: false, t: Date.now(), pin: e.target.closest('.pin')?.dataset.id };
-      if (g.pin && onPinDrag) g.type = 'pin';   // 番号の札をつかんだ: 動かせば札が動く（扉の位置はそのまま）
+      g = { type: 'pan', sx: p.x, sy: p.y, tx, ty, moved: false, fresh: true, t: Date.now(), pin: e.target.closest('.pin')?.dataset.id };
+      if (g.pin && onPinDrag && !e.target.closest('.off')) g.type = 'pin';   // 番号の札をつかんだ: 動かせば札が動く（扉の位置はそのまま）。薄い札は押して開くだけで、動かすと図面が動く
       else if (!g.pin && (g.tip = tipAt(e, p))) g.type = 'tip';   // 指している先をつかんだ: 先だけが動く（札はそのまま）
     } else if (pts.size === 2) {
       if ((g?.type === 'pin' || g?.type === 'tip') && g.moved) dragTo(pts.values().next().value, true);   // 動かしている途中で 2 本目の指: そこまでで決める
@@ -1167,6 +1238,8 @@ function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag, onTipDrag
       const dx = p.x - g.sx, dy = p.y - g.sy;
       if (!g.moved && Math.hypot(dx, dy) > 8) g.moved = true;
       if (g.moved) { tx = g.tx + dx; ty = g.ty + dy; apply(); }
+      // 図面をつかんで動かした（1 回につき 1 度だけ知らせる）。指は、二本指の拡大の置き始めと間違えないよう、少し長く動いてから
+      if (g.moved && g.fresh && Math.hypot(dx, dy) > (e.pointerType === 'mouse' ? 8 : 24)) { g.fresh = false; onPan?.(); }
     }
   });
   const end = (e) => {
@@ -1239,7 +1312,7 @@ async function viewDrawing(id, q, stale) {
   const ADD_HINT = { door: '扉の位置をタップ', dev: '', memo: 'メモを置く位置をタップ', text: '矢印の先（指したい所）をタップ' };
   const showAddBar = () => {
     $('#addBtn')?.classList.toggle('active', addMode);
-    $('#addbar').hidden = !addMode;
+    $('#addbar').hidden = !addMode; $('#stage').classList.toggle('placing', !!moveId || addMode);
     $('#addhint').textContent = addKind === 'dev' ? `${addDev}の位置をタップ` : ADD_HINT[addKind];
     $('#adddev').hidden = addKind !== 'dev';
     $('#adddev').querySelectorAll('[data-dk]').forEach((b) => b.classList.toggle('on', b.dataset.dk === addDev));
@@ -1284,20 +1357,24 @@ async function viewDrawing(id, q, stale) {
   const renderPins = () => {
     if (stale() || !$('#pins')) return;   // ほかの画面に移ったあとに呼ばれても何もしない
     const W = d.width, H = d.height;
-    const shown = items.filter((i) => !isWork(i) || (!hidden.has(i.status || 'todo') && !(hideDev && isDev(i)))), led = shown.filter(hasLead);
+    const isOff = (i) => isWork(i) && (hidden.has(i.status || 'todo') || (hideDev && isDev(i)));   // 下の色のボタンで外した状態: 薄く残す
+    $('#stage').classList.toggle('placing', !!moveId || addMode);
     // 引き出し線（図面の大きさの SVG に描き、線の太さは拡大しても変わらない）と、扉の位置の点（文字は矢印）
-    $('#pins').innerHTML = (led.length ? `<svg class="leads" viewBox="0 0 ${+W || 1} ${+H || 1}" preserveAspectRatio="none">${led.map((i) => `<line x1="${n01(i.x) * W}" y1="${n01(i.y) * H}" x2="${n01(i.lx) * W}" y2="${n01(i.ly) * H}" stroke="${markColor(i)}"/>`).join('')}</svg>
+    const draw = (shown, off) => { const led = shown.filter(hasLead); return (led.length ? `${leadSvg(led, W, H)}
       ${led.map((i) => (i.type === 'text'
         ? `<div class="ahead" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)};--a:${Math.atan2((i.y - i.ly) * H, (i.x - i.lx) * W)}rad"></div>`
-        : `<div class="gdot" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)}"></div>`)).join('')}${moveId ? '' : led.map((i) => `<div class="ptip" data-tip="${esc(i.id)}" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%"></div>`).join('')}` : '') + shown
+        : `<div class="gdot" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)}"></div>`)).join('')}${moveId || off ? '' : led.map((i) => `<div class="ptip" data-tip="${esc(i.id)}" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%"></div>`).join('')}` : '') + shown
       .map((i) => {
         const L = hasLead(i);
         const cls = ['pin', L ? 'lead' : '', tcls(i), i.id === moveId ? 'moving' : '', i.id === focusId ? 'focus' : '', i.id === paneId ? 'sel' : ''].join(' ');
         const style = `left:${n01(L ? i.lx : i.x) * 100}%;top:${n01(L ? i.ly : i.y) * 100}%;--c:${markColor(i)}`;
         if (i.type === 'text') return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.note || '（文字）')}</span></div>`;
         const c = cmtOf(i), n = pc[i.id];
-        return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.code || '●')}</span>${n ? `<i class="pc">${n}</i>` : ''}${bad.has(i.id) ? '<i class="bad" title="対応中の不具合があります">!</i>' : ''}${c ? `<div class="cmt">${esc(c)}</div>` : ''}</div>`;
-      }).join('');
+        return `<div class="${cls}" data-id="${esc(i.id)}" style="${style}"><span>${esc(i.code || '●')}</span>${n ? `<i class="pc">${n}</i>` : ''}${bad.has(i.id) ? '<i class="bad" title="対応中の不具合があります">!</i>' : ''}${c && !off ? `<div class="cmt">${esc(c)}</div>` : ''}</div>`;
+      }).join(''); };
+    // 薄い札を先に描き、濃い札が必ず上になる（重なったら濃い札が先に押せる）。開いている扉・動かしている扉は、外した状態でも見つけられる濃さにする
+    const offs = items.filter(isOff), cur = (i) => i.id === paneId || i.id === moveId || i.id === focusId;
+    $('#pins').innerHTML = `<div class="off">${draw(offs.filter((i) => !cur(i)), true)}</div><div class="off cur">${draw(offs.filter(cur), true)}</div>${draw(items.filter((i) => !isOff(i)))}`;
     $('#chips').innerHTML = STATUSES.map((s) => {
       const n = items.filter((i) => isWork(i) && (i.status || 'todo') === s.v).length;
       return `<button class="chip ${hidden.has(s.v) ? '' : 'on'}" data-s="${s.v}" style="--c:${s.color}">${s.label} <b>${n}</b></button>`;
@@ -1433,6 +1510,8 @@ async function viewDrawing(id, q, stale) {
 
   const viewer = createViewer($('#stage'), $('#content'), d.width, d.height, {
     onPin: (pid) => { if (!moveId) openPane(pid); },
+    // 枠が出ているときに図面をドラッグしたら、枠を閉じて図面に戻る（打ちかけの文字は closePane が保存する）。新しい位置を選んでいる間は閉じない
+    onPan: () => { if (pane && !moveId) closePane(); },
     // 札・文字をつかんで動かす。元の位置の近く（20px 以内）で離すと、引き出し線をやめて元の形に戻る
     onPinDrag: (pid, nx, ny, done, px) => {
       if (moveId) return;
@@ -1471,6 +1550,8 @@ async function viewDrawing(id, q, stale) {
       renderPins();
     },
     onTap: (nx, ny) => {
+      // 枠が出ているときに図面の何もない所（図面の外の灰色も）を押したら、枠を閉じる。場所を決めている間は、そちらが先
+      if (pane && !moveId && !addMode) { closePane(); return false; }
       if (nx < 0 || ny < 0 || nx > 1 || ny > 1) return false;
       if (moveId) {
         (async () => {
@@ -1494,7 +1575,7 @@ async function viewDrawing(id, q, stale) {
         (async () => {
           const projectItems = await db.by('items', 'projectId', d.projectId);
           const now = Date.now();
-          hidden.delete('todo'); if (kind === 'dev') hideDev = false;   // 隠している状態でも、足したものは見えるように
+          hidden.delete('todo'); if (kind === 'dev') hideDev = false;   // 外している状態でも、足したものは濃く見えるように
           const base = { id: uid(), projectId: d.projectId, drawingId: d.id, x: nx, y: ny, createdAt: now, updatedAt: now };
           let it;
           if (kind === 'text') {
@@ -1733,6 +1814,7 @@ function bindOther(form, fields, cur, done) {
 // o = { onClose, onSaved, setItem(メーカー, 品番) }
 async function logEditor(host, it, logId, o) {
   const items = await db.by('items', 'projectId', it.projectId);
+  let lists = await logLists();
   const old = logId ? items.find((x) => x.id === logId && isLog(x)) : null;
   if (logId && !old) { toast('この履歴は削除されています'); return null; }
   if (!host.isConnected) return null;
@@ -1744,25 +1826,35 @@ async function logEditor(host, it, logId, o) {
     { k: 'toMaker', label: '新しい品のメーカー', options: dev ? DEV_MAKERS : LOCK_MAKERS, other: true, ph2: '例: メーカー名' },
     dev ? { k: 'toModel', label: '新しい型番', models: true, ph2: '例: 本体の銘板に書いてある型番' } : { k: 'toModel', label: '新しい品番', ph: '例: U9LA-1' },
   ];
-  const [fPart, fMaker, fModel] = fields;
+  // 交換の欄 1 つ分。2 つめからは、欄の名前の後ろに _番号 を付ける
+  const nm = (k, i) => (i ? `${k}_${i}` : k), exIds = [0];
+  const exHtml = (i, r) => {
+    const f = fields.slice(0, 3).map((x) => ({ ...x, k: nm(x.k, i) })), v = { [nm('part', i)]: r.part, [nm('toMaker', i)]: r.toMaker, [nm('toModel', i)]: r.toModel, kind: it.kind, maker: r.toMaker, model: r.toModel };
+    if (i) { fields.push(...f); exIds.push(i); }
+    return `<div class="log-ex" data-one="${i}">
+        ${i ? '<div class="fld full log-more"><b>もう 1 か所の交換</b><button type="button" class="btn sm danger" data-l="exdel">この欄を消す</button></div>' : ''}
+        ${fieldHtml(f[0], v)}
+        <label class="fld full"><span>前の品</span><input name="${nm('from', i)}" value="${esc(r.from)}" placeholder="例: MIWA LA" autocomplete="off"></label>
+        ${fieldHtml(f[1], v)}${fieldHtml(f[2], v)}
+        <button type="button" class="btn sm fld full" data-l="apply" hidden></button>
+      </div>`;
+  };
+  const wordBtns = () => listOf(lists, K).map((w) => `<button type="button" class="chip" data-w="${esc(w)}">${esc(w)}</button>`).join('');
+  // 一覧から消した言葉でも、この履歴に書いてあれば出す（見えないまま残らないように）
+  const actBtns = (act) => { const l = listOf(lists, K + 'Act'); return [...l, ...logActs({ act }).filter((w) => !l.includes(w))].map((w) => `<button type="button" class="chip" data-act="${esc(w)}">${esc(w)}</button>`).join(''); };
   const el = document.createElement('div');
   el.className = 'log-edit';
   el.innerHTML = `
     <div class="pane-head"><button type="button" class="btn sm" data-l="back">‹ 戻る</button><b class="pane-title">${esc(it.code || noCode(it))} の履歴</b><button type="button" class="btn sm danger" data-l="del">削除</button></div>
     <section><form class="form" autocomplete="off">
-      <div class="fld full"><span>不具合の内容（押して選ぶ。いくつでも）</span><div class="doorpick" data-words>${LOG_TROUBLES[K].map((w) => `<button type="button" class="chip" data-w="${w}">${w}</button>`).join('')}</div>
+      <label class="fld"><span>日付</span><input type="date" name="at" value="${esc(rec.at)}"></label>
+      <div class="fld full"><div class="w-head"><span>不具合の内容（押して選ぶ。いくつでも）</span><button type="button" class="btn sm" data-l="words" data-k="">ボタンを編集</button></div><div class="doorpick" data-words>${wordBtns()}</div>
         <textarea name="trouble" rows="2" placeholder="ほかの内容は、ここに書く">${esc(rec.trouble)}</textarea></div>
-      <div class="fld full"><span>したこと</span><div class="doorpick" data-acts>${LOG_ACTS.map((w) => `<button type="button" class="chip" data-act="${w}">${w}</button>`).join('')}</div><input type="hidden" name="act" value="${esc(rec.act)}"></div>
-      <div class="log-ex" data-ex hidden>
-        ${fieldHtml(fPart, rec)}
-        <label class="fld full"><span>前の品</span><input name="from" value="${esc(rec.from)}" placeholder="例: MIWA LA" autocomplete="off"></label>
-        ${fieldHtml(fMaker, rec)}${dev ? fieldHtml(fModel, { kind: it.kind, maker: rec.toMaker, model: rec.toModel, toModel: rec.toModel }) : fieldHtml(fModel, rec)}
-        <button type="button" class="btn sm fld full" data-l="apply" hidden></button>
-      </div>
+      <div class="fld full"><div class="w-head"><span>したこと（押して選ぶ。いくつでも）</span><button type="button" class="btn sm" data-l="words" data-k="Act">ボタンを編集</button></div><div class="doorpick" data-acts>${actBtns(rec.act)}</div><input type="hidden" name="act" value="${esc(rec.act)}"></div>
+      <div class="log-exs" data-ex hidden>${[rec, ...(Array.isArray(rec.more) ? rec.more : [])].map((r, i) => exHtml(i, r)).join('')}<button type="button" class="btn sm" data-l="exadd">＋ 交換した所を足す</button></div>
       <div class="fld full"><span>今の様子</span><div class="seg seg-3">${LOG_RES.map((x) => `<label style="--c:${x.color}"><input type="radio" name="res" value="${x.v}" ${logRes(rec).v === x.v ? 'checked' : ''}><span>${x.label}</span></label>`).join('')}</div></div>
       <label class="fld full"><span>メモ</span><textarea name="note" rows="2" placeholder="例: ストライクを 2mm 調整。次に出たらケース交換">${esc(rec.note)}</textarea></label>
-      <label class="fld"><span>日付</span><input type="date" name="at" value="${esc(rec.at)}"></label>
-      <label class="fld"><span>対応した人</span><input name="by" value="${esc(rec.by)}" autocomplete="off"></label>
+      <label class="fld full"><span>対応した人</span><input name="by" value="${esc(rec.by)}" autocomplete="off"></label>
     </form></section>
     <section><h2>写真 <small data-phcount></small></h2>${photoGroups(LOG_STAGES)}</section>
     <div class="bottom-actions"><button type="button" class="btn primary" data-l="back">完了</button></div>`;
@@ -1771,15 +1863,18 @@ async function logEditor(host, it, logId, o) {
   host.classList.add('log-open');
   if (host.classList.contains('dpanel')) host.scrollTop = 0; else window.scrollTo(0, 0);
   const form = $('form', el);
-  const read = () => { const fd = new FormData(form); return Object.fromEntries(['at', 'trouble', 'act', 'res', 'part', 'from', 'toMaker', 'toModel', 'note', 'by'].map((k) => [k, String(fd.get(k) ?? '').trim()])); };
+  const EX = ['part', 'from', 'toMaker', 'toModel'], vals = {};   // vals = 「一覧にない」を選んでいる間に使う、その前の値
+  const exOf = (fd, i) => Object.fromEntries(EX.map((k) => { const n = nm(k, i), v = String(fd.get(n) ?? '').trim(); if (v !== '__other') vals[n] = v; return [k, vals[n] || '']; }));
+  const read = () => {
+    const fd = new FormData(form);
+    return { ...Object.fromEntries(['at', 'trouble', 'act', 'res', 'note', 'by'].map((k) => [k, String(fd.get(k) ?? '').trim()])), ...exOf(fd, 0), more: exIds.slice(1).map((i) => exOf(fd, i)).filter((x) => EX.some((k) => x[k])) };
+  };
   let last = read(), timer = null, chain = Promise.resolve();
   // 欄の中身は呼ばれたその時に読む（画面が消えるときにも間に合うように）。書くのは順番に 1 つずつ
   const save = (force) => {
     clearTimeout(timer); timer = null;
     const v = read(), was = last;
-    if (v.toModel === '__other') v.toModel = was.toModel;
-    for (const k of ['part', 'toMaker']) if (v[k] === '__other') v[k] = was[k];
-    const keys = Object.keys(v).filter((k) => v[k] !== was[k]);
+    const keys = Object.keys(v).filter((k) => JSON.stringify(v[k]) !== JSON.stringify(was[k]));
     if (!exists && !force && !(v.trouble || v.act || v.note)) return chain;   // まだ何も書いていない → 残さない
     if (exists && !keys.length) return chain;
     last = v;
@@ -1788,12 +1883,13 @@ async function logEditor(host, it, logId, o) {
     chain = chain.then(async () => {
       const now = Date.now();
       if (first) {
-        await db.put('items', { id, projectId: it.projectId, drawingId: 'log', type: 'memo', log: 1, _hw2: 1, of: it.id, ofCode: it.code || '', ...(dev ? { ofDev: 1 } : {}), x: 0.5, y: 0.5, ...v, createdAt: now, updatedAt: now });
-        await touchProject(it.projectId);
+        await db.put('items', { id, projectId: it.projectId, drawingId: 'log', type: 'memo', log: 1, _hw2: 1, of: it.id, ofCode: it.code || '', ...(dev ? { ofDev: 1 } : {}), x: 0.5, y: 0.5, ...v, more: v.more.length ? v.more : undefined, createdAt: now, updatedAt: now });
+        await putLists(it.projectId, lists, true);
       } else {
         const cur = await db.get('items', id);   // 直した欄だけを書く（その間に届いたほかの人の直しを消さない）
         if (!cur) { toast('この履歴は、ほかの人に削除されました', 4000); return; }
         for (const k of keys) cur[k] = v[k];
+        if (!cur.more?.length) delete cur.more;
         cur.updatedAt = now;
         await db.put('items', cur);
       }
@@ -1802,33 +1898,37 @@ async function logEditor(host, it, logId, o) {
     return chain;
   };
   const sync = () => {
-    const words = logWords({ trouble: form.trouble.value }), act = form.act.value;
+    const words = logWords({ trouble: form.trouble.value }), acts = logActs({ act: form.act.value });
     el.querySelectorAll('[data-w]').forEach((b) => b.classList.toggle('on', words.includes(b.dataset.w)));
-    el.querySelectorAll('[data-act]').forEach((b) => b.classList.toggle('on', act === b.dataset.act));
-    $('[data-ex]', el).hidden = act !== '交換';
-    const v = read(), b = $('[data-l=apply]', el), same = v.toModel === (it.model || '') && (!v.toMaker || v.toMaker === (it.maker || ''));
-    b.hidden = !(LOG_MAIN.includes(v.part) && v.toModel && v.toModel !== '__other');
+    el.querySelectorAll('[data-act]').forEach((b) => b.classList.toggle('on', acts.includes(b.dataset.act)));
+    $('[data-ex]', el).hidden = !acts.includes('交換');
+    const fd = new FormData(form);
+    exIds.forEach((i) => syncApply(exOf(fd, i), $(`[data-one="${i}"] [data-l=apply]`, el)));
+  };
+  const syncApply = (v, b) => {
+    const same = v.toModel === (it.model || '') && (!v.toMaker || v.toMaker === (it.maker || ''));
+    b.hidden = !(LOG_MAIN.includes(v.part) && v.toModel);
     b.disabled = same;
     b.textContent = same ? `✓ ${dev ? '機器' : '扉'}の情報も、この品になっています` : `${dev ? '機器の情報の型番' : '扉の情報の品番'}も、新しい品に変える`;
   };
   // 前の品: 同じ所の前の交換で入れた品。なければ、扉・機器の情報の品番
-  const fillFrom = () => {
-    const part = form.part.value;
-    if (form.from.value && form.from.value !== autoFrom) return;
-    const prev = others.find((x) => x.act === '交換' && x.part === part && logTo(x));
-    autoFrom = prev ? logTo(prev) : LOG_MAIN.includes(part) ? [it.maker, it.model].filter(Boolean).join(' ') : '';
-    form.from.value = autoFrom;
+  const autoFrom = {}, fel = (k, i) => form.elements[nm(k, i)];
+  const fillFrom = (i) => {
+    const part = fel('part', i).value, from = fel('from', i);
+    if (from.value && from.value !== autoFrom[i]) return;
+    const prev = others.flatMap(logExs).find((x) => x.part === part && logTo(x));
+    from.value = autoFrom[i] = prev ? logTo(prev) : LOG_MAIN.includes(part) ? [it.maker, it.model].filter(Boolean).join(' ') : '';
   };
-  let autoFrom = null;
-  const models = () => { if (dev) form.toModel.innerHTML = modelOptions({ kind: it.kind, maker: form.toMaker.value, model: form.toModel.value }); };
+  const models = (i) => { if (dev) fel('toModel', i).innerHTML = modelOptions({ kind: it.kind, maker: fel('toMaker', i).value, model: fel('toModel', i).value }); };
   const changed = (name) => {
-    if (name === 'res') resTouched = true;
-    if (name === 'part') fillFrom();
-    if (name === 'toModel' && dev && !form.toMaker.value && makerOfModel(form.toModel.value)) { setSelect(form.toMaker, makerOfModel(form.toModel.value)); models(); }
-    if (name === 'toMaker') models();
+    const [k, n] = String(name).split('_'), i = +n || 0;
+    if (k === 'res') resTouched = true;
+    if (k === 'part') fillFrom(i);
+    if (k === 'toModel' && dev && !fel('toMaker', i).value && makerOfModel(fel('toModel', i).value)) { setSelect(fel('toMaker', i), makerOfModel(fel('toModel', i).value)); models(i); }
+    if (k === 'toMaker') models(i);
     sync(); save();
   };
-  bindOther(form, fields, (k) => last[k], changed);
+  bindOther(form, fields, (k) => vals[k], changed);
   form.addEventListener('submit', (e) => e.preventDefault());
   form.addEventListener('input', (e) => { if (e.target.value === '__other') return; sync(); clearTimeout(timer); timer = setTimeout(save, 500); });
   form.addEventListener('change', (e) => changed(e.target.name));
@@ -1843,19 +1943,43 @@ async function logEditor(host, it, logId, o) {
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.w) {
-      const w = logWords({ trouble: form.trouble.value }), k = w.indexOf(b.dataset.w);
-      if (k >= 0) w.splice(k, 1); else w.push(b.dataset.w);
-      form.trouble.value = w.join('、');
+      // 手で打った文や改行は、そのまま残す
+      const t = form.trouble.value, w = b.dataset.w;
+      if (logWords({ trouble: t }).includes(w)) {
+        const s = t.split(/([、\n])/), k = s.findIndex((x, n) => n % 2 === 0 && x.trim() === w);
+        s.splice(k ? k - 1 : 0, 2);
+        form.trouble.value = s.join('');
+      } else form.trouble.value = t.trim() ? t.replace(/[、\s]+$/, '') + '、' + w : w;
       changed('trouble');
     } else if (b.dataset.act) {
-      form.act.value = form.act.value === b.dataset.act ? '' : b.dataset.act;
+      // いくつでも選べる。「点検のみ」だけは、ほかと一緒に選べない
+      const w = b.dataset.act, was = logActs({ act: form.act.value }), order = [...el.querySelectorAll('[data-act]')].map((x) => x.dataset.act);
+      const acts = was.includes(w) ? was.filter((x) => x !== w) : w === '点検のみ' ? [w] : [...was.filter((x) => x !== '点検のみ'), w].sort((a, c) => order.indexOf(a) - order.indexOf(c));
+      form.act.value = acts.join('、');
       // 対応を選んだら「対応済み」にしておく（自分で様子を選んだあとは変えない）
-      if (!resTouched) form.res.value = form.act.value && form.act.value !== '点検のみ' ? 'done' : 'open';
-      if (form.act.value === '交換' && !form.part.value) { form.part.value = dev ? '本体' : ''; if (dev) fillFrom(); }
+      if (!resTouched) form.res.value = acts.length && !acts.includes('点検のみ') ? 'done' : 'open';
+      if (w === '交換' && acts.includes(w) && !form.part.value && dev) { form.part.value = '本体'; fillFrom(0); }
       changed('act');
     } else if (b.dataset.l === 'back') close();
-    else if (b.dataset.l === 'apply') {
-      const v = read();
+    else if (b.dataset.l === 'words') {
+      const key = K + b.dataset.k, r = await wordsSheet(`「${b.dataset.k ? 'したこと' : '不具合の内容'}」のボタン（${dev ? '機器' : '扉'}）`, listOf(lists, key), WORD_DEF[key], b.dataset.k ? ACT_LOCK : []);
+      if (!r || JSON.stringify(r) === JSON.stringify(listOf(lists, key))) return;
+      lists = await logLists();
+      lists[key] = { at: Math.max(Date.now(), (lists[key]?.at || 0) + 1), w: r };
+      try { prefs().setItem(WORDS_KEY, JSON.stringify(lists)); } catch { /* 端末に残せなくても、現場には書く */ }
+      await putLists(it.projectId, lists);
+      $('[data-words]', el).innerHTML = wordBtns(); $('[data-acts]', el).innerHTML = actBtns(form.act.value);
+      sync(); toast('ボタンの言葉を変えました');
+    } else if (b.dataset.l === 'exadd') {
+      const i = Math.max(...exIds) + 1;
+      b.insertAdjacentHTML('beforebegin', exHtml(i, {}));
+      sync(); fel('part', i).focus();
+    } else if (b.dataset.l === 'exdel') {
+      const x = b.closest('[data-one]'), i = +x.dataset.one;
+      exIds.splice(exIds.indexOf(i), 1); x.remove();
+      sync(); save();
+    } else if (b.dataset.l === 'apply') {
+      const v = exOf(new FormData(form), +b.closest('[data-one]').dataset.one);
       await o.setItem(v.toMaker || makerOfModel(v.toModel) || it.maker || '', v.toModel);
       sync(); toast(`${dev ? '機器' : '扉'}の情報を ${logTo(v)} に変えました`);
     } else if (b.dataset.l === 'del') {
@@ -2378,7 +2502,7 @@ async function viewReport(pid, stale) {
       return `<section class="r-drawing">
         <h2>${esc(d.name)} <small>${its.length} 件</small></h2>
         <div class="r-plan"><img src="${objUrl(d.blob)}" alt="">
-          ${(() => { const all = allItems.filter((i) => i.drawingId === d.id); return (all.some(hasLead) ? `<svg class="leads" viewBox="0 0 ${+d.width || 1} ${+d.height || 1}" preserveAspectRatio="none">${all.filter(hasLead).map((i) => `<line x1="${n01(i.x) * d.width}" y1="${n01(i.y) * d.height}" x2="${n01(i.lx) * d.width}" y2="${n01(i.ly) * d.height}" stroke="${markColor(i)}"/>`).join('')}</svg>` : '')
+          ${(() => { const all = allItems.filter((i) => i.drawingId === d.id); return (all.some(hasLead) ? leadSvg(all.filter(hasLead), d.width, d.height) : '')
             + all.map((i) => `<div class="r-pin ${hasLead(i) ? 'lead' : ''} ${tcls(i)}" style="left:${n01(hasLead(i) ? i.lx : i.x) * 100}%;top:${n01(hasLead(i) ? i.ly : i.y) * 100}%;--c:${markColor(i)}">${esc(i.type === 'text' ? i.note : i.code || '●')}${cmtOf(i) ? `<div class="cmt">${esc(cmtOf(i))}</div>` : ''}</div>`).join(''); })()}
         </div>
         ${its.map((i) => `<article class="r-item">
@@ -2423,27 +2547,77 @@ const REPORT_FILTERS = [
   { v: 'done', label: '完了のみ', fn: (i) => i.status === 'done' },
 ];
 
-async function reportPdfDialog(p) {
-  const drawings = sortDrawings(await db.by('drawings', 'projectId', p.id));
-  if (!drawings.length) return toast('図面がありません');
-  const allItems = await db.by('items', 'projectId', p.id), hasDev = allItems.some(isDev), hasLog = allItems.some(isLog), hasGoods = allItems.some((i) => isDoor(i) && goodsText(i));
+// 報告書の履歴の載せ方。まとめ方（扉ごと・日付ごと）と、載せる範囲（すべて・期間・最新の 1 件）
+const LOG_BY = [['item', '扉ごと'], ['day', '日付ごと']];
+const LOG_RANGE = [['all', 'すべて'], ['term', '期間を選ぶ'], ['last', '最新の 1 件だけ']];
+// 報告書に載せる扉・機器（選んだ図面・対象のもの）を、図面ごとに、符号の順で
+function reportSections(drawings, allItems, opts) {
+  const filter = REPORT_FILTERS.find((f) => f.v === opts.filter) || REPORT_FILTERS[0];
+  return drawings
+    .filter((d) => opts.drawings.includes(d.id))
+    .map((d) => {
+      const siblings = allItems.filter((i) => i.drawingId === d.id && (opts.dev || !isDev(i)));
+      const pick = (l) => l.filter(filter.fn).sort((a, b) => (a.code ? 0 : 1) - (b.code ? 0 : 1) || natural(a.code, b.code));
+      return { d, its: pick(doorsOf(siblings)), devs: pick(devsOf(siblings)), memos: siblings.filter((i) => isMemo(i) && i._pc).sort(byCode), siblings, extra: siblings.filter((i) => !isWork(i)) };
+    });
+}
+// 期間。空けた所は「はじめから」「最新まで」。逆に入れてあれば入れ替える
+const logTerm = (o) => { const a = o.logFrom || '', b = o.logTo || ''; return a && b && a > b ? [b, a] : [a, b]; };
+// 報告書に載せる履歴を、まとまり（扉ごと・日付ごと）に分ける。どちらも古い順。all = 範囲で減らす前の件数
+function reportLogs(sections, allItems, o) {
+  const [from, to] = logTerm(o), groups = new Map();
+  let all = 0, n = 0;
+  for (const i of sections.flatMap((x) => [...x.its, ...x.devs])) {
+    const own = logsOf(i.id, allItems);   // 新しい順
+    all += own.length;
+    const use = o.logRange === 'last' ? own.slice(0, 1) : o.logRange === 'term' ? own.filter((l) => (!from || logDay(l) >= from) && (!to || logDay(l) <= to)) : own;
+    for (const l of use.reverse()) {
+      const k = o.logBy === 'day' ? logDay(l) : i.id, code = i.code || noCode(i), room = i.room || '';
+      if (!groups.has(k)) groups.set(k, { key: k, head: o.logBy === 'day' ? logDate(l) : code, sub: o.logBy === 'day' ? '' : room, rows: [] });
+      groups.get(k).rows.push({ date: logDate(l), code, room, trouble: l.trouble || '', act: [logAct(l), l.note, l.by && `（${l.by}）`].filter(Boolean).join('\n'), res: logRes(l) });
+      n++;
+    }
+  }
+  const list = [...groups.values()];
+  if (o.logBy === 'day') list.sort((a, b) => a.key.localeCompare(b.key));
+  const d = (v) => v.split('-').map(Number).join('/');
+  const label = o.logRange === 'last' ? '最新の 1 件だけ' : o.logRange === 'term' && (from || to) ? `${from ? d(from) : ''}〜${to ? d(to) : ''}` : '';
+  return { groups: list, n, all, label, by: o.logBy };
+}
+
+// 作るもの。現場全体の報告書・その日の作業報告書（日報）・両方を 1 つの PDF に
+const REPORT_KINDS = [['site', '現場全体'], ['day', 'その日の作業<br>（日報）'], ['both', '両方を<br>1 つに']];
+async function reportDialog(p) {
+  const [drawings, allItems, allPhotos] = await Promise.all([db.by('drawings', 'projectId', p.id).then(sortDrawings), db.by('items', 'projectId', p.id), db.by('photos', 'projectId', p.id)]);
+  const hasDev = allItems.some(isDev), hasLog = allItems.some(isLog), hasGoods = allItems.some((i) => isDoor(i) && goodsText(i));
   const key = 'genba.report.' + p.id;
   let saved = {};
   try { saved = JSON.parse(prefs().getItem(key) || '{}'); } catch { /* noop */ }
   const o = {
-    title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true, dev: true, log: true,
-    perPage: 2, filter: 'all', goods: true, drawings: drawings.map((d) => d.id), ...saved,
+    kind: 'site', title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true, dev: true, log: true,
+    perPage: 2, filter: 'all', goods: true, logBy: 'item', logRange: 'all', logFrom: '', logTo: '', drawings: drawings.map((d) => d.id), ...saved,
   };
   // 前に報告書を作ったあとで足した図面は、はじめからチェックを入れておく（known = そのとき現場にあった図面）
   if (Array.isArray(saved.drawings)) { const known = Array.isArray(saved.known) ? saved.known : saved.drawings; o.drawings = [...saved.drawings, ...drawings.map((d) => d.id).filter((id) => !known.includes(id))]; }
+  if (!drawings.length) o.kind = 'day';   // 図面がなければ、日報だけ作れる
+  const day = dayPart(p, TOOLS, allItems, allPhotos);
   const chk = (k, label) => `<label class="check"><input type="checkbox" name="${k}" ${o[k] ? 'checked' : ''}><span>${label}</span></label>`;
+  const seg = (k, list) => `<div class="seg" style="grid-template-columns:repeat(${list.length},1fr)">${list.map(([v, t]) => `<label style="--c:var(--accent)"><input type="radio" name="${k}" value="${v}" ${o[k] === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
   const s = openSheet(`<form class="sheet-form report-form">
-    <div class="sheet-title">報告書PDFを作成</div>
+    <div class="sheet-title">報告書・日報を作成</div>
+    <div class="fld full" ${drawings.length ? '' : 'hidden'}><span>作るもの</span>${seg('kind', REPORT_KINDS)}</div>
+    <div class="form-part day-part" data-part="day"><h3>その日の作業（日報）</h3>${day.html}</div>
+    <div class="form-part" data-part="site"><h3>現場全体の報告書</h3>
     <label class="fld full"><span>タイトル</span><input name="title" value="${esc(o.title)}"></label>
     <label class="fld full"><span>作成者（会社名・氏名）</span><input name="author" value="${esc(o.author)}" placeholder="例: 高見興業株式会社"></label>
     <div class="fld full"><span>入れる内容</span><div class="checks">
       ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（GATE の位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', hasDev ? '扉・機器ごとの詳細' : '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}${hasDev ? chk('dev', '機器（制御盤・リーダーなど）も入れる') : ''}${hasLog ? chk('log', '不具合・交換の履歴') : ''}${hasGoods ? chk('goods', '使う商品の一覧（現場全体）') : ''}
     </div></div>
+    ${hasLog ? `<div class="fld full log-opts" data-logopts><span>履歴のまとめ方</span>${seg('logBy', hasDev ? [['item', '扉・機器ごと'], LOG_BY[1]] : LOG_BY)}
+      <span>載せる履歴</span>${seg('logRange', LOG_RANGE)}
+      <div class="log-term" data-term><input type="date" name="logFrom" value="${esc(o.logFrom)}" aria-label="いつから"><b>〜</b><input type="date" name="logTo" value="${esc(o.logTo)}" aria-label="いつまで"></div>
+      <button type="button" class="btn sm" data-sameday>日報の作業日と同じ日にする</button>
+      <small data-logn></small></div>` : ''}
     <div class="row2">
       <label class="fld"><span>詳細の配置</span><select name="perPage">
         <option value="2" ${+o.perPage === 2 ? 'selected' : ''}>1ページに2件</option>
@@ -2453,24 +2627,53 @@ async function reportPdfDialog(p) {
     </div>
     <div class="fld full"><span>図面（フロア）※ 並び順は図面一覧の「⋯」で変更</span><div class="checks">
       ${drawings.map((d) => `<label class="check"><input type="checkbox" name="d" value="${esc(d.id)}" ${o.drawings.includes(d.id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`).join('')}
-    </div></div>
+    </div></div></div>
     <div class="row"><button type="button" class="btn" data-cancel>キャンセル</button><button class="btn primary">PDFを作成</button></div>
   </form>`);
   const form = $('form', s.el);
-  s.el.addEventListener('click', (e) => { if (e.target === s.el || e.target.closest('[data-cancel]')) s.close(); });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
+  day.mount($('[data-part=day]', form));
+  let dayShown = false;   // 日報の欄を一度でも開いたら、書きかけを残す
+  s.el.addEventListener('click', (e) => { if (e.target === s.el || e.target.closest('[data-cancel]')) { if (dayShown) day.keep(); s.close(); } });
+  const read = () => {
     const fd = new FormData(form);
-    const opts = {
+    return {
+      kind: String(fd.get('kind') || o.kind),
       title: String(fd.get('title') || '').trim() || '建具調査報告書',
       author: String(fd.get('author') || '').trim(),
       cover: fd.has('cover'), plan: fd.has('plan'), list: fd.has('list'), detail: fd.has('detail'), photos: fd.has('photos'), dev: hasDev ? fd.has('dev') : o.dev, log: hasLog ? fd.has('log') : o.log, goods: hasGoods ? fd.has('goods') : o.goods,
+      ...Object.fromEntries(['logBy', 'logRange', 'logFrom', 'logTo'].map((k) => [k, hasLog ? String(fd.get(k) || '') : o[k]])),
       perPage: +fd.get('perPage') || 2, filter: String(fd.get('filter') || 'all'), drawings: fd.getAll('d').map(String),
     };
-    if (!opts.drawings.length) return toast('図面を1つ以上選んでください');
-    try { prefs().setItem(key, JSON.stringify({ ...opts, known: drawings.map((d) => d.id) })); } catch { /* noop */ }
+  };
+  // 履歴の載せ方は「不具合・交換の履歴」を入れるときだけ出す。何件載るかを、選ぶたびに数え直す
+  const showLogs = () => {
+    const box = $('[data-logopts]', form); if (!box) return;
+    const r = read(); box.hidden = !r.log; $('[data-term]', box).hidden = r.logRange !== 'term'; $('[data-sameday]', box).hidden = r.logRange !== 'term' || r.kind !== 'both';
+    const { n, all } = reportLogs(reportSections(drawings, allItems, r), allItems, r);
+    $('[data-logn]', box).textContent = (r.logRange === 'term' ? '空けておくと、はじめから・最新までになります。' : r.logRange === 'last' ? `${hasDev ? '扉・機器' : '扉'}ごとに、いちばん新しい 1 件を載せます。` : '')
+      + (!n ? '載る履歴はありません（履歴のページは作りません）。' : n === all ? `全部の ${n} 件が載ります。` : `${all} 件のうち ${n} 件が載ります。`);
+  };
+  // 選んだものの欄だけを出す。見出しは、両方のときだけ
+  const showKind = () => {
+    const k = read().kind;
+    for (const el of form.querySelectorAll('[data-part]')) { el.hidden = k !== 'both' && k !== el.dataset.part; $('h3', el).hidden = k !== 'both'; }
+    form.elements.author.placeholder = k === 'both' ? '空けておくと、日報の会社名・作業した人が入ります' : '例: 高見興業株式会社';
+    if (k !== 'site') dayShown = true;
+  };
+  const showAll = () => { showKind(); showLogs(); };
+  form.addEventListener('input', showAll); form.addEventListener('change', showAll);
+  $('[data-sameday]', form)?.addEventListener('click', () => { form.elements.logFrom.value = form.elements.logTo.value = day.day(); showLogs(); });
+  showAll();
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const opts = read();
+    if (opts.kind !== 'day' && !opts.drawings.length) return toast('図面を1つ以上選んでください');
+    const d = opts.kind === 'site' ? null : day.pick();
+    if (opts.kind !== 'site' && !d) return toast('日報に入れる扉を選ぶか、「そのほかの報告」を書いてください', 4000);
+    if (opts.kind === 'site' && dayShown) day.keep();
+    if (drawings.length) try { prefs().setItem(key, JSON.stringify({ ...opts, known: drawings.map((d) => d.id) })); } catch { /* noop */ }
     s.close();
-    await buildReportPdf(p, drawings, opts);
+    await buildReportPdf(p, drawings, opts, d);
   });
 }
 
@@ -2489,24 +2692,17 @@ async function pdfDone(blob, name, pageCount, small) {
   if (a === 'share') shareOrDownload(blob, name);
 }
 
-async function buildReportPdf(p, drawings, opts) {
+// dayO = 日報に入れるもの（dayPart の pick）。なければ現場全体の報告書だけ
+async function buildReportPdf(p, drawings, opts, dayO) {
+  if (opts.kind === 'day') opts = { ...opts, title: DAY_TITLE, cover: false, log: false, goods: false, drawings: [] };
+  else if (dayO && !opts.author) opts = { ...opts, author: [dayO.org, dayO.who].filter(Boolean).join('　') };
   const filter = REPORT_FILTERS.find((f) => f.v === opts.filter) || REPORT_FILTERS[0];
   const [allItems, photos] = await Promise.all([db.by('items', 'projectId', p.id), db.by('photos', 'projectId', p.id)]);
   const pcs = {};
   photos.forEach((ph) => { pcs[ph.itemId] = (pcs[ph.itemId] || 0) + 1; });
   allItems.forEach((i) => { i._pc = pcs[i.id] || 0; i._links = opts.dev ? linkText(i, allItems) : ''; i._goods = isDoor(i) ? goodsLines(i).join('\n') : ''; });
-  const sections = drawings
-    .filter((d) => opts.drawings.includes(d.id))
-    .map((d) => {
-      const siblings = allItems.filter((i) => i.drawingId === d.id && (opts.dev || !isDev(i)));
-      const pick = (l) => l.filter(filter.fn).sort((a, b) => (a.code ? 0 : 1) - (b.code ? 0 : 1) || natural(a.code, b.code));
-      return { d, its: pick(doorsOf(siblings)), devs: pick(devsOf(siblings)), memos: siblings.filter((i) => isMemo(i) && i._pc).sort(byCode), siblings, extra: siblings.filter((i) => !isWork(i)) };
-    });
-  // 履歴: 選んだ図面・対象の扉と機器のものを、符号の順・古い順に
-  const logs = opts.log === false ? [] : sections.flatMap((x) => [...x.its, ...x.devs]).flatMap((i) => logsOf(i.id, allItems).reverse().map((l) => ({
-    date: logDate(l), code: i.code || noCode(i), room: i.room || '', trouble: l.trouble || '',
-    act: [logAct(l), l.note, l.by && `（${l.by}）`].filter(Boolean).join('\n'), res: logRes(l),
-  })));
+  const sections = reportSections(drawings, allItems, opts);
+  const logs = opts.log === false ? null : reportLogs(sections, allItems, opts);
   // 使う商品: 選んだ図面・対象の扉の分を、品ごとに合計する
   const goods = opts.goods === false ? [] : goodsRows(sections.flatMap((x) => x.its), noCode);
   const d0 = new Date();
@@ -2514,17 +2710,18 @@ async function buildReportPdf(p, drawings, opts) {
   let small = 0;   // 元の写真を取ってこられず、小さい見本で入れた枚数
   try {
     toast('PDFを作成中…', 0);
+    const dayPages = dayO ? await dayReport(p, TOOLS, dayO, () => small++) : [];
     const { blob, pageCount } = await makeReportPdf({
-      ...opts, project: p, sections, logs, goods, date,
-      footer: `${p.name}　${opts.title}　${date}${opts.author ? '　' + opts.author : ''}`,
+      ...opts, project: p, sections, logs, goods, date, dayPages,
+      footer: opts.kind === 'day' ? `${p.name}　${DAY_TITLE}　${dayText(dayO.day)}` : `${p.name}　${opts.title}　${date}${opts.author ? '　' + opts.author : ''}`,
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
-      STATUSES, statusOf, newWord, newBsText, isDev, isMemo, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMark, loadImageFromBlob,
+      STATUSES, statusOf, newWord, newBsText, isDev, isMemo, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMarks, loadImageFromBlob,
       photosOf: async (itemId) => { const l = sortPhotos(await db.by('photos', 'itemId', itemId)); for (const ph of l) { if (!ph.blob) { ph.blob = await photoBlob(ph, true); if (ph.blob === ph.thumb) small++; } if (boardOn(ph)) ph.blob = await boardedBlob(ph, ph.blob); } return l; },
       phStageLabel,
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));
     toast('', 1);
-    const name = `${p.name}_${opts.title}_${dateStamp()}.pdf`;
+    const name = `${p.name}_${opts.title}_${opts.kind === 'day' ? dayO.day.replace(/-/g, '') : dateStamp()}.pdf`;
     await pdfDone(blob, name, pageCount, small);
   } catch (e) {
     console.error(e);
@@ -2565,8 +2762,8 @@ async function exportCsv(p) {
 
 async function exportLogCsv(p, logs, code, room) {
   const cell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const ex = (l, v) => (l.act === '交換' ? v : '');
-  const rows = logs.map((l) => [logDate(l), code(l), room(l), l.trouble, l.act, ex(l, l.part), ex(l, l.from), ex(l, logTo(l)), logRes(l).label, l.note, l.by]);
+  const ex = (l, f) => { const x = logExs(l).map(f); return x.length > 1 ? x.map((v) => v || '-').join(' / ') : x[0] || ''; };   // 2 か所以上は「/」で区切り、3 つの列の順をそろえる
+  const rows = logs.map((l) => [logDate(l), code(l), room(l), l.trouble, l.act, ex(l, (x) => x.part), ex(l, (x) => x.from), ex(l, logTo), logRes(l).label, l.note, l.by]);
   const csv = '\ufeff' + [['日付', '符号', '室名・場所', '不具合の内容', 'したこと', '交換した所', '前の品', '新しい品', '今の様子', 'メモ', '対応した人'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
   await shareOrDownload(new Blob([csv], { type: 'text/csv' }), `${p.name}_履歴_${dateStamp()}.csv`);
 }
