@@ -14,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.58.0';
-const APP_AT = '202701021238';
+const APP_VER = '0.58.1';
+const APP_AT = '202701021242';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -423,28 +423,51 @@ async function renderCrop(d, focus, others, canvas, cssW, cssH, frac = 0.22) {
   }
   const toC = (it) => [(it.x * d.width - sx) * k, (it.y * d.height - sy) * k];
   const lead = (it) => (hasLead(it) ? [(it.lx * d.width - sx) * k, (it.ly * d.height - sy) * k] : []);
+  const marks = [];
   for (const o of others) {
     if (o.id === focus.id) continue;
     const [x, y] = toC(o);
     if (x < -50 || y < -50 || x > canvas.width + 50 || y > canvas.height + 50) continue;
-    drawMark(ctx, o, x, y, ...(lead(o).length ? lead(o) : [null, null]), dpr * 0.8, 0.55);
+    marks.push([ctx, o, x, y, ...(lead(o).length ? lead(o) : [null, null]), dpr * 0.8, 0.55]);
   }
-  const [fx, fy] = toC(focus);
-  drawMark(ctx, focus, fx, fy, ...(lead(focus).length ? lead(focus) : [null, null]), dpr * 1.1, 1);
+  marks.push([ctx, focus, ...toC(focus), ...(lead(focus).length ? lead(focus) : [null, null]), dpr * 1.1, 1]);
+  drawMarks(marks);
 }
 
-// 図面の印を 1 つ描く（扉・メモ・文字）。pc は写真の枚数
+// 札と先をつなぐ線。図面の線にまぎれないように、白いふちを付ける（画面の図面と、画面のレポート）
+const leadSvg = (l, W, H) => {
+  const line = (i, c, col) => `<line class="${c}${i.type === 'text' ? ' t' : ''}" x1="${n01(i.lx) * W}" y1="${n01(i.ly) * H}" x2="${n01(i.x) * W}" y2="${n01(i.y) * H}" stroke="${col}" style="--len:${Math.hypot((i.lx - i.x) * W, (i.ly - i.y) * H)}px"/>`;
+  return `<svg class="leads" viewBox="0 0 ${+W || 1} ${+H || 1}" preserveAspectRatio="none">${l.map((i) => line(i, 'edge', '#fff')).join('')}${l.map((i) => line(i, 'ink', markColor(i))).join('')}</svg>`;
+};
+// 図面の印をまとめて描く。線が札の上を横切らないように、線と先を全部描いてから、札を描く。marks = drawMark に渡すもの
+function drawMarks(marks) { marks.forEach((m) => drawLead(...m)); marks.forEach((m) => drawMark(...m)); }
+// 札と先をつなぐ線と、先の丸（文字は矢印）
+function drawLead(ctx, it, X, Y, LX, LY, scale, alpha) {
+  if (LX == null || LY == null) return;
+  const text = it.type === 'text', color = text ? TEXT_COLOR : markColor(it), len = Math.hypot(X - LX, Y - LY) || 1;
+  ctx.save(); ctx.globalAlpha = alpha;
+  const t = text ? Math.max(0, 1 - 9 * scale / len) : 1;   // 矢印の先から線がはみ出さないように、手前で止める
+  for (const [w, c] of [[4.4, '#fff'], [2.4, color]]) {
+    ctx.strokeStyle = c; ctx.lineWidth = w * scale;
+    ctx.beginPath(); ctx.moveTo(LX, LY); ctx.lineTo(LX + (X - LX) * t, LY + (Y - LY) * t); ctx.stroke();
+  }
+  ctx.fillStyle = color;
+  if (text) {
+    const a = Math.atan2(Y - LY, X - LX), L = 13 * scale, w = 6 * scale, c = Math.cos(a), s = Math.sin(a);
+    ctx.beginPath(); ctx.moveTo(X, Y); ctx.lineTo(X - L * c + w * s, Y - L * s - w * c); ctx.lineTo(X - L * c - w * s, Y - L * s + w * c); ctx.closePath(); ctx.fill();
+  } else {
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * scale;
+    ctx.beginPath(); ctx.arc(X, Y, 4.5 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// 図面の印を 1 つ描く（扉・メモ・文字。線は drawLead）。pc は写真の枚数
 function drawMark(ctx, it, X, Y, LX, LY, scale, alpha, pc) {
   const lead = LX != null && LY != null;
   if (it.type === 'text') {
     ctx.save(); ctx.globalAlpha = alpha;
     const tx = lead ? LX : X, ty = lead ? LY : Y;
-    if (lead) {
-      ctx.strokeStyle = ctx.fillStyle = TEXT_COLOR; ctx.lineWidth = 1.6 * scale;
-      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(X, Y); ctx.stroke();
-      const a = Math.atan2(Y - ty, X - tx), L = 11 * scale, w = 5 * scale, c = Math.cos(a), s = Math.sin(a);
-      ctx.beginPath(); ctx.moveTo(X, Y); ctx.lineTo(X - L * c + w * s, Y - L * s - w * c); ctx.lineTo(X - L * c - w * s, Y - L * s + w * c); ctx.closePath(); ctx.fill();
-    }
     textBlock(ctx, it.note || '', tx, ty, scale, 'center');
     ctx.restore();
     return;
@@ -491,10 +514,7 @@ function drawPinMarker(ctx, x, y, label, color, scale, alpha, lx, ly, square, pc
     ctx.fillText(String(pc), w / 2, -h / 2 + 0.5);
   };
   if (lx != null) {
-    ctx.strokeStyle = color; ctx.lineWidth = 1.8 * scale;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(lx, ly); ctx.stroke();
-    ctx.fillStyle = color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * scale;
-    ctx.beginPath(); ctx.arc(x, y, 4 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = color; ctx.strokeStyle = '#fff';
     ctx.translate(lx, ly); ctx.scale(scale, scale);
     ctx.lineWidth = 2;
     plate(0);
@@ -1130,12 +1150,15 @@ async function importPdf(projectId, file, base) {
 // 図面ビューア（パン・ピンチズーム）
 // ============================================================
 function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag, onTipDrag, onPan } = {}) {
-  let s = 1, tx = 0, ty = 0, minS = 0.05, maxS = 10;
+  let s = 1, tx = 0, ty = 0, minS = 0.05, maxS = 10, still = 0;
   content.style.width = W + 'px';
   content.style.height = H + 'px';
   const apply = () => {
     content.style.transform = `translate3d(${tx}px,${ty}px,0) scale(${s})`;
     content.style.setProperty('--inv', 1 / s);
+    // 動かしている間だけ軽い描き方にし、止まったら今の倍率で描き直す（付けたままだと、大きくしたときに線や札がぼやける）
+    content.style.willChange = 'transform';
+    clearTimeout(still); still = setTimeout(() => { content.style.willChange = 'auto'; }, 200);
   };
   const rect = () => stage.getBoundingClientRect();
   function fit() {
@@ -1337,7 +1360,7 @@ async function viewDrawing(id, q, stale) {
     const isOff = (i) => isWork(i) && (hidden.has(i.status || 'todo') || (hideDev && isDev(i)));   // 下の色のボタンで外した状態: 薄く残す
     $('#stage').classList.toggle('placing', !!moveId || addMode);
     // 引き出し線（図面の大きさの SVG に描き、線の太さは拡大しても変わらない）と、扉の位置の点（文字は矢印）
-    const draw = (shown, off) => { const led = shown.filter(hasLead); return (led.length ? `<svg class="leads" viewBox="0 0 ${+W || 1} ${+H || 1}" preserveAspectRatio="none">${led.map((i) => `<line x1="${n01(i.x) * W}" y1="${n01(i.y) * H}" x2="${n01(i.lx) * W}" y2="${n01(i.ly) * H}" stroke="${markColor(i)}"/>`).join('')}</svg>
+    const draw = (shown, off) => { const led = shown.filter(hasLead); return (led.length ? `${leadSvg(led, W, H)}
       ${led.map((i) => (i.type === 'text'
         ? `<div class="ahead" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)};--a:${Math.atan2((i.y - i.ly) * H, (i.x - i.lx) * W)}rad"></div>`
         : `<div class="gdot" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)}"></div>`)).join('')}${moveId || off ? '' : led.map((i) => `<div class="ptip" data-tip="${esc(i.id)}" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%"></div>`).join('')}` : '') + shown
@@ -2477,7 +2500,7 @@ async function viewReport(pid, stale) {
       return `<section class="r-drawing">
         <h2>${esc(d.name)} <small>${its.length} 件</small></h2>
         <div class="r-plan"><img src="${objUrl(d.blob)}" alt="">
-          ${(() => { const all = allItems.filter((i) => i.drawingId === d.id); return (all.some(hasLead) ? `<svg class="leads" viewBox="0 0 ${+d.width || 1} ${+d.height || 1}" preserveAspectRatio="none">${all.filter(hasLead).map((i) => `<line x1="${n01(i.x) * d.width}" y1="${n01(i.y) * d.height}" x2="${n01(i.lx) * d.width}" y2="${n01(i.ly) * d.height}" stroke="${markColor(i)}"/>`).join('')}</svg>` : '')
+          ${(() => { const all = allItems.filter((i) => i.drawingId === d.id); return (all.some(hasLead) ? leadSvg(all.filter(hasLead), d.width, d.height) : '')
             + all.map((i) => `<div class="r-pin ${hasLead(i) ? 'lead' : ''} ${tcls(i)}" style="left:${n01(hasLead(i) ? i.lx : i.x) * 100}%;top:${n01(hasLead(i) ? i.ly : i.y) * 100}%;--c:${markColor(i)}">${esc(i.type === 'text' ? i.note : i.code || '●')}${cmtOf(i) ? `<div class="cmt">${esc(cmtOf(i))}</div>` : ''}</div>`).join(''); })()}
         </div>
         ${its.map((i) => `<article class="r-item">
@@ -2691,7 +2714,7 @@ async function buildReportPdf(p, drawings, opts, dayO) {
       footer: opts.kind === 'day' ? `${p.name}　${DAY_TITLE}　${dayText(dayO.day)}` : `${p.name}　${opts.title}　${date}${opts.author ? '　' + opts.author : ''}`,
       filterLabel: filter.v === 'all' ? '' : filter.label,
     }, {
-      STATUSES, statusOf, newWord, newBsText, isDev, isMemo, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMark, loadImageFromBlob,
+      STATUSES, statusOf, newWord, newBsText, isDev, isMemo, fmtDate, getDrawingImage, renderCrop, drawPinMarker, drawMarks, loadImageFromBlob,
       photosOf: async (itemId) => { const l = sortPhotos(await db.by('photos', 'itemId', itemId)); for (const ph of l) { if (!ph.blob) { ph.blob = await photoBlob(ph, true); if (ph.blob === ph.thumb) small++; } if (boardOn(ph)) ph.blob = await boardedBlob(ph, ph.blob); } return l; },
       phStageLabel,
     }, (n, total) => toast(`PDFを作成中… ${n} / ${total} ページ`, 0));

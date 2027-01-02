@@ -234,10 +234,10 @@ async function drawPlan(pg, d, its, deps, extra = []) {
   ctx.strokeStyle = '#999';
   ctx.lineWidth = 0.6;
   ctx.strokeRect(ox, oy, dw, dh);
-  for (const it of [...extra, ...its]) {
+  deps.drawMarks([...extra, ...its].map((it) => {
     const lead = typeof it.lx === 'number' && typeof it.ly === 'number' ? [ox + it.lx * dw, oy + it.ly * dh] : [null, null];
-    deps.drawMark(ctx, it, ox + it.x * dw, oy + it.y * dh, ...lead, 0.7, 1, it._pc);
-  }
+    return [ctx, it, ox + it.x * dw, oy + it.y * dh, ...lead, 0.7, 1, it._pc];
+  }));
   // 凡例
   let x = M;
   const y = h - M - 14;

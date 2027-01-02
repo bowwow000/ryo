@@ -211,7 +211,12 @@ body.kb-low[data-view="d"] main { top: 0; height: var(--vh); }
 .pin.moving { opacity: .45; }
 /* 引き出し線で離した番号の札 */
 .pins .leads, .r-plan .leads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.leads line { stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+/* 札と先をつなぐ線。画面で 2.5px。大きく拡大したときだけ、図面の線に合わせて 4.5px まで太くなる。
+   太さは倍率の逆数（--inv）で合わせる（non-scaling-stroke は、図面を縮めると細くなってしまう） */
+.leads { --w: clamp(2.5px * var(--inv, 1), 1.2px, 4.5px * var(--inv, 1)); --e: calc(var(--w) + 2px * var(--inv, 1)); }
+.leads .ink { stroke-width: var(--w); }
+.leads .edge { stroke-width: var(--e); }
+.pins .leads .t { stroke-dasharray: max(0px, var(--len) - 10px * var(--inv, 1)) 99999px; }   /* 矢印の先から、線がはみ出さないように */
 .pin.lead { padding-bottom: 0; transform: translate(-50%, -50%) scale(var(--inv, 1)); transform-origin: 50% 50%; }
 .pin.lead::after { display: none; }
 .pin { cursor: grab; touch-action: none; }
@@ -381,7 +386,8 @@ body.kb-low[data-view="d"] main { top: 0; height: var(--vh); }
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
 .r-pin.lead { transform: translate(-50%, -50%); }
-.r-plan .leads line { stroke-width: 1.2; }
+.r-plan .leads { --w: 1.7px; --e: 3.1px; }
+.r-plan .leads line { vector-effect: non-scaling-stroke; }
 .r-item { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin-bottom: 10px; break-inside: avoid; }
 .r-item-head { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 8px; }
 .r-item-head .st { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -439,7 +445,7 @@ body.nolog #bar { padding-bottom: 30px; }
 .pin.t-text span { background: rgba(255,255,255,.88); color: #e03131; border: 1px solid rgba(224,49,49,.5); border-radius: 4px; box-shadow: none; white-space: pre; text-align: left; font-size: 13px; }
 .r-pin.t-text { background: rgba(255,255,255,.9) !important; color: #e03131 !important; white-space: pre; border: 1px solid rgba(224,49,49,.5) !important; }
 .pin.sel span { outline: 3px solid #1c7ed6; outline-offset: 2px; }
-.ahead { position: absolute; width: 14px; height: 12px; background: var(--c); clip-path: polygon(0 0, 100% 50%, 0 100%);
+.ahead { position: absolute; width: 16px; height: 14px; background: var(--c); clip-path: polygon(0 0, 100% 50%, 0 100%);
   transform-origin: 0 0; transform: rotate(var(--a)) scale(var(--inv, 1)) translate(-100%, -50%); pointer-events: none; }
 /* 追加するものを選ぶ */
 .addbar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 6px; }
