@@ -61,7 +61,7 @@ const toAdd = (k, at, dev) => {
 const fld = (k, say) => ({ el: $(`[name="${k}"]`, pane())?.closest('.fld'), say });
 const pick = (k, v, say) => ({ el: $(`[name="${k}"][value="${v}"]`, pane())?.closest('label') || [...pane().querySelectorAll(`[name="${k}"]`)].find((x) => x.value === v)?.closest('label'), say });
 const sample = () => tap(sheetBtn('見本'), '見本を使う');
-const menu = (word) => (sheetBtn(word) ? tap(sheetBtn(word), word) : toProject('drawings') || { el: $('#actions .bar-btn:last-child'), say: '右上の「⋯」を押す' });
+const quick = (k, name) => toProject('drawings') || tap($(`[data-quick=${k}]`), name, '（図面の上）');
 
 // ---------- 見本の現場 ----------
 const SPOT = [['事務室', 0.225, 0.431], ['会議室', 0.5125, 0.431], ['倉庫', 0.7875, 0.431], ['更衣室', 0.225, 0.569], ['機械室', 0.5125, 0.569], ['通用口', 0.075, 0.5]];
@@ -115,7 +115,7 @@ async function addPhoto(it, stage, caption, now) {
 const pdfDone = () => !!sheet()?.querySelector('.sheet-title')?.textContent.startsWith('PDFができました');
 // 報告書の画面で「作るもの」を選び、PDF を作るところまでの道順
 const kind = () => $('.report-form [name=kind]:checked')?.value || 'day';
-const makePdf = (k, name) => (inSheet('.report-form') ? (kind() === k ? tap(inSheet('.report-form .primary'), 'PDFを作成') : tap(inSheet(`.report-form [name=kind][value=${k}]`).closest('label'), name)) : pdfDone() ? closePdf() : menu('報告書・日報を作成'));
+const makePdf = (k, name) => (inSheet('.report-form') ? (kind() === k ? tap(inSheet('.report-form .primary'), 'PDFを作成') : tap(inSheet(`.report-form [name=kind][value=${k}]`).closest('label'), name)) : pdfDone() ? closePdf() : quick('pdf', '報告書・日報を作成'));
 const closePdf = () => ({ el: sheetBtn('キャンセル'), say: '見るときは「プレビュー」。見終わったら「キャンセル」で閉じる' });
 export const LESSONS = [
   { id: 'a', title: '現場を作って、扉を登録する', steps: [
@@ -189,7 +189,7 @@ export const LESSONS = [
       return p ? { el: p, say: `「${name}」を押す` } : inSheet('[data-rows]') ? { el: inSheet('.g-body'), say: `「${name}」をさがして押す` } : goodsPick(to);
     } },
     { t: '現場全体の合計を見る', once: true, d: '「使う商品」の「<b>現場全体の一覧</b>」を押すと、同じ品がまとまって、合計の数が出ます。まだ商品が入っていない扉もわかります。', ok: () => $('.g-table'), g: (D) => toPane(D.doors.find((i) => i.goods?.length)) || tap($('[data-goodslist]', pane()), '現場全体の一覧') },
-  ], end: '注文や見積の数を、ここから拾えます。現場の画面の「⋯」→「使う商品の一覧」でも開けます。<br>一覧にない品は、商品を選ぶ画面で自分で書けます。<br>丁番やビスなど、1 枚に何個も使う品は、入れた商品を押すと数を変えられます。同じ錠が 2 つになるのは、2 ロックの扉のときです。' },
+  ], end: '注文や見積の数を、ここから拾えます。現場の画面の「使う商品の一覧」でも開けます。<br>一覧にない品は、商品を選ぶ画面で自分で書けます。<br>丁番やビスなど、1 枚に何個も使う品は、入れた商品を押すと数を変えられます。同じ錠が 2 つになるのは、2 ロックの扉のときです。' },
 
   { id: 'g', title: '扉を増やす・探す・絞り込む', seed: () => seed([[1, { status: 'done' }], [2, { status: 'wip' }], [3, { status: 'ng', note: 'ストライクの位置を直す' }], [4], [5], [6, { ...LOCK, status: 'done' }]]), steps: [
     { t: '同じ内容の扉を、複製する', d: '<b>SD-6</b>（通用口）を開き、枠の右上の「<b>⋯</b>」→「<b>同じ内容で複製</b>」。続けて、エントランスの扉の位置を押します。<br>符号は次の番号になり、写真と履歴は写りません。', ok: (D) => D.doors.length > 6 && D.doors.some((i) => i.code === 'SD-7' && Math.abs(i.x - 0.095) > 0.002),
@@ -204,10 +204,10 @@ export const LESSONS = [
     await addPhoto(its[0], 'before', '交換前', now - 7000); await addPhoto(its[0], 'after', '交換後', now - 5000);
     await db.put('items', logRow(its[1], 'seed-log', { at: T.ymd(now), trouble: '扉がこすれる', act: '調整', note: '丁番を締め直した', createdAt: now, updatedAt: now }));
   }), steps: [
-    { t: '報告書 PDF を作る', once: true, d: '右上の「<b>⋯</b>」→「<b>報告書・日報を作成</b>」。「作るもの」は「<b>現場全体</b>」のまま、表紙・図面・一覧・写真など、入れるものを選んで「<b>PDFを作成</b>」。<br>履歴は、扉ごと・日付ごとのまとめ方と、載せる期間も選べます。<br>「プレビュー」で中身を見られます。', ok: () => pdfDone() && run.form === 'site', g: () => makePdf('site', '現場全体') },
-    { t: '作業報告書（日報）を作る', once: true, d: 'もう一度「<b>⋯</b>」→「<b>報告書・日報を作成</b>」。「作るもの」で「<b>その日の作業（日報）</b>」を選びます。その日に入れた写真と履歴が、自動で集まります。時間や作業した人を足して「<b>PDFを作成</b>」。<br>「両方を 1 つに」を選ぶと、報告書と日報を 1 つの PDF にできます。', ok: () => pdfDone() && run.form === 'day', g: () => makePdf('day', 'その日の作業（日報）') },
-    { t: '画面でレポートを見る', once: true, d: '「<b>⋯</b>」→「<b>写真付きレポートを画面で見る</b>」。PDF にしなくても、その場で見せられます。', ok: () => view() === 'r' && $('.report'), g: () => (pdfDone() ? closePdf() : menu('写真付きレポート')) },
-  ], end: '提出するものは、全部ここから作れます。<br>同じ「⋯」から、一覧を CSV（Excel）で出したり、現場をバックアップしたりできます。' },
+    { t: '報告書 PDF を作る', once: true, d: '現場の画面の「<b>報告書・日報を作成</b>」を押します。「作るもの」は「<b>現場全体</b>」のまま、表紙・図面・一覧・写真など、入れるものを選んで「<b>PDFを作成</b>」。<br>履歴は、扉ごと・日付ごとのまとめ方と、載せる期間も選べます。<br>「プレビュー」で中身を見られます。', ok: () => pdfDone() && run.form === 'site', g: () => makePdf('site', '現場全体') },
+    { t: '作業報告書（日報）を作る', once: true, d: 'もう一度「<b>報告書・日報を作成</b>」を押します。「作るもの」で「<b>その日の作業（日報）</b>」を選びます。その日に入れた写真と履歴が、自動で集まります。時間や作業した人を足して「<b>PDFを作成</b>」。<br>「両方を 1 つに」を選ぶと、報告書と日報を 1 つの PDF にできます。', ok: () => pdfDone() && run.form === 'day', g: () => makePdf('day', 'その日の作業（日報）') },
+    { t: '画面でレポートを見る', once: true, d: 'となりの「<b>写真付きレポートを見る</b>」を押します。PDF にしなくても、その場で見せられます。', ok: () => view() === 'r' && $('.report'), g: () => (pdfDone() ? closePdf() : quick('report', '写真付きレポートを見る')) },
+  ], end: '提出するものは、全部ここから作れます。<br>右上の「⋯」から、一覧を CSV（Excel）で出したり、現場をバックアップしたりできます。' },
 ];
 // 2 つ以上の扉に入っている商品（最初に見つけた扉の品と同じもの）
 const goodKey = (g) => g.id || g.n;

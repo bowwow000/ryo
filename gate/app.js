@@ -14,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.58.2';
-const APP_AT = '202701021244';
+const APP_VER = '0.59.0';
+const APP_AT = '202701021246';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -803,12 +803,25 @@ async function viewProject(id, tab, stale) {
 
   app.innerHTML = `
     ${p.cloud ? cloudLineHtml(p.cloud.provider) : ''}
+    <div class="quick">
+      <button type="button" class="btn" data-quick="pdf"><i>📄</i><span>報告書・日報を作成</span></button>
+      <button type="button" class="btn" data-quick="report"><i>🖼</i><span>写真付きレポートを見る</span></button>
+      <button type="button" class="btn" data-quick="goods"><i>🔩</i><span>使う商品の一覧</span></button>
+    </div>
     <div class="tabs">
       <button data-tab="drawings" class="${tab === 'drawings' ? 'active' : ''}">図面 <small>${drawings.length}</small></button>
       <button data-tab="list" class="${tab === 'list' ? 'active' : ''}">一覧 <small>${items.length}</small></button>
       <button data-tab="log" class="${tab === 'log' ? 'active' : ''}">履歴 <small>${logs.length}</small></button>
     </div>
     <div id="tabBody"></div>`;
+  app.querySelectorAll('[data-quick]').forEach((b) => {
+    b.onclick = async () => {
+      const k = b.dataset.quick;
+      if (k === 'report') go(`#/r/${id}`);
+      else if (k === 'goods') showGoodsList(id);
+      else reportDialog((await db.get('projects', id)) || p);   // 画面を開いたあとに、名前が変わっていることがある
+    };
+  });
   app.querySelectorAll('[data-tab]').forEach((b) => {
     b.onclick = () => { navStack.pop(); location.replace(`#/p/${id}/${b.dataset.tab}`); };
   });
@@ -981,9 +994,6 @@ async function projectMenu(p) {
     ...(!cloud.isConfigured() ? [] : p.cloud
       ? [{ label: `☁ ${cl?.name} のフォルダを開く${cl?.canShare ? '（共有設定）' : ''}`, value: 'odopen' }, { label: '☁ 今すぐ同期', value: 'sync' }, { label: '☁ この端末の写真の容量を空ける', value: 'free' }]
       : [{ label: cloud.providers().length > 1 ? '☁ クラウドに保存' : '☁ OneDrive に保存（チームで共有）', value: 'link' }]),
-    { label: '📄 報告書・日報を作成', value: 'pdf' },
-    { label: '写真付きレポートを画面で見る', value: 'report' },
-    { label: '🔩 使う商品の一覧（現場全体）', value: 'goods' },
     { label: '一覧をCSVで出力', value: 'csv' },
     ...(PRACTICE ? [] : [{ label: 'この現場をバックアップ', value: 'backup' }]),
     { label: '現場情報を編集', value: 'edit' },
@@ -1012,9 +1022,6 @@ async function projectMenu(p) {
     }
     route();
   }
-  if (a === 'pdf') reportDialog(p);
-  if (a === 'report') go(`#/r/${p.id}`);
-  if (a === 'goods') showGoodsList(p.id);
   if (a === 'csv') exportCsv(p);
   if (a === 'backup') exportBackup(p);
   if (a === 'edit') {
