@@ -196,7 +196,7 @@ const DO = {
   extrude(st, f, ctx) {
     const pr = profileFaces(st, ctx, f.profiles); let a = 0, b = f.dist;
     if (f.all) { const L = sizeAll(st) * 2 + 10; if (f.mode === 'sym') { a = -L; b = L; } else b = f.dist < 0 ? -L : L; }
-    else if (f.mode === 'sym') { a = -Math.abs(f.dist) / 2; b = -a; } else if (f.mode === 'two') a = -f.dist2;
+    else if (f.mode === 'sym') { a = -Math.abs(f.dist) / (f.half ? 1 : 2); b = -a; } else if (f.mode === 'two') a = -f.dist2;
     if (Math.abs(b - a) < 1e-4) throw new Error('距離を入れてください');
     const tool = occ(() => fuseAll(pr.map((p) => R.basicFaceExtrusion(p.face(a), new R.Vector(V.mul(p.z, b - a))))), '押し出しの計算に失敗しました');
     ctx.tool = tool; st.poses.set('b' + f.id, pr[0].pose); operate(st, tool, f.op, f, pr.every((p) => p.text));

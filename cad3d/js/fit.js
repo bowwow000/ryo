@@ -14,7 +14,7 @@ import { CASES, caseBy, caseFields, caseOptions, caseStart, caseBack, oldHoles, 
 const $ = (id) => document.getElementById(id);
 const IS_PREVIEW = location.pathname.includes('/preview/');   // 試し版は本番と保存場所を分ける（2D 版と同じ決まり）
 const KOKAN = new URLSearchParams(location.search).has('kokan');   // 2D 版の「錠の交換」の中に出すとき（cad/js/kokan.js の kj3D）。ふだんの組み合わせとは別に持つ
-const LESSON = new URLSearchParams(location.search).has('lesson');   // 練習（lesson.js の立体 4）。ふだんの組み合わせとは別に持つ
+const LESSON = new URLSearchParams(location.search).has('lesson');   // 練習（lesson.js の立体 10）。ふだんの組み合わせとは別に持つ
 const KOKAN_KEY = IS_PREVIEW ? 'sketchcad.preview.kokan3d' : 'sketchcad.kokan3d';
 const STATE_KEY = (IS_PREVIEW ? 'sketchcad3d.preview.state' : 'sketchcad3d.state') + (KOKAN ? '.kokan' : LESSON ? '.lesson' : '');
 const PARTS_KEY = (IS_PREVIEW ? 'sketchcad3d.preview.design' : 'sketchcad3d.design') + '.fit';   // 3D の画面から渡された形（js/app.js の openFit）

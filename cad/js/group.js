@@ -90,7 +90,7 @@ function dimBlock(c) {
   return b;
 }
 function dimBlockNote(cid) {
-  const b = dimBlock(doc.cons[cid]), grp = Object.values(doc.pts).some((p) => p.bk === b && p.grp), s = toS(dimGeom(doc.cons[cid], px(1)).text), r = cv.getBoundingClientRect();
+  const b = dimBlock(doc.cons[cid]), grp = Object.values(doc.pts).some((p) => p.bk === b && p.grp), s = toV(toS(dimGeom(doc.cons[cid], px(1)).text)), r = cv.getBoundingClientRect();
   popMenu({ getBoundingClientRect: () => ({ left: r.left + s.x - 40, bottom: r.top + s.y + 10 }) }, [
     { note: grp ? 'この寸法はグループの中なので、今は変えられません。\nグループを解除すると変えられます。' : 'この寸法は「キレイ」で 1 つにまとめた図の中なので、今は変えられません。\nまとまりを解くと変えられます。' },
     { label: grp ? 'グループを解除して、寸法を変える' : 'まとまりを解いて、寸法を変える', main: true, act: () => {

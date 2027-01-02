@@ -14,7 +14,7 @@ function rightDown(ev) {
 }
 function rightGrab() {
   const r = rightBtn; clearTimeout(r.timer); r.grab = true; $('#rtip')?.remove();
-  pan = { sx: r.sx, sy: r.sy, cx: view.cx, cy: view.cy }; cv.style.cursor = 'grabbing';
+  startPan(r.sx, r.sy); cv.style.cursor = 'grabbing';
 }
 const rightMove = (sx, sy) => { if (rightBtn && !rightBtn.grab && Math.hypot(sx - rightBtn.sx, sy - rightBtn.sy) > RIGHT_MOVE) rightGrab(); };
 function rightCancel() { if (!rightBtn) return; clearTimeout(rightBtn.timer); if (rightBtn.grab) { pan = null; cv.style.cursor = ''; } rightBtn = null; }

@@ -45,8 +45,9 @@ const PROFILE = { sel: 'profiles', label: 'プロファイル', want: ['region',
 const BODIES = { sel: 'bodies', label: 'ボディ', want: ['body'], multi: true };
 const CMD = {
   sketch: { title: 'スケッチを作成', hint: 'スケッチを描く平面か、平らな面をクリック', def: () => ({ plane: null }), fields: [{ sel: 'plane', label: '平面', want: ['plane', 'face', 'flat'] }] },
-  extrude: { title: '押し出し', hint: '囲まれた所か平らな面を選び、矢印を引くか数字を入れる', def: () => ({ profiles: [], mode: 'one', all: false, dist: 10, dist2: 10, op: 'new' }), main: 'dist', fields: [PROFILE,
+  extrude: { title: '押し出し', hint: '囲まれた所か平らな面を選び、矢印を引くか数字を入れる', def: () => ({ profiles: [], mode: 'one', all: false, dist: 10, dist2: 10, half: true, op: 'new' }), main: 'dist', fields: [PROFILE,
     { seg: 'mode', label: '方向', opts: [['one', '片側'], ['two', '両側'], ['sym', '対称']] }, { seg: 'all', label: '範囲', opts: [[false, '距離'], [true, 'すべて']], show: (f) => f.mode !== 'two' },
+    { seg: 'half', label: '計測', opts: [[true, '片側の長さ'], [false, '全体の長さ']], show: (f) => f.mode === 'sym' && !f.all },   // half がない（0.46.0 まで）= 全体の長さ
     { num: 'dist', label: '距離', show: (f) => !f.all }, { num: 'dist2', label: '反対側の距離', show: (f) => f.mode === 'two' }, { act: 'flip', label: '向きを反対に', show: (f) => f.mode === 'one' }, { pop: 'op', label: '操作', opts: OPS }] },
   revolve: { title: '回転', hint: '囲まれた所を選び、軸にする線を選ぶ', def: () => ({ profiles: [], axis: null, ang: 360, op: 'new' }), main: 'ang', fields: [PROFILE, { sel: 'axis', label: '軸', want: ['curve', 'edge'], axes: true }, { num: 'ang', label: '角度', unit: '°' }, { pop: 'op', label: '操作', opts: OPS }] },
   hole: { title: '穴', hint: '白い丸（スケッチの点・角・円の中心）をクリック', def: () => ({ pos: [], kind: 'plain', d: 4, d2: 8, ang2: 90, h2: 3, all: true, depth: 10, own: true }), main: 'd', fields: [{ sel: 'pos', label: '位置', want: ['point'], multi: true }, { pos: true },
@@ -226,7 +227,7 @@ function sketchSpots(frames) {
 function paint() { let l = cmd?.done ? [] : sel; if (cmd?.feat) l = CMD[cmd.type].fields.filter((q) => q.sel).flatMap((q) => picksOf(q.sel)); view.highlight(l.filter(Boolean), hover); }
 function arrow() {
   const f = cmd?.feat, box = $('dimbox'); let a = null;
-  if (f && f.type === 'extrude' && f.profiles.length && !f.all) try { const q = K.profileAnchor(cmd.base, K.context(D.feats), f.profiles), half = f.mode === 'sym' ? 2 : 1; a = { ...q, dir: q.z, d: f.dist / half, on: (d) => setNum('dist', d * half) }; } catch { /* */ }
+  if (f && f.type === 'extrude' && f.profiles.length && !f.all) try { const q = K.profileAnchor(cmd.base, K.context(D.feats), f.profiles), half = f.mode === 'sym' && !f.half ? 2 : 1; a = { ...q, dir: q.z, d: f.dist / half, on: (d) => setNum('dist', d * half) }; } catch { /* */ }
   if (f && f.type === 'plane' && f.plane) try { const q = K.planeFrame(cmd.base, f.plane); a = { p: q.o, dir: q.z, d: f.d, on: (d) => setNum('d', d) }; } catch { /* */ }
   if (f && ['fillet', 'chamfer'].includes(f.type) && f.edges.length) try { const q = cmd.anchor = (drag && cmd.anchor) || K.edgeAnchor(cmd.base, f.edges, view.toEye(), f.type); /* 引いている間は場所を変えない */ if (q) a = { ...q, d: f.r * q.k, on: (d) => setNum('r', Math.max(0.1, +(d / q.k).toFixed(3))) }; } catch (e) { console.warn(e); }
   if (f?.type === 'move' && f.bodies.length) try {   // X・Y・Z の矢印。根元は、動かした後のボディの真ん中
@@ -246,6 +247,7 @@ function startCmd(type, edit) {
   if (SPECIAL[type] && !edit) { SPECIAL[type](); return; }
   if (type === 'lockset') tplHideLoad();
   const c = CMD[type], at = edit ? D.feats.indexOf(edit) : end(), f = edit ? clone(edit) : { id: D.seq, type, name: `${NAMES[type]}${D.feats.filter((x) => x.type === type).length + 1}`, ...c.def() };
+  if (type === 'extrude') f.half ??= f.mode !== 'sym';
   cmd = { type, feat: f, at, isNew: !edit, base: stateAt(at), field: c.fields.find((q) => q.sel)?.sel, autoOp: !edit && 'op' in f && ['extrude', 'revolve'].includes(type) };
   if (!edit) f.skip = [...cmd.base.bodies.keys()].filter((b) => !visible(b));
   if (type === 'hole' && f.own === undefined) f.own = false;   // 前の版で作った穴は、通る所すべてに開ける（形を変えない）
@@ -558,9 +560,21 @@ function openSketch(f, at, isNew) {
   view.look(fr.z, { up: fr.y, fit: false, target: K.toWorld(fr, v.cx, v.cy), zoom: 2 * view.k * v.s, after: () => {
     if (!sketching) return; document.body.classList.add('sketching');
     let q0 = null; view.onsize = () => { if (sketching && q0) SK.onview(q0); };   // スマホの向きを変えたときなど、3D の画面の大きさが後から変わっても合わせ直す
-    SK.onview = (q) => { if (!sketching) return; q0 = q; const a = $('sk').getBoundingClientRect(), b = $('cv').getBoundingClientRect(); view.syncSketch(fr, { ...q, px: q.px + a.left - b.left, py: q.py + a.top - b.top }); };
+    SK.onview = (q) => { if (!sketching) return; q0 = q; const a = $('sk').getBoundingClientRect(), b = $('cv').getBoundingClientRect(); const v = { ...q, px: q.px + a.left - b.left, py: q.py + a.top - b.top }; view.syncSketch(fr, v); view.sketchGrid(fr, v, f.plane.kind === 'face'); $('b-front').hidden = !q.tilt; };
+    // Shift+ドラッグで回して見る。スケッチは斜めのまま続けて描ける
+    SK.onturn = (k, x, y) => {
+      if (!sketching || !q0) return; const a = $('sk').getBoundingClientRect(), b = $('cv').getBoundingClientRect(); cancelAnimationFrame(fronting); fronting = 0;
+      if (k === 'start') view.turnStart(x + a.left - b.left, y + a.top - b.top, K.toWorld(fr, ...SK.center())); else tiltTo(view.turned(x, y));
+    };
     SK.onpastekey = () => from2dDialog(); SK.start(clone(f.doc), v); try { sketching.snap = SK.peek?.(); } catch { /* */ } $('sk').contentWindow.focus(); if (sketching.paste) pasteSketch(sketching.paste);
   } });
+}
+let fronting = 0;
+const tiltTo = (q) => SK.setTilt(view.turnSketch(sketching.fr, q));
+function frontSketch() {   // 正面に戻す
+  if (!sketching || fronting || $('b-front').hidden) return; const s = sketching, { x, y, z } = s.fr, q0 = view.cam.quaternion.clone(), q1 = view.facing(x, y, z), t0 = performance.now();
+  const step = (now) => { if (sketching !== s) { fronting = 0; return; } const u = Math.max(0, Math.min(1, (now - t0) / 260)); tiltTo(q0.clone().slerp(q1, u * u * (3 - 2 * u))); if (u < 1) fronting = requestAnimationFrame(step); else { fronting = 0; SK.front(); } };
+  fronting = requestAnimationFrame(step); $('sk').contentWindow.focus();
 }
 // 描いているスケッチに、2D の図面を貼り付ける（場所はクリックで決める）
 function pasteSketch(x) { if (!sketching) return; SK.onpasted = () => { if (sketching && x.src) (sketching.pasted ||= []).push(x.src); SK.onpasted = null; }; SK.paste(clone(x.d), x.at); $('sk').contentWindow.focus(); }
@@ -586,7 +600,7 @@ function takeDraft() {
   if (x.pasted) sketching.pasted = x.pasted; toast('描きかけのスケッチを開き直しました。続きを描いて「スケッチを終了」を押してください'); return true;
 }
 function finishSketch() {
-  if (!sketching || !document.body.classList.contains('sketching')) return; localStorage.removeItem(draftKey(tabId)); const { f: f0, at, isNew, back, pasted } = sketching, f = pasted ? { ...f0, pasted: [...new Set([...(f0.pasted || []), ...pasted])] } : f0, d = SK.get(); SK.onview = SK.onpasted = null; document.body.classList.remove('sketching'); $('b-finish').hidden = $('b-paste2d').hidden = true; sketching = null; ribbonState();
+  if (!sketching || !document.body.classList.contains('sketching')) return; localStorage.removeItem(draftKey(tabId)); const { f: f0, at, isNew, back, pasted } = sketching, f = pasted ? { ...f0, pasted: [...new Set([...(f0.pasted || []), ...pasted])] } : f0, d = SK.get(); SK.onview = SK.onturn = SK.onpasted = null; view.sketchGrid(null, null); $('b-front').hidden = true; document.body.classList.remove('sketching'); $('b-finish').hidden = $('b-paste2d').hidden = true; sketching = null; ribbonState();
   const empty = !Object.values(d.ents).some((e) => e.layer !== 'LP') && !Object.values(d.pts).some((p) => p.user && p.id !== 'O');
   if (isNew && empty) { toast('何も描かれていないので、スケッチは作りませんでした'); show(); panels(); }
   else { if (isNew) { D.feats.splice(at, 0, { ...f, doc: d }); if (D.roll !== null) D.roll++; } else D.feats[at] = { ...f, doc: d }; commit(); }
@@ -939,7 +953,7 @@ function exportDialog(pre) {
     lessonEnv.exported = kind; if (typed || r.title !== autoName(l)) expNames.set(k, r.title); toast(`${r.name} を書き出しました${r.picked ? '' : '（ダウンロードに入ります）'}`); dlg.close(); }); dlg.showModal(); inp.focus(); inp.select();
 }
 function helpDialog() {
-  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）。支点は下で選べる'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択、長押しで右クリックのメニュー'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['Ctrl+S / Ctrl+Shift+S', '保存（同じファイルに上書き） / 名前を変えて保存'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
+  const r = [['中ボタンのドラッグ', '画面を動かす'], ['Shift+中ドラッグ・左ドラッグ', '回す（右上のキューブでも）。支点は下で選べる'], ['スケッチ中の Shift+ドラッグ', '立体を回して見る。斜めのまま続けて描ける。上の「正面に戻す」で元の向き'], ['ホイール', '拡大・縮小'], ['タッチパッド', '二本指でなぞると移動、つまむ・広げるで拡大・縮小、Shift+二本指で回す'], ['Space を押しながら動かす', '画面を動かす'], ['スマホ', '指 1 本で回す、2 本で移動・拡大、タップで選択、長押しで右クリックのメニュー'], ['Shift+クリック', '続けて選ぶ'], ['右クリック', 'その場で使えるコマンド'], ['S / E / H / F / M / I / A', 'スケッチ / 押し出し / 穴 / フィレット / 移動 / 測る / 色'], ['Q', 'プッシュ・プル（面を選んで押し出し）'], ['数字キー', 'コマンド中に距離・半径を入れる。Enter で OK'], ['色の見本をドラッグ', 'ボディの上で離すとその色になる（左の一覧の名前の上でも）'], ['Esc', 'キャンセル'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直し'], ['Ctrl+S / Ctrl+Shift+S', '保存（同じファイルに上書き） / 名前を変えて保存'], ['履歴（下）をダブルクリック', 'その操作の数字や選んだ物を直す'], ['F6', '全体を表示'], ['F1', '図解の説明書（PDF）を開く']];
   dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。${EDITION ? 'スケッチ中の道具の使い方は、右の「パレット」の「操作方法」にあります。' : 'スケッチ中の操作は 2D 版と同じです。'}</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><p class="row"><span>回転の支点</span><select id="pv" aria-label="回転の支点">${PIVOTS.map(([v, t]) => `<option value="${v}"${pivotMode() === v ? ' selected' : ''}>${t}</option>`).join('')}</select></p><p class="note">「原点」は、赤・緑・青の線が交わる所です。何もない所の右クリックでも変えられます。「合うか調べる」にも効きます。</p><p class="row"><span>ホイール・二本指の動き</span>${wheelSelect()}</p><p class="note">自動でうまく見分けられないとき（なぞると拡大する、ホイールで動いてしまうなど）に変えてください。${EDITION ? '' : '2D・'}「合うか調べる」にも効きます。</p><div class="btns"><button class="cancel">閉じる</button></div>`; $('pv').addEventListener('change', (e) => setPivotMode(e.target.value)); dlg.showModal();
 }
 
@@ -1027,7 +1041,7 @@ function aboutDialog() {
   dlg.showModal();
 }
 { const t = document.querySelector('.app-title'); t.style.cursor = 'pointer'; t.title = 'このアプリについて'; t.addEventListener('click', () => { if (!sketching) aboutDialog(); }); }
-$('b-undo').addEventListener('click', undo); $('b-redo').addEventListener('click', redo); $('b-finish').addEventListener('click', finishSketch); $('b-paste2d').addEventListener('click', () => { if (document.body.classList.contains('sketching')) from2dDialog(); });
+$('b-undo').addEventListener('click', undo); $('b-redo').addEventListener('click', redo); $('b-finish').addEventListener('click', finishSketch); $('b-front').addEventListener('click', frontSketch); $('b-paste2d').addEventListener('click', () => { if (document.body.classList.contains('sketching')) from2dDialog(); });
 $('dname').addEventListener('change', (e) => { D.name = e.target.value.trim() || '名称未設定'; commit(); });
 const ver = /v=(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(document.querySelector('script[type=module]').src);
 if (ver) $('ver').textContent = verText('cad3d', ver.slice(1));

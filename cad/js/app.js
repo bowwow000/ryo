@@ -55,6 +55,23 @@ let fileName = '図面1';
 const toS = (p) => ({ x: W / 2 + (p.x - view.cx) * view.s, y: H / 2 - (p.y - view.cy) * view.s });
 const toW = (sx, sy) => ({ x: view.cx + (sx - W / 2) / view.s, y: view.cy - (sy - H / 2) / view.s });
 const px = (n) => n / view.s;
+// 3D 版のスケッチで、立体を回して斜めから見ているとき（ふだんは null）。正面向きに描く画面の座標（sx, sy）を、画面の中心のまわりに
+// { a, b, c, d } でゆがめ、{ x, y } ずらして見せる。描く・拾う計算は正面向きのままで、出入り口（evPos・render・入力欄の位置）だけ直す
+let TILT = null;
+const raw = { x: 0, y: 0 };   // 最後のマウスの位置（画面のそのままの px）
+const toV = (p) => { if (!TILT) return p; const t = TILT, x = p.x - W / 2, y = p.y - H / 2; return { x: W / 2 + t.x + t.a * x + t.c * y, y: H / 2 + t.y + t.b * x + t.d * y }; };
+const tiltDet = () => TILT.a * TILT.d - TILT.b * TILT.c;
+const toFlat = (x, y) => { if (!TILT) return { x, y }; const t = TILT, k = tiltDet(), q = Math.abs(k) < 1e-3 ? (k < 0 ? -1e-3 : 1e-3) : k, u = x - W / 2 - t.x, v = y - H / 2 - t.y; return { x: W / 2 + (t.d * u - t.c * v) / q, y: H / 2 + (t.a * v - t.b * u) / q }; };
+// 見えている範囲（正面向きの座標）。真横に近いと限りなく広がるので、画面の 3 倍まで
+function seenBox() {
+  if (!TILT) return { x0: 0, y0: 0, x1: W, y1: H };
+  const q = [[0, 0], [W, 0], [W, H], [0, H]].map(([x, y]) => toFlat(x, y)), m = 3 * Math.max(W, H), lim = (v, c) => Math.max(c - m, Math.min(c + m, v));
+  return { x0: lim(Math.min(...q.map((p) => p.x)), W / 2), y0: lim(Math.min(...q.map((p) => p.y)), H / 2), x1: lim(Math.max(...q.map((p) => p.x)), W / 2), y1: lim(Math.max(...q.map((p) => p.y)), H / 2) };
+}
+// 画面を動かす（px）・つかんで動かす
+function slideView(dx, dy) { if (TILT) { TILT.x += dx; TILT.y += dy; } else { view.cx -= dx / view.s; view.cy += dy / view.s; } }
+const startPan = (sx, sy) => { pan = { sx, sy, cx: view.cx, cy: view.cy, rx: raw.x, ry: raw.y, x: TILT?.x, y: TILT?.y }; };
+function movePan(sx, sy) { if (TILT) { TILT.x = pan.x + raw.x - pan.rx; TILT.y = pan.y + raw.y - pan.ry; } else { view.cx = pan.cx - (sx - pan.sx) / view.s; view.cy = pan.cy + (sy - pan.sy) / view.s; } }
 
 function resize() {
   const r = stage.getBoundingClientRect();
@@ -246,12 +263,12 @@ function snapPoint(sx, sy, o = {}) {
   // 位置合わせ（他の点と水平・垂直に揃える）
   let gx = null, gy = null, dx = 6, dy = 6;
   const extra = o.extraPts || [];
-  const cand = [];
+  const cand = [], sb = seenBox();
   for (const id in doc.pts) if (!ex.has(id) && !doc.pts[id].anno && vis.has(id)) cand.push(doc.pts[id]);
   cand.push(...extra);
   for (const p of cand) {
     const s = toS(p);
-    if (s.x < -50 || s.x > W + 50 || s.y < -50 || s.y > H + 50) continue;
+    if (s.x < sb.x0 - 50 || s.x > sb.x1 + 50 || s.y < sb.y0 - 50 || s.y > sb.y1 + 50) continue;
     const ax = Math.abs(s.x - sx), ay = Math.abs(s.y - sy);
     if (ax < dx && ay > 4) { dx = ax; gx = p; }
     if (ay < dy && ax > 4) { dy = ay; gy = p; }
@@ -497,6 +514,7 @@ function render() {
   if (textDraft && textDraft.place) textDraft.place();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (EMBED) ctx.clearRect(0, 0, W, H); else { ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H); }   // 埋め込みのときは下の立体が透けて見える
+  if (TILT) { const t = TILT, o = toV({ x: 0, y: 0 }); ctx.setTransform(DPR * t.a, DPR * t.b, DPR * t.c, DPR * t.d, DPR * o.x, DPR * o.y); }
   if (settings.grid) drawGrid();
   window.drawImages?.();   // 下絵の画像は、いちばん下
   drawAxes();
@@ -609,7 +627,7 @@ function drawHatch(polys, h, color, hi) {
     for (const p of polys[0]) { const d = G.dot(p, n), t = G.dot(p, u); d0 = Math.min(d0, d); d1 = Math.max(d1, d); t0 = Math.min(t0, t); t1 = Math.max(t1, t); }
     const k0 = Math.ceil(d0 / h.space), k1 = Math.floor(d1 / h.space);
     if (gap < 2.5 || k1 - k0 > 4000) {   // 細かすぎる → 薄く塗るだけ
-      ctx.globalAlpha *= 0.25; ctx.fillRect(0, 0, W, H); break;
+      const b = seenBox(); ctx.globalAlpha *= 0.25; ctx.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); break;
     }
     ctx.beginPath();
     for (let k = k0; k <= k1; k++) {
@@ -662,10 +680,10 @@ function drawGrid() {
   lines(major, COL.grid2);
 }
 function drawAxes() {
-  const o = toS({ x: 0, y: 0 });
+  const o = toS({ x: 0, y: 0 }), b = seenBox();
   ctx.lineWidth = 1;
-  ctx.strokeStyle = COL.axisX; ctx.beginPath(); ctx.moveTo(0, Math.round(o.y) + 0.5); ctx.lineTo(W, Math.round(o.y) + 0.5); ctx.stroke();
-  ctx.strokeStyle = COL.axisY; ctx.beginPath(); ctx.moveTo(Math.round(o.x) + 0.5, 0); ctx.lineTo(Math.round(o.x) + 0.5, H); ctx.stroke();
+  ctx.strokeStyle = COL.axisX; ctx.beginPath(); ctx.moveTo(b.x0, Math.round(o.y) + 0.5); ctx.lineTo(b.x1, Math.round(o.y) + 0.5); ctx.stroke();
+  ctx.strokeStyle = COL.axisY; ctx.beginPath(); ctx.moveTo(Math.round(o.x) + 0.5, b.y0); ctx.lineTo(Math.round(o.x) + 0.5, b.y1); ctx.stroke();
 }
 
 // 線の端の印（寸法の端末・矢印付きの線）。size は矢印の長さ（図面の単位）
@@ -809,7 +827,7 @@ function drawGlyphs() {
       const an = t === 'e' ? entAnchor(rid) : ptAnchor(rid);
       const p = place(t + rid, an.base, an.step);
       const box = { x0: p.x - S / 2, y0: p.y - S / 2, x1: p.x + S / 2, y1: p.y + S / 2 };
-      if (box.x1 < 0 || box.x0 > W || box.y1 < 0 || box.y0 > H) continue;
+      if (!TILT && (box.x1 < 0 || box.x0 > W || box.y1 < 0 || box.y0 > H)) continue;
       items.push({ id, k, type: c.type, box, focus });
     }
   }
@@ -928,7 +946,7 @@ const hud = {
     }
     if (sp && lastPointerType === 'touch') { this.el.style.transform = 'translate(8px, 8px)'; return; }   // 指: 次のタップの邪魔にならないよう左上に
     if (sp) {
-      const w = this.el.offsetWidth, h = this.el.offsetHeight, y = Math.max(4, Math.min(sp.y + 18, H - h - 6)); let x = Math.min(sp.x + 18, W - w - 6);
+      sp = toV(sp); const w = this.el.offsetWidth, h = this.el.offsetHeight, y = Math.max(4, Math.min(sp.y + 18, H - h - 6)); let x = Math.min(sp.x + 18, W - w - 6);
       const pal = $('#palette').getBoundingClientRect(), o = cv.getBoundingClientRect();   // パレットの下に隠れるときは、その左へ
       if (pal.width && x + w > pal.left - o.left && x < pal.right - o.left && y < pal.bottom - o.top && y + h > pal.top - o.top) x = pal.left - o.left - w - 8;
       this.el.style.transform = `translate(${Math.max(4, x)}px, ${Math.max(4, y)}px)`;
@@ -1131,7 +1149,7 @@ function editDim(cid) {
   if (dimEdit) dimEdit.finish();   // 前の入力欄が開いていたら、入れかけの値を先に反映する
   const c = doc.cons[cid]; if (!c) return;
   const old = $('#dim-edit'); if (old) old.remove();
-  const s = toS(dimGeom(c, px(1)).text);
+  const s = toV(toS(dimGeom(c, px(1)).text));
   const inp = document.createElement('input');
   inp.id = 'dim-edit'; inp.type = 'text'; inp.inputMode = 'decimal'; inp.value = fmtNum(c.v, 4);
   inp.style.left = (s.x - 45) + 'px'; inp.style.top = (s.y - 13) + 'px';
@@ -1209,7 +1227,7 @@ function setTool(name, arg) {
 TOOLS.select = () => {
   let st = null, onMark = null, onIn = null;   // onMark・onIn = カーソルを乗せた配線の印・線の途中の記号
   const T = {
-    hint: 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法: ダブルクリックで値を変更・右クリックで表示（端末・文字の向き・内側外側・角度）／線: 右クリックで矢印／右ボタンを押したままドラッグ: 画面を動かす・何もない所で短く押す: メニュー',
+    hint: (EMBED ? 'Shift+ドラッグ: 回して見る／' : '') + 'クリックで選択（Shiftで追加）／ドラッグで移動／空白をドラッグで範囲選択（左→右: 囲む・右→左: 交差）／寸法: ダブルクリックで値を変更・右クリックで表示（端末・文字の向き・内側外側・角度）／線: 右クリックで矢印／右ボタンを押したままドラッグ: 画面を動かす・何もない所で短く押す: メニュー',
     edge(k, sx, sy) { return !k || (k[0] === 'e' && ['sym', 'wire'].includes(ENT(k.slice(2)).type)) ? window.ktEdgeHit?.(sx, sy) || null : null; },
     down(ev, sx, sy) {
       if (ev.button !== 0) return;
@@ -1265,7 +1283,7 @@ TOOLS.select = () => {
       if (!st || st.mode !== 'box') return;
       const x0 = Math.min(st.sx, st.ex), y0 = Math.min(st.sy, st.ey);
       const w = Math.abs(st.ex - st.sx), h = Math.abs(st.ey - st.sy);
-      const crossing = st.ex < st.sx;
+      const crossing = boxLeft(st);
       ctx.fillStyle = crossing ? 'rgba(69,173,101,.08)' : 'rgba(29,106,214,.08)';
       ctx.strokeStyle = crossing ? '#45ad65' : '#1d6ad6'; ctx.lineWidth = 1;
       ctx.setLineDash(crossing ? [5, 3] : []);
@@ -1358,9 +1376,10 @@ function endDrag(st) {
   if (st.kind !== 'dim') { solveAll(); reanalyze(); }
   pushUndo(st.before);
 }
+const boxLeft = (st) => toV({ x: st.ex, y: st.ey }).x < toV({ x: st.sx, y: st.sy }).x;   // 右→左に囲んでいる（見えている向きで）
 function boxSelect(st) {
   if (Math.abs(st.ex - st.sx) < 3 && Math.abs(st.ey - st.sy) < 3) return;
-  const crossing = st.ex < st.sx;
+  const crossing = boxLeft(st);
   const a = toW(Math.min(st.sx, st.ex), Math.max(st.sy, st.ey)), b = toW(Math.max(st.sx, st.ex), Math.min(st.sy, st.ey));
   const r = { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
   const inside = (p) => p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1;
@@ -1774,7 +1793,7 @@ function openTextEditor(pos, editId) {
   ta.value = textDraft.str; hIn.value = fmtNum(textDraft.h, 3); aIn.value = fmtNum(textDraft.ang, 2);
   const fit = () => { ta.rows = Math.min(8, Math.max(1, ta.value.split('\n').length)); };
   const place = () => {
-    const s = toS(textDraft.pos);
+    const s = toV(toS(textDraft.pos));
     const below = s.y + 14;
     box.style.left = Math.max(4, Math.min(W - box.offsetWidth - 4, s.x)) + 'px';
     box.style.top = Math.max(4, Math.min(H - box.offsetHeight - 4, below)) + 'px';
@@ -2664,7 +2683,7 @@ function fitView() {
   view.s = Math.min((W - 120) / w, (H - 120) / h);
   if (!isFinite(view.s) || view.s <= 0) view.s = 3;
   view.s = Math.min(view.s, 200);
-  view.cx = (bb.x0 + bb.x1) / 2; view.cy = (bb.y0 + bb.y1) / 2;
+  view.cx = (bb.x0 + bb.x1) / 2; view.cy = (bb.y0 + bb.y1) / 2; if (TILT) TILT.x = TILT.y = 0;
   redraw();
 }
 function zoomAt(sx, sy, f) {
@@ -3123,7 +3142,7 @@ function buildPalette() {
 // 入力イベント
 // ============================================================
 let pan = null, spaceDown = false;
-function evPos(ev) { const r = cv.getBoundingClientRect(); return { sx: ev.clientX - r.left, sy: ev.clientY - r.top }; }
+function evPos(ev) { const r = cv.getBoundingClientRect(); raw.x = ev.clientX - r.left; raw.y = ev.clientY - r.top; const p = toFlat(raw.x, raw.y); return { sx: p.x, sy: p.y }; }
 let lastPointerType = 'mouse';
 cv.addEventListener('pointerdown', (ev) => {
   lastPointerType = ev.pointerType;
@@ -3145,24 +3164,50 @@ function pointerDown(ev) {
   }
   cv.focus();
   mouse.sx = sx; mouse.sy = sy; mouse.shift = ev.shiftKey;
+  if (turnDown(ev, sx, sy)) return;
   if (ev.button === 1 || (ev.button === 0 && spaceDown)) {
     ev.preventDefault();
-    pan = { sx, sy, cx: view.cx, cy: view.cy };
+    startPan(sx, sy);
     cv.setPointerCapture(ev.pointerId); cv.style.cursor = 'grabbing';
     return;
   }
   if (ev.button === 2) { rightDown(ev); return; }
   rightSeen = false;
+  if (tiltFlat()) return;
   try { cv.setPointerCapture(ev.pointerId); } catch {}
   // 指ではマウスのように「動かしてから押す」がないので、押した所へ動かしたことにしてから押す
   if (ev.pointerType !== 'mouse' && tool && tool.move) tool.move(sx, sy, ev);
   if (tool && tool.down) tool.down(ev, sx, sy);
 }
 
+// ---------- 3D 版のスケッチ: Shift を押しながらドラッグ（左・中ボタン）で、立体を回して見る ----------
+// 動かさずに離したら、ふつうの Shift+クリック（続けて選ぶなど）。回すのは 3D 側（SKETCH.onturn → setTilt）
+let turn = null;
+function turnDown(ev, sx, sy) {
+  if (!EMBED || !window.SKETCH?.onturn || !ev.shiftKey || ev.pointerType === 'touch' || spaceDown || ev.button > 1) return false;
+  ev.preventDefault(); turn = { ev, sx, sy, x: raw.x, y: raw.y, on: false }; try { cv.setPointerCapture(ev.pointerId); } catch { /* */ }
+  return true;
+}
+function turnMove() {
+  if (!turn.on) { if (Math.hypot(raw.x - turn.x, raw.y - turn.y) < 4) return; turn.on = true; cv.style.cursor = 'grabbing'; hoverKey = snapNow = null; const r = cv.getBoundingClientRect(); window.SKETCH.onturn('start', turn.x + r.left, turn.y + r.top); }
+  window.SKETCH.onturn('move', raw.x - turn.x, raw.y - turn.y); turn.x = raw.x; turn.y = raw.y;
+}
+function turnUp(ev, sx, sy) {
+  const t = turn; turn = null; cv.style.cursor = '';
+  if (t.on) { if (tool?.move) tool.move(sx, sy, ev); return; }
+  if (t.ev.button || tiltFlat()) return;
+  mouse.shift = true; tool?.down?.(t.ev, t.sx, t.sy); tool?.up?.(ev, t.sx, t.sy); mouse.shift = ev.shiftKey;
+}
+// 真横に近い向きでは、押した所が図面のどこか決まらないので描けない
+function tiltFlat() {
+  if (!TILT || Math.abs(tiltDet()) > 0.1) return false;
+  toast('スケッチの面を真横から見ているので、ここでは描けません。Shift を押しながらドラッグして向きを変えるか、「正面に戻す」を押してください'); return true;
+}
+
 // ---------- タッチ（iPhone・iPad）: 指 1 本 = いつものクリック・ドラッグ、指 2 本 = スクロールとピンチで拡大縮小 ----------
 const touches = new Map();
 let touchPending = null, touchGesture = null, touchRest = false;
-function touchPos(ev) { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+function touchPos(ev) { const { sx, sy } = evPos(ev); return { x: sx, y: sy }; }
 function flushTouch() {
   const p = touchPending; if (!p) return;
   clearTimeout(p.timer); touchPending = null;
@@ -3245,14 +3290,15 @@ cv.addEventListener('pointermove', (ev) => {
   hintAway();
   const { sx, sy } = evPos(ev);
   if (spaceDown && !pan && !ev.buttons && mouse.inside && ev.pointerType === 'mouse') {   // スペースキーを押しながら動かすだけで移動（タッチパッド用）
-    view.cx -= (sx - mouse.sx) / view.s; view.cy += (sy - mouse.sy) / view.s; mouse.sx = sx; mouse.sy = sy; cv.style.cursor = 'grab'; redraw(); return;
+    slideView(raw.x - (mouse.rx ?? raw.x), raw.y - (mouse.ry ?? raw.y)); mouse.rx = raw.x; mouse.ry = raw.y; mouse.sx = sx; mouse.sy = sy; cv.style.cursor = 'grab'; redraw(); return;
   }
-  mouse.sx = sx; mouse.sy = sy; mouse.inside = true; mouse.shift = ev.shiftKey;
+  mouse.sx = sx; mouse.sy = sy; mouse.rx = raw.x; mouse.ry = raw.y; mouse.inside = true; mouse.shift = ev.shiftKey;
   const w = toW(sx, sy);
   $('#st-xy').textContent = `X ${fmtNum(w.x, 2)}  Y ${fmtNum(w.y, 2)}`;
+  if (turn) { turnMove(); return; }
   rightMove(sx, sy);
   if (pan) {
-    view.cx = pan.cx - (sx - pan.sx) / view.s; view.cy = pan.cy + (sy - pan.sy) / view.s;
+    movePan(sx, sy);
     redraw(); return;
   }
   if (dimEdit) { hoverKey = dimSource(sx, sy); redraw(); return; }
@@ -3271,7 +3317,7 @@ function edgeScroll(ev, sx, sy) {
   const pick2 = (a, b) => Math.abs(a) >= Math.abs(b) ? a : b;
   const dx = cl(pick2(ex(sx, 0, W), ev.screenX ? ex(ev.screenX, sl, scrR) : 0));
   const dy = cl(pick2(ex(sy, 0, H), ev.screenY ? ex(ev.screenY, st, scrB) : 0));
-  if (!(ev.buttons & 1) || spaceDown || pan || (!dx && !dy)) { stopEdgeScroll(); return; }
+  if (TILT || !(ev.buttons & 1) || spaceDown || pan || (!dx && !dy)) { stopEdgeScroll(); return; }
   if (edgeRun) { edgeRun.dx = dx; edgeRun.dy = dy; edgeRun.ev = ev; return; }
   const run = edgeRun = { dx, dy, ev, t0: performance.now() };
   let last = run.t0;
@@ -3298,7 +3344,7 @@ document.addEventListener('visibilitychange', stopEdgeScroll);
 // 途中で操作を取り上げられたとき（着信・通知・システムの操作など）: 動かしかけた分は元に戻す
 cv.addEventListener('pointercancel', (ev) => {
   stopEdgeScroll(); rightCancel();
-  if (pan) { pan = null; cv.style.cursor = ''; }
+  if (pan || turn) { pan = turn = null; cv.style.cursor = ''; }
   if (ev.pointerType === 'touch') {
     touches.delete(ev.pointerId);
     if (touchPending && touchPending.ev.pointerId === ev.pointerId) { clearTimeout(touchPending.timer); touchPending = null; }
@@ -3311,6 +3357,7 @@ cv.addEventListener('pointerup', (ev) => {
   if (ev.pointerType === 'touch' && touchUp(ev)) return;
   stopEdgeScroll();
   const { sx, sy } = evPos(ev), panned = !!pan;
+  if (turn) { turnUp(ev, sx, sy); return; }
   if (rightUp()) { if (panned && tool.move) tool.move(sx, sy, ev); return; }
   if (pan) { pan = null; cv.style.cursor = ''; if (tool && tool.move) tool.move(sx, sy, ev); return; }   // 数字の欄や引きかけの線を、今のカーソルの所へ
   if (tool && tool.up) tool.up(ev, sx, sy);
@@ -3332,12 +3379,20 @@ cv.addEventListener('contextmenu', (ev) => {
   if (!shapeMenu(sx, sy, ev.clientX, ev.clientY)) { if (tool.abort) tool.abort(); quickMenu(ev.clientX, ev.clientY); }
 });
 $('#wheel-set').innerHTML = wheelSelect();
+let wheelTurnT = -1e9;
+function wheelTurn(ev, [x, y]) {
+  if (ev.timeStamp - wheelTurnT > 300) window.SKETCH.onturn('start', ev.clientX, ev.clientY); wheelTurnT = ev.timeStamp;
+  window.SKETCH.onturn('move', -x, -y); const q = evPos(ev); tool?.move?.(q.sx, q.sy);
+}
 cv.addEventListener('wheel', (ev) => {
   ev.preventDefault();
   const { sx, sy } = evPos(ev);
   const a = wheelAct(ev);
-  if (a.zoom) zoomAt(sx, sy, a.zoom); else { view.cx += a.pan[0] / view.s; view.cy -= a.pan[1] / view.s; redraw(); }
-  if (pan) pan = { sx, sy, cx: view.cx, cy: view.cy };   // つかんだまま拡大しても、図面が飛ばないように
+  if (turn?.on) return;
+  if (a.zoom) zoomAt(sx, sy, a.zoom);
+  else if (EMBED && ev.shiftKey && window.SKETCH?.onturn) { wheelTurn(ev, a.pan); return; }   // Shift + 二本指 = 回す（3D の画面と同じ）
+  else { slideView(-a.pan[0], -a.pan[1]); redraw(); }
+  if (pan) startPan(sx, sy);   // つかんだまま拡大しても、図面が飛ばないように
   if (tool && tool.move) tool.move(sx, sy);
 }, { passive: false });
 

@@ -6,7 +6,7 @@
 // ============================================================
 import * as TH from '#three';
 import { V, meshOf, shapeInfo, faceInfo, edgeInfo, toWorld, toLocal } from '#kernel';
-import { grabPivot } from '#pivot';
+import { grabPivot, pivotMode } from '#pivot';
 import { regionsOf, inRegion, piecePts } from '#regions';
 
 const v3 = (p) => new TH.Vector3(p[0], p[1], p[2]);
@@ -47,7 +47,7 @@ export class View {
     this.scene = new TH.Scene(); this.cam = new TH.OrthographicCamera(-1, 1, 1, -1, -20000, 20000); this.cam.up.set(0, 0, 1); this.cam.position.set(700, -900, 700);
     this.scene.add(new TH.HemisphereLight('#ffffff', '#8b95a1', 2.2), this.cam);
     const l = new TH.DirectionalLight('#ffffff', 1.7); l.position.set(-0.5, 1, 1.5); this.cam.add(l);
-    this.g = {}; for (const k of ['grid', 'planes', 'bodies', 'tool', 'sketches', 'hi', 'mark', 'arrow', 'spots']) { this.g[k] = new TH.Group(); this.scene.add(this.g[k]); }
+    this.g = {}; for (const k of ['grid', 'skgrid', 'erase', 'planes', 'bodies', 'tool', 'sketches', 'hi', 'mark', 'arrow', 'spots']) { this.g[k] = new TH.Group(); this.scene.add(this.g[k]); }
     const c = (this.ctl = new TH.OrbitControls(this.cam, cv)); c.addEventListener('end', () => this.onturn?.()); c.zoomToCursor = true; c.enableDamping = false; c.mouseButtons = { LEFT: 0, MIDDLE: 2, RIGHT: null };
     c.addEventListener('change', () => this.draw());
     this.pivot = grabPivot({ cv, cam: this.cam, ctl: c, hit: (x, y) => this.hitBody(x, y)?.p, center: () => this.box().getCenter(new TH.Vector3()) });   // padNav より先に（どちらもホイールを見る）
@@ -55,7 +55,7 @@ export class View {
     this.half = 150; this.pickList = []; this.regions = []; this.planes = []; this.spots = null;
     this.buildCube(cubeEl); this.buildGrid();
     new ResizeObserver(() => { this.frustum(); this.onsize?.(); this.draw(); }).observe(this.stage);
-    this.frustum();
+    this.g.erase.visible = false; this.frustum();
   }
   // ---------- カメラ ----------
   get w() { return this.stage.clientWidth || 1; } get h() { return this.stage.clientHeight || 1; }
@@ -86,8 +86,47 @@ export class View {
   }
   // スケッチ中: 2D 画面の見ている位置（中心 cx,cy・倍率 s・画面の中心 px,py）にカメラを合わせる
   syncSketch(f, v) {
-    const c = toWorld(f, v.cx - (v.px - this.w / 2) / v.s, v.cy + (v.py - this.h / 2) / v.s), { cam } = this;
+    const { cam } = this; this.skView = v;
+    if (v.tilt) {   // 回して見ているとき: カメラの向きはそのまま（turnSketch が回す）、見ている位置だけ合わせる
+      const [r, u, b] = this.axes(), k = this.w / 2 - v.px - v.tilt.x, l = this.h / 2 - v.py - v.tilt.y, c = V.add(toWorld(f, v.cx, v.cy), V.add(V.mul(r, k / v.s), V.mul(u, -l / v.s)));
+      cam.position.copy(v3(V.add(c, V.mul(b, 3000)))); cam.zoom = 2 * this.k * v.s; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.ctl.target.copy(v3(c)); this.draw(); return;
+    }
+    const c = toWorld(f, v.cx - (v.px - this.w / 2) / v.s, v.cy + (v.py - this.h / 2) / v.s);
     cam.up.copy(v3(f.y)); cam.position.copy(v3(V.add(c, V.mul(f.z, 3000)))); cam.lookAt(v3(c)); cam.zoom = 2 * this.k * v.s; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.ctl.target.copy(v3(c)); this.draw();
+  }
+  axes(q = this.cam.quaternion) { return [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((a) => v3(a).applyQuaternion(q).toArray()); }   // 画面の右・上・手前の向き
+  facing(x, y, z) { return new TH.Quaternion().setFromRotationMatrix(new TH.Matrix4().makeBasis(v3(x), v3(y), v3(z))); }
+  // スケッチを回して見る。支点は 3D の画面と同じ（掴んだ所か原点。何もない所なら、立体とスケッチのまん中）
+  turnStart(x, y, mid) {
+    let p = pivotMode() === 'origin' ? [0, 0, 0] : this.hitBody(x, y)?.p;
+    if (!p) { const b = new TH.Box3(); for (const s of this.pickList) b.expandByObject(new TH.Mesh(this.geo(s.shape).geo)); b.expandByPoint(v3(mid)); p = b.getCenter(new TH.Vector3()).toArray(); }
+    this.skP = p;
+  }
+  // 動かした px だけ回した向き。たてに回すのは、真上・真下まで（3D の画面と同じ）
+  turned(dx, dy) {
+    const a = (2 * Math.PI) / this.h, q = new TH.Quaternion().setFromAxisAngle(v3([0, 0, 1]), -dx * a).multiply(this.cam.quaternion), [r, u, b] = this.axes(q); let t = -dy * a;
+    if (u[2] > -1e-6 && u[2] * Math.cos(t) + b[2] * Math.sin(t) < 0) t = Math.atan(-Math.max(0, u[2]) / b[2]);
+    return new TH.Quaternion().setFromAxisAngle(v3(r), t).multiply(q).normalize();
+  }
+  // 向き q にして、2D 画面に渡す見せ方を返す（支点は画面の同じ場所にとどまる）
+  turnSketch(f, q) {
+    const v = this.skView, at = this.screen(this.skP); this.cam.quaternion.copy(q); this.cam.updateMatrixWorld();
+    const [r, u] = this.axes(), w = V.sub(this.skP, toWorld(f, v.cx, v.cy));
+    const tilt = { a: V.dot(f.x, r), b: -V.dot(f.x, u), c: -V.dot(f.y, r), d: V.dot(f.y, u), x: at[0] - v.px - v.s * V.dot(w, r), y: at[1] - v.py + v.s * V.dot(w, u) };
+    this.syncSketch(f, { ...v, tilt }); return tilt;
+  }
+  // スケッチのグリッド。立体の面に描くとき（face）は、立体の上にも出す。原点の平面などに描くときは、立体と重なる所を、立体の形で消してから立体を描く（立体は透けているので、後ろに回すだけでは見えてしまう）
+  sketchGrid(f, v, face) {
+    const g = v?.grid, key = g && g.key + !!v.tilt + face; this.g.erase.visible = !!g && !face; if (key === this.gridKey) return; this.gridKey = key; this.clear('skgrid'); if (!g) return;
+    const P = (x, y) => toWorld(f, v.cx + (x - v.w / 2) / v.s, v.cy - (y - v.h / 2) / v.s);
+    g.sets.forEach(({ color, l }, i) => {
+      let o; const m = { color, transparent: true, depthTest: false, depthWrite: false };
+      if (v.tilt) { o = this.lines(l.flatMap(([a, b, c, d]) => [...P(a, b), ...P(c, d)]), color); Object.assign(o.material, { transparent: true, depthTest: false, depthWrite: false }); }
+      else {   // 正面: 2D 版と同じ 1px の線
+        const e = new TH.BufferGeometry(); e.setAttribute('position', new TH.Float32BufferAttribute(l.flatMap(([a, b, c, d]) => { const h = a === c ? [0.5, 0] : [0, 0.5], q = [P(a - h[0], b - h[1]), P(a + h[0], b + h[1]), P(c + h[0], d + h[1]), P(c - h[0], d - h[1])]; return [0, 1, 2, 0, 2, 3].flatMap((n) => q[n]); }), 3)); o = new TH.Mesh(e, new TH.MeshBasicMaterial({ ...m, side: TH.DoubleSide }));
+      }
+      o.frustumCulled = false; o.renderOrder = (face ? 7 : -4) + i * 0.5; this.g.skgrid.add(o);
+    });
   }
   // 画面の px だけ動かす・回す・その場所を中心に拡大する
   panBy(dx, dy) { const { cam, ctl } = this, m = this.mmPerPx, v = new TH.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(-dx * m).add(new TH.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(dy * m)); cam.position.add(v); ctl.target.add(v); ctl.update(); this.draw(); }
@@ -130,10 +169,11 @@ export class View {
   // ---------- ボディ ----------
   // list = 表示する [{ id, shape, color, opacity }] / picks = 拾える [{ id, shape }]（編集中は、計算前の形を拾う）
   setBodies(list, picks = list) {
-    this.clear('bodies');
+    this.clear('bodies'); this.clear('erase');
     for (const { shape, color, opacity = 1 } of list) {
       const m = this.geo(shape), tr = opacity < 1, me = new TH.Mesh(m.geo, new TH.MeshStandardMaterial({ color: color || COL.body, roughness: 0.55, metalness: 0.15, transparent: tr, opacity, depthWrite: !tr, side: TH.DoubleSide, ...BIAS })); me.userData.shared = true; me.renderOrder = tr ? 3 : 0;
       const l = new TH.LineSegments(m.lgeo, new TH.LineBasicMaterial({ color: dark(color) ? '#8c98a5' : COL.edge, transparent: tr, opacity: tr ? 0.5 : 1 })); l.userData.shared = true; l.renderOrder = 1; this.g.bodies.add(me, l);
+      const er = new TH.Mesh(m.geo, new TH.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0, blending: TH.NoBlending, depthTest: false, depthWrite: false, side: TH.DoubleSide })); er.userData.shared = true; er.renderOrder = -2; this.g.erase.add(er);   // sketchGrid のグリッドを消す形
     }
     this.pickList = picks; this.draw();
   }

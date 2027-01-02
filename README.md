@@ -330,7 +330,7 @@ cad3d/js/regions.js     スケッチの線から囲まれた領域を見つけ�
 cad3d/js/text.js        文字の輪郭（押し出し用）
 cad3d/js/view.js        3D の表示・拾い上げ・ビューキューブ
 cad3d/js/pivot.js       掴んだ所か原点（設定）を支点に回す（3D の画面と「合うか調べる」で共通）
-cad3d/js/lesson.js      練習（立体 1〜10）。見た目は lesson.css。立体 4 は「合うか調べる」（fit.html?lesson=1）
+cad3d/js/lesson.js      練習（立体 1〜10）。見た目は lesson.css。描く練習が先、錠の合わせが最後。立体 10 は「合うか調べる」（fit.html?lesson=1）
 cad3d/js/case-data.js   錠前ケースの寸法
 cad/js/embed.js         2D 版をスケッチ画面として使うための受け渡し（cad/?embed=1）
 cad3d/fit.html          取付確認の画面（js/fit.js・profile.js・solid.js・step.js・export.js）

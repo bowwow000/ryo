@@ -5,7 +5,19 @@ if (EMBED) {
   document.documentElement.classList.add('embed'); if (innerWidth <= 760 || innerHeight <= 420) document.getElementById('palette').classList.add('collapsed');
   const draw0 = render;
   // 描くたびに見ている位置を知らせる（3D 側がカメラを合わせる）
-  render = function () { draw0(); if (window.SKETCH?.onview) { const r = stage.getBoundingClientRect(); window.SKETCH.onview({ cx: view.cx, cy: view.cy, s: view.s, px: r.left + W / 2, py: r.top + H / 2, w: W, h: H }); } };
+  // グリッドは 3D 側が、立体の下に描く（立体と重なる所には出さない）。ここでは線の位置だけ決める（正面向きの画面の px。正面なら px にそろえてくっきり見せる）
+  let grid = null;
+  drawGrid = function () {
+    const { step, major } = gridStep(), b = seenBox(), tl = toW(b.x0, b.y0), br = toW(b.x1, b.y1), q = (v) => (TILT ? v : Math.round(v) + 0.5), sets = [];
+    for (const [st, color] of [[step, COL.grid1], [major, COL.grid2]]) {
+      if (st * view.s < 6) continue; const l = [];
+      for (let x = Math.ceil(tl.x / st) * st; x <= br.x; x += st) { const sx = q(toS({ x, y: 0 }).x); l.push([sx, b.y0, sx, b.y1]); }
+      for (let y = Math.ceil(br.y / st) * st; y <= tl.y; y += st) { const sy = q(toS({ x: 0, y }).y); l.push([b.x0, sy, b.x1, sy]); }
+      sets.push({ color, l });
+    }
+    grid = { key: [view.cx, view.cy, view.s, W, H, TILT ? [b.x0, b.y0, b.x1, b.y1] : ''].join(), sets };
+  };
+  render = function () { grid = null; draw0(); if (window.SKETCH?.onview) { const r = stage.getBoundingClientRect(); window.SKETCH.onview({ cx: view.cx, cy: view.cy, s: view.s, px: r.left + W / 2, py: r.top + H / 2, w: W, h: H, grid, tilt: TILT && { ...TILT } }); } };
   // 文字は、立体にする時と同じ書体で見せる
   new FontFace('LSCAD Text', 'url(../cad3d/vendor/mplus1p-bold.ttf?v=1)').load().then((f) => { document.fonts.add(f); TEXT_FONT = '"LSCAD Text", ' + TEXT_FONT; _measureCtx = null; redraw(); }).catch((e) => console.error(e));
   // 線の色: レイヤーが 1 枚のうちは 青 = まだ動く・黒 = 決まった（Fusion と同じ）。2 枚以上ならレイヤーの色。パレットで選んだら、その方を覚える（2D 版の設定とは別）
@@ -18,7 +30,13 @@ if (EMBED) {
   const lay0 = renderLayers; renderLayers = function () { lay0(); const was = settings.layerColor; skColor(); if (was !== settings.layerColor) redraw(); };
   window.SKETCH = {
     onview: null,
+    onturn: null,   // Shift+ドラッグ: ('start', 画面の x, y)・('move', 動いた dx, dy)
+    setTilt(t) { TILT = t; redraw(); },   // 斜めから見る見せ方（app.js の TILT。null = 正面）
+    // 正面に戻し終えた: ずらした分は、見ている位置に直す
+    front() { if (!TILT) return; view.cx -= TILT.x / view.s; view.cy += TILT.y / view.s; TILT = null; redraw(); },
+    center() { const p = Object.values(doc.pts), x = p.map((q) => q.x), y = p.map((q) => q.y); return [(Math.min(...x) + Math.max(...x)) / 2, (Math.min(...y) + Math.max(...y)) / 2]; },   // 描いた物のまん中
     start(d, v) {
+      TILT = null;
       closeMenu(); tabs.length = 0; tabs.push(newTabRec('スケッチ', d)); tabIdx = 0; doc = d; fileName = 'スケッチ';
       ensureLayers(); undoStack.length = redoStack.length = 0; sel.clear(); hoverKey = null; settings.construction = false; skColor();
       resize(); if (v) Object.assign(view, v);
@@ -79,7 +97,7 @@ if (EMBED) {
         con: (type, m) => ({ b: 'con', icon: tool.name === 'con' && tool.arg === type ? null : 'con-' + type, m }),   // 拘束のアイコン
         had: (ids) => { const c = Object.values(doc.cons).find((q) => isDim(q) && !q.ref && ids.every((i) => [q.p, q.q, q.e, q.f].includes(i))); return c && { w: dimLabel(c), n: dimText(c) }; }, at: (x, y) => { const p = Object.values(doc.pts).filter((q) => q.layer === 'LP' || Object.values(doc.ents).some((e) => e.layer === 'LP' && entPts(e).includes(q.id))); return { x: Math.min(...p.map((q) => q.x)) + x, y: Math.min(...p.map((q) => q.y)) + y }; },
         edit: () => { const b = $('#text-edit'); return b && { ta: b.querySelector('textarea'), text: b.querySelector('textarea').value, hi: b.querySelector('[data-k=h]'), h: evalExpr(b.querySelector('[data-k=h]').value), ok: b.querySelector('.ok') }; } };
-      lesson.l.steps[0].g = (m) => fn(m, kit); const q = lessonGuide(); lessonGlow(q.icon, q.el); redraw(); const s = q.cur && lsScr(q.cur), e = s && (s[1] || s[0]), r = cv.getBoundingClientRect(); return { say: q.say, at: s && { x: (s[0].x + e.x) / 2 + r.left, y: (s[0].y + e.y) / 2 + r.top } };
+      lesson.l.steps[0].g = (m) => fn(m, kit); const q = lessonGuide(); lessonGlow(q.icon, q.el); redraw(); const s = q.cur && lsScr(q.cur).map(toV), e = s && (s[1] || s[0]), r = cv.getBoundingClientRect(); return { say: q.say, at: s && { x: (s[0].x + e.x) / 2 + r.left, y: (s[0].y + e.y) / 2 + r.top } };
     },
     // テンプレートを寸法・拘束つきの図面データにする
     template(id, part) {

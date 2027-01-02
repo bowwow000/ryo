@@ -81,7 +81,7 @@ dialog { border: 1px solid var(--line); border-radius: 9px; padding: 14px; width
 .grid button[aria-pressed=true], .pl2d button[aria-pressed=true] { border-color: var(--accent); background: #e8f1fd; box-shadow: inset 0 0 0 1px var(--accent); } .g2d { max-height: 34vh; } dialog h4 { margin: 10px 0 6px; font-size: 13px; }
 .tab2d { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; max-height: 92px; overflow-y: auto; } .tab2d button { padding: 6px 12px; border-radius: 14px; } .tab2d button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .sk2d { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .sk2d button { display: flex; align-items: center; gap: 6px; padding: 5px 12px; } .sk2d svg { width: 28px; height: 28px; } .sk2d select { flex: 1; min-width: 140px; padding: 8px; border: 1px solid #aeb8c2; border-radius: 5px; background: #fff; } .sk2d button[aria-pressed=true] { border-color: var(--accent); background: #e8f1fd; box-shadow: inset 0 0 0 1px var(--accent); }
-#b-paste2d { flex: none; }
+#b-paste2d, #b-front { flex: none; }
 .pl2d { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .pl2d button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; white-space: normal; } .pl2d svg { width: 44px; height: 44px; } .pl2d small { font-size: 11px; line-height: 1.35; color: var(--sub); } .ask2d { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 12px; }
 @media (max-width: 560px) { .pl2d { grid-template-columns: repeat(2, 1fr); } .g2d { max-height: 26vh; } }
 dialog table { border-collapse: collapse; width: 100%; } dialog td { padding: 4px 8px; border-bottom: 1px solid #edf0f3; }
