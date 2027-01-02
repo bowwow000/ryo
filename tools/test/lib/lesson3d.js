@@ -13,7 +13,7 @@ const SHAPE = { s6: [[30, 30, 30], 7, 26000, 26800], s7: [[90, 1.5, 250], 2, P8 
   const look = async () => { await p.waitForTimeout(620); return E(() => { const q = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, in: r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= -1 && r.right <= innerWidth + 1, input: e.matches('input[type=text], textarea') }; }, b = document.querySelector('#lesson'), g = document.querySelector('.ls-glow'), f = document.querySelector('#sk'), fg = document.body.classList.contains('sketching') ? q(f.contentDocument.querySelector('.ls-glow')) : null, fr = f?.getBoundingClientRect(), pt = window.cad3d?.lessons?.now?.g?.pts?.[0], m = q(document.querySelector('#ls-marks > :not(.later) i'));
     return { n: b?.querySelector('header span')?.textContent, t: b?.querySelector('h4')?.textContent, say: b?.querySelector('.ls-now')?.lastChild.textContent, glow: q(g?.matches('.sw') ? g.firstElementChild : g), sk: fg && { ...fg, x: fg.x + fr.left, y: fg.y + fr.top }, pt, m, up: b?.className, box: (({ left, right, top, bottom }) => ({ left, right, top, bottom }))(b.getBoundingClientRect()) }; }); };
   async function run(id) {
-    await (phone ? p.click('#b-file').then(() => p.click('#menu span:text-is("練習")')) : p.click('#b-lesson')); await p.waitForSelector('.ls-list'); if (id === 's1') await p.screenshot({ path: D + `u2-list${phone ? '-sp' : ''}.png` }); await p.click(`.ls-list [data-les="${id}"]`);
+    await (phone ? p.click('#b-file').then(() => p.click('#menu span:text-is("使い方・練習")')) : p.click('#b-lesson')); await p.waitForSelector('.ls-list'); if (id === 's1') await p.screenshot({ path: D + `u2-list${phone ? '-sp' : ''}.png` }); await p.click(`.ls-list [data-les="${id}"]`);
     if (id === 's4') await p.waitForSelector('#busy', { state: 'hidden' }); let was = '', same = 0; let far = 0;
     for (let k = 0; k < 160; k++) {
       let s = await look(); if (!(s.glow || s.sk || s.m || s.pt) && !/Enter|動かして/.test(s.say)) s = await look(); const key = s.n + s.say; if (V) console.log(id, s.n, s.t, '|', s.say, s.glow ? 'G' : '', s.sk ? 'SG' : '', s.m ? 'M' : '', s.pt ? 'P' : ''); if (s.n !== was.split('|')[0]) await p.screenshot({ path: D + `u2-${id}${phone ? '-sp' : ''}-${String(k).padStart(2, '0')}.png` });
@@ -34,7 +34,7 @@ const SHAPE = { s6: [[30, 30, 30], 7, 26000, 26800], s7: [[90, 1.5, 250], 2, P8 
     A(0, id + ' 終わらない');
   }
   for (const id of only ? [only] : ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10']) { await run(id); await p.click('#lesson [data-l=stop]'); A.equal(await p.locator('#lesson, #ls-marks, .ls-glow').count(), 0); }
-  await E(() => cad3d.lessons.list()); A.equal(await p.locator('.ls-list .done').count(), only ? 1 : 10); await p.keyboard.press('Escape');
+  await E(() => document.querySelector('#b-lesson').click()); A.equal(await p.locator('.ls-list .done').count(), only ? 1 : 10); await p.keyboard.press('Escape');
   // 前からのデザインと「合うか調べる」の内容は、そのまま
   A(await E((m) => Object.keys(localStorage).some((k) => localStorage.getItem(k) === m), mine)); A.equal(await E(() => localStorage.getItem('sketchcad3d.state')), 'X');
   A.deepEqual(er, []); console.log('ok'); await br.close();
