@@ -216,6 +216,10 @@ body.kb-low[data-view="d"] main { top: 0; height: var(--vh); }
 .pin.lead::after { display: none; }
 .pin { cursor: grab; touch-action: none; }
 .gdot { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 0 2px rgba(0,0,0,.5); transform: translate(-50%, -50%) scale(var(--inv, 1)); pointer-events: none; }
+/* 指している先（矢印の先・線の先の丸）をつかむ所。見えないが、丸より大きい */
+.ptip { position: absolute; width: 30px; height: 30px; border-radius: 50%; transform: translate(-50%, -50%) scale(var(--inv, 1)); cursor: grab; touch-action: none; }
+@media (pointer: coarse) { .ptip { width: 42px; height: 42px; } }
+@media (hover: hover) { .ptip:hover { background: rgba(28,126,214,.18); box-shadow: 0 0 0 1.5px rgba(28,126,214,.6); } }
 .pin.focus span { animation: pulse 1s ease-in-out 3; }
 @keyframes pulse { 50% { transform: scale(1.35); } }
 .hint {

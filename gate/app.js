@@ -14,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.53.0';
-const APP_AT = '202701021204';
+const APP_VER = '0.54.0';
+const APP_AT = '202701021214';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -1081,7 +1081,7 @@ async function importPdf(projectId, file, base) {
 // ============================================================
 // 図面ビューア（パン・ピンチズーム）
 // ============================================================
-function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag } = {}) {
+function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag, onTipDrag } = {}) {
   let s = 1, tx = 0, ty = 0, minS = 0.05, maxS = 10;
   content.style.width = W + 'px';
   content.style.height = H + 'px';
@@ -1119,6 +1119,20 @@ function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag } = {}) {
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
+  // 指している先（矢印の先・線の先の丸）。重なっているときは、いちばん近いものをつかむ
+  const tipAt = (e, p) => {
+    if (!onTipDrag || !e.target.closest('.ptip')) return null;
+    return document.elementsFromPoint(e.clientX, e.clientY).filter((t) => t.matches('.ptip') && stage.contains(t)).map((t) => {
+      const ox = tx + (parseFloat(t.style.left) / 100) * W * s - p.x, oy = ty + (parseFloat(t.style.top) / 100) * H * s - p.y;
+      return { id: t.dataset.tip, ox, oy, d: Math.hypot(ox, oy) };
+    }).sort((a, b) => a.d - b.d)[0] || null;
+  };
+  // つかんだ所と先とのずれ（ox, oy）を保って動かす（つかんだだけで先が飛ばないように）
+  const dragTo = (p, done) => {
+    if (g.type === 'tip') onTipDrag(g.tip.id, (p.x + g.tip.ox - tx) / s / W, (p.y + g.tip.oy - ty) / s / H, done);
+    else onPinDrag(g.pin, (p.x - tx) / s / W, (p.y - ty) / s / H, done, s * W);
+  };
+
   stage.addEventListener('pointerdown', (e) => {
     if (e.button && e.button !== 0) return;
     stage.setPointerCapture?.(e.pointerId);
@@ -1127,7 +1141,9 @@ function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag } = {}) {
       const p = local(e);
       g = { type: 'pan', sx: p.x, sy: p.y, tx, ty, moved: false, t: Date.now(), pin: e.target.closest('.pin')?.dataset.id };
       if (g.pin && onPinDrag) g.type = 'pin';   // 番号の札をつかんだ: 動かせば札が動く（扉の位置はそのまま）
+      else if (!g.pin && (g.tip = tipAt(e, p))) g.type = 'tip';   // 指している先をつかんだ: 先だけが動く（札はそのまま）
     } else if (pts.size === 2) {
+      if ((g?.type === 'pin' || g?.type === 'tip') && g.moved) dragTo(pts.values().next().value, true);   // 動かしている途中で 2 本目の指: そこまでで決める
       const [a, b] = [...pts.values()];
       g = { type: 'pinch', d: dist(a, b) || 1, m: mid(a, b), s, tx, ty };
     }
@@ -1142,10 +1158,10 @@ function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag } = {}) {
       s = clamp((g.s * dist(a, b)) / g.d, minS, maxS);
       tx = nm.x - px * s; ty = nm.y - py * s;
       apply();
-    } else if (g.type === 'pin') {
+    } else if (g.type === 'pin' || g.type === 'tip') {
       const p = local(e);
       if (!g.moved && Math.hypot(p.x - g.sx, p.y - g.sy) > 8) g.moved = true;
-      if (g.moved) onPinDrag(g.pin, (p.x - tx) / s / W, (p.y - ty) / s / H, false, s * W);
+      if (g.moved) dragTo(p, false);
     } else if (g.type === 'pan') {
       const p = local(e);
       const dx = p.x - g.sx, dy = p.y - g.sy;
@@ -1157,8 +1173,9 @@ function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag } = {}) {
     if (!pts.has(e.pointerId)) return;
     const p = local(e);
     pts.delete(e.pointerId);
-    if (g?.type === 'pin') {
-      if (g.moved) onPinDrag(g.pin, (p.x - tx) / s / W, (p.y - ty) / s / H, true, s * W);
+    if (g?.type === 'tip' && !g.moved) g.type = 'pan';   // 先を押しただけなら、図面を押したのと同じ
+    if (g?.type === 'pin' || g?.type === 'tip') {
+      if (g.moved) dragTo(p, true);
       else if (e.type === 'pointerup') onPin?.(g.pin);
     } else if (g?.type === 'pan' && !g.moved && e.type === 'pointerup' && Date.now() - g.t < 600) {
       if (g.pin) onPin?.(g.pin);
@@ -1272,7 +1289,7 @@ async function viewDrawing(id, q, stale) {
     $('#pins').innerHTML = (led.length ? `<svg class="leads" viewBox="0 0 ${+W || 1} ${+H || 1}" preserveAspectRatio="none">${led.map((i) => `<line x1="${n01(i.x) * W}" y1="${n01(i.y) * H}" x2="${n01(i.lx) * W}" y2="${n01(i.ly) * H}" stroke="${markColor(i)}"/>`).join('')}</svg>
       ${led.map((i) => (i.type === 'text'
         ? `<div class="ahead" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)};--a:${Math.atan2((i.y - i.ly) * H, (i.x - i.lx) * W)}rad"></div>`
-        : `<div class="gdot" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)}"></div>`)).join('')}` : '') + shown
+        : `<div class="gdot" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%;--c:${markColor(i)}"></div>`)).join('')}${moveId ? '' : led.map((i) => `<div class="ptip" data-tip="${esc(i.id)}" style="left:${n01(i.x) * 100}%;top:${n01(i.y) * 100}%"></div>`).join('')}` : '') + shown
       .map((i) => {
         const L = hasLead(i);
         const cls = ['pin', L ? 'lead' : '', tcls(i), i.id === moveId ? 'moving' : '', i.id === focusId ? 'focus' : '', i.id === paneId ? 'sel' : ''].join(' ');
@@ -1439,6 +1456,20 @@ async function viewDrawing(id, q, stale) {
         toast(near ? '元の位置に戻しました（線なし）' : '位置を変えました（元の位置の近くで離すと線なしに戻ります）', 2500);
       } else renderPins();
     },
+    // 指している先（矢印の先・線の先の丸）をつかんで動かす。札・文字は動かない
+    onTipDrag: (pid, nx, ny, done) => {
+      const it = items.find((i) => i.id === pid); if (!it) return;
+      it.x = clamp(nx, 0, 1); it.y = clamp(ny, 0, 1);
+      if (done) {
+        const pos = { x: it.x, y: it.y, updatedAt: it.updatedAt = Date.now() };
+        (async () => {
+          if (pid === paneId && pane) { pane.flush(); Object.assign(pane.it, pos); await pane.write(); }
+          else { const cur = await db.get('items', pid); if (!cur) return; await db.put('items', Object.assign(cur, pos)); }   // 位置だけを書く
+        })();
+        toast(it.type === 'text' ? '矢印の先を動かしました' : '指している位置を動かしました');
+      }
+      renderPins();
+    },
     onTap: (nx, ny) => {
       if (nx < 0 || ny < 0 || nx > 1 || ny > 1) return false;
       if (moveId) {
@@ -1472,7 +1503,7 @@ async function viewDrawing(id, q, stale) {
             it = { ...base, type: 'text', note: r.t.trim(), lx: clamp(nx - 0.07, 0.01, 0.99), ly: clamp(ny - 0.05, 0.01, 0.99) };
             await db.put('items', it);
             putItem(it); renderPins();
-            toast('文字をつかむと動かせます。押すと直せます', 3000);
+            toast('文字も矢印の先も、つかむと動かせます。文字は押すと直せます', 3500);
           } else if (kind === 'memo') {
             const last = projectItems.filter(isMemo).sort((a, b) => b.createdAt - a.createdAt)[0];
             it = { ...base, type: 'memo', code: last ? nextCode(last.code) || '1' : '1', note: '' };

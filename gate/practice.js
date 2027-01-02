@@ -158,7 +158,7 @@ export const LESSONS = [
     { t: '文字と矢印を書く', d: '「<b>＋追加</b>」→「<b>文字・矢印</b>」で、矢印で指したい所を押し、<b>ここに電源</b> と書いて「<b>置く</b>」。', ok: (D) => D.texts.length, g: () => { const n = inSheet('textarea[name=t]'); return n ? (n.value.trim() ? tap(inSheet('.primary'), '置く') : { el: n, say: 'ここに電源 と書く' }) : toAdd('text', { x: 0.62, y: 0.7 }); } },
     { t: '番号の札を、横へずらす', d: '印が重なって見にくいときは、番号の札をつかんで動かします。扉の位置はそのままで、線でつながります。<br><b>SD-2</b> の札を、つかんで斜め上へ動かしてください。', ok: (D) => D.items.some((i) => i.type !== 'text' && typeof i.lx === 'number'),
       g: (D) => { const i = D.doors.find((x) => x.code === 'SD-2') || D.doors[0]; const r = toPlan() || moving(); return r || { el: $(`.pin[data-id="${i?.id}"]`), pin: true, say: '「SD-2」をつかんで（押したまま）、斜め上へ動かす' }; } },
-  ], end: '図面に、必要なことを全部書き込めるようになりました。<br>札は、元の位置の近くで離すと線なしに戻ります。文字は、押すと直せます。' },
+  ], end: '図面に、必要なことを全部書き込めるようになりました。<br>札は、元の位置の近くで離すと線なしに戻ります。線の先の丸や矢印の先も、つかんで動かせます。文字は、押すと直せます。' },
 
   { id: 'e', title: '不具合と交換の履歴を残す', seed: () => seed([[1, { ...LOCK, status: 'done' }], [2, { ...LOCK, status: 'done' }]], async ({ its, now }) => {
     const t = now - 40 * 864e5; await db.put('items', logRow(its[0], 'seed-log', { at: T.ymd(t), trouble: '鍵が回りにくい', act: '調整', note: 'シリンダーを清掃', createdAt: t, updatedAt: t }));
