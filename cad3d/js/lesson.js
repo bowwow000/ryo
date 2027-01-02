@@ -68,8 +68,8 @@ const see = (c, l) => l.find((p) => { const [x, y] = c.view.screen(p), r = q$('#
 const first = (c) => [...c.stateAt(c.end()).bodies.keys()][0];
 const finish = { t: 'スケッチを終了する', d: '上の「<b>✓ スケッチを終了</b>」を押すと、立体の画面に戻ります。描いた線は、下の<b>履歴</b>に残ります。' };
 const dims = (W, H) => [
-  { sketch: true, t: `幅を ${W} にする`, d: `「<b>寸法</b>」を押して、四角の<b>上の線</b>をクリック。少し上でもう 1 回クリックして、<b>${W}</b>、<kbd>Enter</kbd>。`, sk: (m, k) => ({ b: 'dim', v: W, m: [k.lsTop(m), k.lsZ(m.W / 2, 0, 0, -30)] }), ok: (c) => c.m && eq(c.m.W, W) },
-  { sketch: true, t: `高さを ${H} にする`, d: `同じように<b>左の線</b>をクリックし、少し左でクリック。<b>${H}</b>、<kbd>Enter</kbd>。`, sk: (m, k) => ({ b: 'dim', v: H, m: [k.lsLeft(m), k.lsZ(0, m.H / 2, -45, 0)] }), ok: (c) => c.m && eq(c.m.W, W) && eq(c.m.H, H) },
+  { sketch: true, t: `幅を ${W} にする`, d: `「<b>寸法</b>」を押して、四角の<b>上の線</b>をクリック。少し上でもう 1 回クリックして、<b>${W}</b>、<kbd>Enter</kbd>。`, sk: (m, k) => ({ b: 'dim', v: W, m: [k.lsTop(m), k.lsZ(m.W / 2, 0, 0, -30)] }), ok: (c) => c.m1 && eq(c.m1.W, W) },
+  { sketch: true, t: `高さを ${H} にする`, d: `同じように<b>左の線</b>をクリックし、少し左でクリック。<b>${H}</b>、<kbd>Enter</kbd>。`, sk: (m, k) => ({ b: 'dim', v: H, m: [k.lsLeft(m), k.lsZ(0, m.H / 2, -45, 0)] }), ok: (c) => c.m1 && eq(c.m1.W, W) && eq(c.m1.H, H) },
 ];
 // 見本の板（寸法つきのスケッチ → 押し出し）を作る
 function plate(c, W, H, T, holes, inW) {
@@ -77,18 +77,24 @@ function plate(c, W, H, T, holes, inW) {
   d.feats = [{ id: 1, type: 'sketch', name: 'スケッチ1', plane: { kind: 'origin', p: 'XY' }, doc }, { id: 2, type: 'extrude', name: '押し出し1', profiles: [{ sk: 1, ents: r.ents, pt: r.pt }], mode: 'one', all: false, dist: T, dist2: 10, op: 'new', skip: [] }]; d.seq = 3; d.vis = { 1: false }; return d;
 }
 const lockOf = (c) => last(c, 'lockset'), outPlate = (c) => { const L = lockOf(c); return L && last(c, 'extrude', (f) => f.tpl && c.feat(f.profiles?.[0]?.sk)?.plane?.id?.startsWith(`${L.id}_out_`)); };
-// 立体 1 の穴の位置: 板の左から 30・手前から 90（原点から描き始めたら 30 と 90）
-const holeAt = (c) => { const b = bb(c, first(c)); return b ? [b[0][0] + 30, b[0][1] + 90].map((v) => +v.toFixed(2)) : [30, 90]; };
+// 立体 1: 最初のスケッチ（板の形）と、板の上の面に描くスケッチ（穴の位置）
+const firstSk = (c) => c.D.feats.find((f) => f.type === 'sketch' && !f.off), onFace = (f) => f?.plane?.kind === 'face', faceSk = (c) => last(c, 'sketch', onFace);
+// 面のスケッチに描いた点のうち、φ20 の穴が板からはみ出さない物の id。d = スケッチの図面
+const goodPts = (d) => { const e = Object.values(d.ents), lp = new Set(e.filter((x) => x.layer === 'LP').flatMap((x) => [x.a, x.b].filter(Boolean))), q = [...lp].map((k) => d.pts[k]), x = q.map((p) => p.x), y = q.map((p) => p.y), used = new Set(e.flatMap((t) => [t.a, t.b, t.c, t.p])); return Object.keys(d.pts).filter((k) => { const p = d.pts[k]; return k !== 'O' && p.user && !used.has(k) && p.x > Math.min(...x) + 11.5 && p.x < Math.max(...x) - 11.5 && p.y > Math.min(...y) + 11.5 && p.y < Math.max(...y) - 11.5; }); };
+const faceDoc = (c) => (c.sketching ? (onFace(c.sketching.f) && document.body.classList.contains('sketching') ? js(c.SK.peek()) : null) : faceSk(c)?.doc);
 const dir = (c) => c.view.toEye();
 
 export const LESSONS = [
-  { id: 's1', level: '立体 1', title: 'はじめての立体。描いて、厚みを付ける', min: 4, steps: [
+  { id: 's1', level: '立体 1', title: 'はじめての立体。描いて厚みを付け、穴をあける', min: 5, steps: [
     { t: 'スケッチを始める', d: '立体は「<b>平らな絵を描く → 厚みを付ける</b>」の順に作ります。<br>「<b>スケッチ</b>」を押して、描く面を選びます。床に寝かせて描くときは、青い「上から見た面」です。', g: (c) => into(c, 'sketch', 'スケッチ', () => ({ at: [{ p: [0, 0, 0].map((v, i) => v + [1, -1, 0][i] * planeR(c) * 0.55), t: '青い面をクリック' }], say: '青い面（床の面）をクリック' })), ok: (c) => c.sketching || last(c, 'sketch') },
-    { sketch: true, t: '四角を描く', d: '「<b>長方形</b>」を押して、<b>原点</b>（線が交わる所）でクリック。右上へ動かして、もう 1 回クリック。<br>大きさは、だいたいで大丈夫です。', sk: (m, k) => ({ b: 'rect', m: [{ k: 'p', w: { x: 0, y: 0 }, t: '原点' }, { k: 'z', w: { x: 45, y: 45 }, t: 'この辺りをクリック' }] }), ok: (c) => c.m && c.m.W > 3 && c.m.H > 3 },
+    { sketch: true, t: '四角を描く', d: '「<b>長方形</b>」を押して、<b>原点</b>（線が交わる所）でクリック。右上へ動かして、もう 1 回クリック。<br>大きさは、だいたいで大丈夫です。', sk: (m, k) => ({ b: 'rect', m: [{ k: 'p', w: { x: 0, y: 0 }, t: '原点' }, { k: 'z', w: { x: 45, y: 45 }, t: 'この辺りをクリック' }] }), ok: (c) => c.m1 && c.m1.W > 3 && c.m1.H > 3 },
     ...dims(60, 120),
-    { ...finish, g: () => ({ el: q$('#b-finish'), say: '「スケッチを終了」を押す' }), ok: (c) => !c.sketching && last(c, 'sketch') },
+    { ...finish, g: () => ({ el: q$('#b-finish'), say: '「スケッチを終了」を押す' }), ok: (c) => last(c, 'sketch') && (!c.sketching || c.sketching.f.id !== firstSk(c).id) },
     { t: '押し出して、厚み 3 の板にする', d: '「<b>押し出し</b>」を押すと、囲まれた所が青くなります。<b>距離</b>に <b>3</b> を入れて「<b>OK</b>」。<br>矢印を引っぱっても、厚みを変えられます。', g: (c) => into(c, 'extrude', '押し出し', (f) => (!f.profiles.length ? { at: [{ p: [20, 20, 0], t: '四角の中' }], say: '四角の中をクリック' } : f.dist !== 3 ? num('dist', 3, '距離') : okBtn())), ok: (c) => { const f = last(c, 'extrude'); return f && f.dist === 3 && !bad(c, f); } },
-    { t: '穴 φ20 をあける', d: (c) => `「<b>穴</b>」を押して、板の<b>上の面</b>をクリック。直径に <b>20</b>、位置に <b>${holeAt(c)[0]}</b> と <b>${holeAt(c)[1]}</b> を入れて「<b>OK</b>」。<br>位置は、原点（赤と緑の線が交わる所）から測った横と縦です。`, g: (c) => into(c, 'hole', '穴', (f) => { const p = f.pos[0]; if (!p) { const b = bb(c, first(c)); return b ? { at: [{ p: [(b[0][0] + b[1][0]) / 2, b[0][1] + (b[1][1] - b[0][1]) * 0.72, b[1][2]], t: '上の面' }], say: '板の上の面をクリック' } : {}; } return f.d !== 20 ? num('d', 20, '直径') : !eq(p.u, holeAt(c)[0]) ? num('pos.0.u', holeAt(c)[0], '1 の位置」の左の欄「横') : !eq(p.v, holeAt(c)[1]) ? num('pos.0.v', holeAt(c)[1], '1 の位置」の右の欄「縦') : okBtn(); }), ok: (c) => { const f = last(c, 'hole'); return f && f.d === 20 && eq(f.pos[0]?.u, holeAt(c)[0]) && eq(f.pos[0]?.v, holeAt(c)[1]) && !bad(c, f); } },
+    { t: '板の上の面に、スケッチを始める', d: '穴は「<b>点を描く → その点に開ける</b>」の順に作ります。<br>「<b>スケッチ</b>」を押して、今度は板の<b>上の面</b>をクリック。', g: (c) => (c.sketching ? { el: q$('#b-finish'), say: '上の面ではないので、「スケッチを終了」を押す' } : into(c, 'sketch', 'スケッチ', () => { const b = bb(c, first(c)); return { at: [{ p: [(b[0][0] + b[1][0]) / 2, b[0][1] + (b[1][1] - b[0][1]) * 0.72, b[1][2]], t: '上の面' }], say: '板の上の面をクリック' }; })), ok: (c) => onFace(c.sketching?.f) || faceSk(c) },
+    { sketch: true, face: true, t: '穴の位置に、点を描く', d: '「<b>点</b>」を押して、板の上の方をクリック。ここが穴の中心になります。だいたいで大丈夫です。<br>きっちり決めたいときは、四角と同じように「<b>寸法</b>」で、線から点までの長さを入れます。', sk: (m, k) => ({ b: 'point', m: [{ k: 'z', w: k.at(30, 90), t: 'この辺りをクリック' }] }), ok: (c) => { const d = faceDoc(c); return d && goodPts(d).length > 0; } },
+    { ...finish, d: '上の「<b>✓ スケッチを終了</b>」を押すと、立体の画面に戻ります。板の上に、描いた点が見えます。', g: () => ({ el: q$('#b-finish'), say: '「スケッチを終了」を押す' }), ok: (c) => !c.sketching && faceSk(c) },
+    { t: '点に、穴 φ20 をあける', d: '「<b>穴</b>」を押すと、開けられる所に<b>白い丸</b>が出ます。描いた<b>点</b>をクリックし、直径に <b>20</b> を入れて「<b>OK</b>」。<br>板の角や、円の中心も選べます。', g: (c) => into(c, 'hole', '穴', (f) => { const s = faceSk(c), ok = goodPts(s.doc), q = s.doc.pts[ok[0]], fr = c.stateAt(c.end()).frames.get(s.id); if (!f.pos.length) return { at: [{ p: c.K.toWorld(fr, q.x, q.y), t: '描いた点' }], say: '描いた点（白い丸）をクリック' }; if (f.pos.length > 1 || !ok.includes(f.pos[0].pt)) return { el: q$('#cmd [data-clear=pos]'), say: '描いた点ではない所です。「×」を押して選び直す' }; return f.d !== 20 ? num('d', 20, '直径') : okBtn(); }), ok: (c) => { const f = last(c, 'hole'), s = faceSk(c); return f && f.d === 20 && f.pos.some((p) => p.sk === s.id) && !bad(c, f); } },
     { t: '角を 1 mm 落とす', d: '「<b>面取り</b>」を押して、板の<b>上の面</b>をクリック。面を選ぶと、まわりの角と穴のふちが、まとめて選ばれます。<br>距離は <b>1</b> のまま「<b>OK</b>」。', g: (c) => into(c, 'chamfer', '面取り', (f) => { const b = bb(c, first(c)); return !f.edges.length ? { at: [{ p: [(b[0][0] + b[1][0]) / 2, b[0][1] + (b[1][1] - b[0][1]) * 0.3, b[1][2]], t: '上の面' }], say: '板の上の面をクリック' } : f.r !== 1 ? num('r', 1, '距離') : okBtn(); }), ok: (c) => { const f = last(c, 'chamfer'); return f && f.r === 1 && f.edges.length && !bad(c, f); } },
     { once: true, t: '回して見る', d: '何もない所を押したまま動かすと、立体が回ります（スマホは指 1 本）。ホイール（スマホは指 2 本）で、大きくしたり小さくしたりできます。<br>迷ったら <kbd>F6</kbd> で、全体が見えます。', g: () => ({ say: '画面を押したまま動かして、裏側も見る' }), ok: (c, s) => { const e = dir(c); s.e ||= e; return e.reduce((t, v, i) => t + v * s.e[i], 0) < 0.94; } },
   ], end: '穴のあいた、厚み 3 の板ができました。作った順番は、下の<b>履歴</b>に並んでいます。次の練習では、この履歴を使って、あとから大きさを直します。' },
@@ -125,7 +131,7 @@ const planeR = (c) => c.view.planes.find((p) => p.ref.p === 'XY')?.size || 45;
 // c0 = app.js の中身（getter）。戻り値 { list 一覧の画面, resume 「合うか調べる」から戻ったとき, stop }
 export function lessons3D(c0, ui) {
   let L = null;   // { l, tab, d0 始めのデザイン, did, memo, i, box, tmr, g }
-  function stop() { if (!L) return; clearInterval(L.tmr); L.box.close(); L = null; c0.SK?.lessonGuide(null); }
+  function stop() { if (!L) return; clearInterval(L.tmr); L.box.close(); L = null; c0.SK?.lessonGuide(null); c0.SK?.lessonOn(false); }
   function open(l, tab) {
     const n = LESSONS.indexOf(l), nx = LESSONS[n + 1]; L = { l, tab, did: new Set(), memo: [], i: 0, seen: -1, g: {} };
     L.box = lessonBox({ level: l.level, steps: l.steps, end: l.end, next: nx && [`次は「${nx.level}」へ`, () => start(nx)], stop, redo, place }); L.tmr = setInterval(tick, 250); tick();
@@ -139,16 +145,18 @@ export function lessons3D(c0, ui) {
   function redo() { const { l, tab, d0 } = L; if (c0.sketching) c0.finishSketch(); if (c0.tabId !== tab) return; stop(); q$('dialog[open]')?.close(); c0.exported = null; c0.reset({ ...JSON.parse(d0), uid: c0.D.uid }); open(l, tab); L.d0 = d0; }
   // 今のスケッチ（描いている物か、履歴の最後の物）の大きさ
   const model = () => { const s = c0.sketching ? undefined : last(c0, 'sketch')?.doc; return c0.sketching ? (document.body.classList.contains('sketching') ? c0.SK.lessonModel() : null) : s && c0.SK.lessonModel(s); };
+  // 最初のスケッチ（板の形）の大きさ。あとから面に描いているときも、板の方を見る
+  const model1 = () => { const f = firstSk(c0), s = c0.sketching; return s && (!f || s.f.id === f.id) ? c0.m : f ? c0.SK.lessonModel(f.doc) : null; };
   function guide(x) {
-    const live = document.body.classList.contains('sketching'); if (x.sketch && live) { const r = c0.SK.lessonGuide((m, k) => x.sk(m, k)); return r ? { say: r.say, pts: r.at && [{ x: r.at.x + q$('#sk').getBoundingClientRect().left, y: r.at.y + q$('#sk').getBoundingClientRect().top, on: true }] } : {}; }
+    const live = document.body.classList.contains('sketching'); if (x.sketch && live) { const r = c0.SK.lessonGuide((m, k) => x.sk(m, k)), f = q$('#sk').getBoundingClientRect(), b = q$('#sk').contentDocument.querySelector('.ls-glow')?.getBoundingClientRect(), at = r?.at || b && { x: b.left + b.width / 2, y: b.top + b.height / 2 }; return r ? { say: r.say, pts: at && [{ x: at.x + f.left, y: at.y + f.top, on: true }] } : {}; }
     c0.SK?.lessonGuide(null); if (x.sketch) { if (c0.sketching) return {}; const f = last(c0, 'sketch', (q) => !x.face || q.plane.kind === 'face'); return f ? openTl(c0, f, f.name) : {}; }
     return x.g(c0);
   }
   function tick() {
     if (!L) return; const { l } = L; if (!c0.hasTab(L.tab)) { stop(); return; }
-    if (c0.tabId !== L.tab) { c0.SK?.lessonGuide(null); L.g = {}; L.box.draw({ i: L.i, away: { text: '別のタブを開いています。', go: () => { c0.switchTab(L.tab); tick(); } } }); return; }
+    c0.SK?.lessonOn(c0.tabId === L.tab); if (c0.tabId !== L.tab) { c0.SK?.lessonGuide(null); L.g = {}; L.box.draw({ i: L.i, away: { text: '別のタブを開いています。', go: () => { c0.switchTab(L.tab); tick(); } } }); return; }
     try {
-      c0.m = model(); const i = nowAt(l.steps, L.did, L.memo, c0); if (i === L.seen && i !== L.i) { L.i = i; if (i === l.steps.length) markDone(l.id); } L.seen = i;   // 2 回続けて同じときだけ進める
+      c0.m = model(); c0.m1 = model1(); const i = nowAt(l.steps, L.did, L.memo, c0); if (i === L.seen && i !== L.i) { L.i = i; if (i === l.steps.length) markDone(l.id); } L.seen = i;   // 2 回続けて同じときだけ進める
       const x = l.steps[L.i]; if (!x) c0.SK?.lessonGuide(null); L.g = x ? guide(x) || {} : {}; L.box.draw({ i: L.i, ...L.g, ...(x && typeof x.d === 'function' && { d: x.d(c0) }) });
     } catch (e) { console.error(e); }
   }

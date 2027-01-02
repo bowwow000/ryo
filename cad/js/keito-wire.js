@@ -236,7 +236,7 @@ function ktMarkMove(st, w) {
     const L = G.dist(p[i], p[i + 1]), r = G.segNearest(n.p, p[i], p[i + 1]).p, d = G.dist(n.p, r); if (d < bd - 1e-9) { bd = d; at = sum + G.dist(p[i], r); }
     mids.push(sum + L / 2); sum += L;
   }
-  const mid = R.mk0 * sum; mids.push(mid); if (settings.osnap) { const m = mids.reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a)); if (Math.abs(m - at) * view.s < 6) at = m; }   // 真ん中に吸い付く
+  const mid = R.mk0 * sum; mids.push(mid); if (setOn('osnap')) { const m = mids.reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a)); if (Math.abs(m - at) * view.s < 6) at = m; }   // 真ん中に吸い付く
   if (Math.abs(at - mid) < 1e-6 * sum) delete e.mk; else e.mk = +(at / sum).toFixed(5);
 }
 function ktMarkRing(id, on) {

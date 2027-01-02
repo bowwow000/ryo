@@ -26,6 +26,10 @@ const settings = Object.assign({
 }, safeJSON(localStorage.getItem(SETTINGS_KEY)) || {});
 // レイヤーの色で表示を標準に（以前の設定を一度だけ切り替える）
 if (!EMBED && !settings.layerColorV2) { settings.layerColor = true; settings.layerColorV2 = true; try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } }
+// 練習の間は、寸法の表示や点へのスナップを切っている人でも、案内のとおりに触れるようにする（設定そのものは変えないので、やめると元どおり）
+const LESSON_SET = { dims: true, osnap: true, infer: true, gridSnap: false };
+let lessonOn = () => false;   // 中身は lesson.js
+const setOn = (k) => (lessonOn() ? LESSON_SET[k] : settings[k]);
 function safeJSON(s) { try { return JSON.parse(s); } catch { return null; } }
 function saveSettings() { if (EMBED) return; try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } }
 
@@ -209,12 +213,12 @@ function snapPoint(sx, sy, o = {}) {
   const res = { x: w.x, y: w.y, kind: 'none', guides: [] };
   const ex = o.exclude || new Set();
   const gs = () => {
-    if (!settings.gridSnap) return;
+    if (!setOn('gridSnap')) return;
     const st = gridStep().step;
     if (!res.guides.some((g) => g.axis === 'x')) res.x = Math.round(res.x / st) * st;
     if (!res.guides.some((g) => g.axis === 'y')) res.y = Math.round(res.y / st) * st;
   };
-  if (!settings.osnap) { gs(); return res; }
+  if (!setOn('osnap')) { gs(); return res; }
   let best = null, bd = 9;
   const vis = ptStates().vis;
   for (const id in doc.pts) {
@@ -568,7 +572,7 @@ function render() {
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
   }
 
-  if (settings.dims) drawDims(); else dimBoxes = [];
+  if (setOn('dims')) drawDims(); else dimBoxes = [];
   if (settings.glyphs) drawGlyphs(); else glyphBoxes = [];
 
   if (window.lessonMarks) { ctx.save(); lessonMarks(); ctx.restore(); }
@@ -1455,7 +1459,7 @@ TOOLS.line = () => {
         if (L !== null && sn.kind !== 'none') sn = { kind: 'none', x: B.x, y: B.y, guides: [] };
         const fix = mouse.shift && angleSnap(A, sn, sx, sy, exclude());
         if (fix) { ({ sn, B, infer } = fix); if (L !== null && sn.kind !== 'none') sn = { kind: 'none', x: B.x, y: B.y, guides: [] }; }
-        else if (settings.infer && sn.kind !== 'pt' && sn.kind !== 'on' && sn.kind !== 'mid') {
+        else if (setOn('infer') && sn.kind !== 'pt' && sn.kind !== 'on' && sn.kind !== 'mid') {
           const d = G.sub(B, A); const sdx = Math.abs(d.x) * view.s, sdy = Math.abs(d.y) * view.s;
           if (sdy < 7 && sdx > 12) { B.y = A.y; infer = 'hor'; sn.guides = sn.guides.filter((g) => g.axis !== 'y'); }
           else if (sdx < 7 && sdy > 12) { B.x = A.x; infer = 'ver'; sn.guides = sn.guides.filter((g) => g.axis !== 'x'); }

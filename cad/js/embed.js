@@ -70,6 +70,7 @@ if (EMBED) {
     lessonDoc({ W: w, H: h, holes, inW }) { const keep = doc; try { doc = newDoc(); buildTemplate({ id: 'lesson', name: '練習', outline: { type: 'rect', W: w, H: h }, cornerR: 0, features: holes.map(([x, y, d]) => ({ type: 'circle', d, x, y })), screws: false });
       for (const c of Object.values(doc.cons)) if (c.type === 'hdist' || c.type === 'vdist') { if (c.ref) { delete c.ref; if (inW && c.type === 'hdist') c.pos = { t: 0, h: -inW }; } else if (c.p !== 'O') delete doc.cons[c.id]; }   // 右と上の残りの寸法の代わりに、全体の幅・高さを直せるようにする。inW = 幅の寸法を板の中に書く（スマホで上の欄に隠れないように）
       for (const k in doc.ents) if (ENT(k).type === 'text') delete doc.ents[k]; cleanup(); solveAll(); return JSON.parse(snapshot()); } finally { doc = keep; } },
+    lessonOn(v) { if (lesson3d !== v) { lesson3d = v; redraw(); } },   // 練習の間だけ、寸法などを見えるようにする
     lessonGuide(fn) {
       if (!fn) { if (lesson) { lesson = null; lessonGlow(null); redraw(); } return null; }
       lesson ||= { l: { id: '3d', steps: [{}] }, tab: null, i: 0 };

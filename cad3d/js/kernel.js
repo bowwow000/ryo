@@ -212,7 +212,7 @@ const DO = {
     ctx.tool = tool; st.poses.set('b' + f.id, pr[0].pose); operate(st, tool, f.op, f, pr.every((p) => p.text));
   },
   hole(st, f, ctx) {
-    if (!f.pos?.length) throw new Error('穴の位置（平らな面の上）をクリックしてください');
+    if (!f.pos?.length) throw new Error('穴の位置（点か角）をクリックしてください');
     const r = num(f.d, '直径', 0.01) / 2, L = f.all ? sizeAll(st) * 2 + 10 : num(f.depth, '深さ', 0.01), R2 = f.kind === 'plain' ? r : f.d2 / 2, up = 1;
     if (f.kind !== 'plain' && R2 <= r) throw new Error(`${f.kind === 'csk' ? '皿' : 'ザグリ'}の直径は穴より大きくしてください`);
     const pts = f.kind === 'plain' ? [[0, -up], [r, -up], [r, L], [0, L]] : f.kind === 'csk' ? [[0, -up], [R2, -up], [R2, 0], [r, (R2 - r) / Math.tan((f.ang2 || 90) * Math.PI / 360)], [r, L], [0, L]] : [[0, -up], [R2, -up], [R2, num(f.h2, 'ザグリの深さ', 0.01)], [r, f.h2], [r, L], [0, L]];

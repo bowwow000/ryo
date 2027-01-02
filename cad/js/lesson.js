@@ -209,6 +209,8 @@ const lsLock = (s) => findLocks().find((l) => l.short.split(' ')[0] === s);
 // ---------- 進み具合 ----------
 const lsKey = () => SETTINGS_KEY + '.lesson', lessonDone = (id) => (safeJSON(localStorage.getItem(lsKey())) || []).includes?.(id);
 let lesson = null;   // { l, tab タブの id, i 今の手順（steps.length = 完成）, seen 前に見たときの手順, box, html, tmr }
+let lesson3d = false;   // 3D の練習の間（embed.js の lessonOn）
+lessonOn = () => lesson3d || (!!lesson && lesson.l.id !== '3d' && !lesson.l.free && lsHere());
 function startLesson(n) {
   stopLesson(); setTool('select'); const l = LESSONS[n]; if (!l.free) lsSheet(l); else { if ($('#new-dlg')) closeNewDialog(); try { localStorage.setItem(KJ_KEY + '.lesson', JSON.stringify(LS_KJ)); } catch { /* 前の内容から始まるだけ */ } }
   const box = document.createElement('section'); box.id = 'lesson'; box.setAttribute('aria-label', `練習 ${l.level}`); cv.parentElement.appendChild(box);
@@ -250,7 +252,7 @@ function lsTools() {
 }
 // 図枠の全体を見せる。スマホでは小さすぎるので、描く所に寄せる
 function lsView(l) { fitView(); if (innerWidth <= 640) { const k = l.id[0] === 'k', f = k ? 2.4 : 1.35; if (view.s < f) { view.s = f; if (k) { view.cx = 120; view.cy = 130; } else { view.cx = 105; view.cy = 140; } redraw(); } } }
-function stopLesson() { if (!lesson) return; if (lsKjOn() && kjBox) kjClose(); clearInterval(lesson.tmr); lesson.box.remove(); lesson = null; lessonGlow(null); }
+function stopLesson() { if (!lesson) return; if (lsKjOn() && kjBox) kjClose(); clearInterval(lesson.tmr); lesson.box.remove(); lesson = null; lessonGlow(null); redraw(); }
 const lsHere = () => !lesson.tab || tabs[tabIdx].id === lesson.tab;
 // 最初の「できていない手順」。全部できていれば -1
 function lsNow(steps, did) { const m = lessonModel(); return steps.findIndex((x, k) => { if (did.has(k)) return false; const ok = x.ok(m); if (ok && x.once) did.add(k); return !ok; }); }

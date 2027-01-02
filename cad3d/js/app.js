@@ -49,7 +49,7 @@ const CMD = {
     { seg: 'mode', label: '方向', opts: [['one', '片側'], ['two', '両側'], ['sym', '対称']] }, { seg: 'all', label: '範囲', opts: [[false, '距離'], [true, 'すべて']], show: (f) => f.mode !== 'two' },
     { num: 'dist', label: '距離', show: (f) => !f.all }, { num: 'dist2', label: '反対側の距離', show: (f) => f.mode === 'two' }, { act: 'flip', label: '向きを反対に', show: (f) => f.mode === 'one' }, { pop: 'op', label: '操作', opts: OPS }] },
   revolve: { title: '回転', hint: '囲まれた所を選び、軸にする線を選ぶ', def: () => ({ profiles: [], axis: null, ang: 360, op: 'new' }), main: 'ang', fields: [PROFILE, { sel: 'axis', label: '軸', want: ['curve', 'edge'], axes: true }, { num: 'ang', label: '角度', unit: '°' }, { pop: 'op', label: '操作', opts: OPS }] },
-  hole: { title: '穴', hint: '平らな面の上をクリック（円の中心・角・スケッチの点にくっつく）', def: () => ({ pos: [], kind: 'plain', d: 4, d2: 8, ang2: 90, h2: 3, all: true, depth: 10, own: true }), main: 'd', fields: [{ sel: 'pos', label: '位置', want: ['point', 'face', 'flat'], multi: true }, { pos: true },
+  hole: { title: '穴', hint: '白い丸（スケッチの点・角・円の中心）をクリック', def: () => ({ pos: [], kind: 'plain', d: 4, d2: 8, ang2: 90, h2: 3, all: true, depth: 10, own: true }), main: 'd', fields: [{ sel: 'pos', label: '位置', want: ['point'], multi: true }, { pos: true },
     { seg: 'kind', label: '種類', opts: [['plain', '単純'], ['csk', '皿'], ['cbore', 'ザグリ']] }, { num: 'd', label: '直径 φ' }, { num: 'd2', label: '皿・ザグリの直径 φ', show: (f) => f.kind !== 'plain' }, { num: 'ang2', label: '皿の角度', unit: '°', show: (f) => f.kind === 'csk' }, { num: 'h2', label: 'ザグリの深さ', show: (f) => f.kind === 'cbore' },
     { seg: 'all', label: '深さ', opts: [[true, '貫通'], [false, '距離']] }, { num: 'depth', label: '深さ', show: (f) => !f.all }, { seg: 'own', label: '相手', opts: [[true, 'そのボディ'], [false, '通る所すべて']] }] },
   fillet: { title: 'フィレット', hint: '丸める角を選び、矢印を引くか数字を入れる（面を選ぶとまわりの角すべて）', def: () => ({ edges: [], r: 2 }), main: 'r', fields: [{ sel: 'edges', label: '角・面', want: ['edge', 'face'], multi: true }, { num: 'r', label: '半径' }] },
@@ -209,8 +209,18 @@ function show() {
   if (wantPlane || showOrigin) for (const [p, color] of [['XY', '#3a6fd8'], ['XZ', '#3f9e57'], ['YZ', '#d84b4b']]) pl.push({ ref: { kind: 'origin', p }, frame: K.ORIGIN[p], color, size: osize });
   for (const f of D.feats.slice(0, cmd?.feat ? cmd.at : end())) if (f.type === 'plane' && !f.off && frames.has(f.id) && (visible(f.id) || wantPlane)) pl.push({ ref: { kind: 'plane', id: f.id }, frame: frames.get(f.id), color: '#d9822b', size });
   if (cmd?.type === 'plane' && !cmd.error && cmd.feat.plane) pl.push({ ref: { kind: 'new' }, frame: frames.get(cmd.feat.id), color: '#d9822b', size });
+  view.setSpots(cmd?.type === 'hole' ? sketchSpots(frames) : null);
   view.setPlanes(sketching ? [] : pl); view.g.grid.visible = !sketching;
   arrow(); paint();
+}
+// 穴を開けられるスケッチの点: 見えているスケッチの点・線の端・円の中心。押し出して隠れたスケッチは、描いた点だけ
+function sketchSpots(frames) {
+  return D.feats.slice(0, cmd.at).filter((f) => f.type === 'sketch' && !f.off && frames.has(f.id)).flatMap((f) => {
+    const { pts, ents, layers } = f.doc, l = new Map(), held = new Set(), fr = frames.get(f.id);
+    for (const e of Object.values(ents)) { for (const k of ['a', 'b', 'c', 'p']) if (e[k]) held.add(e[k]); const y = layers?.find((q) => q.id === e.layer); if (!visible(f.id) || e.layer === 'LP' || y?.visible === false) continue; if (e.type !== 'text') for (const k of ['a', 'b']) if (e[k]) l.set(e[k], 'スケッチの角'); if (e.c) l.set(e.c, 'スケッチの円の中心'); }
+    for (const k in pts) if (pts[k].user && k !== 'O' && !held.has(k)) l.set(k, 'スケッチの点');
+    return [...l].filter(([k]) => pts[k]).map(([k, label]) => ({ sk: f.id, pt: k, p: K.toWorld(fr, pts[k].x, pts[k].y), label }));
+  });
 }
 // 今選んでいる物を青く
 function paint() { let l = cmd?.done ? [] : sel; if (cmd?.feat) l = CMD[cmd.type].fields.filter((q) => q.sel).flatMap((q) => picksOf(q.sel)); view.highlight(l.filter(Boolean), hover); }
@@ -278,7 +288,7 @@ function toRef(key, p) {
   if (key === 'plane') return p.k === 'plane' ? p.ref : { kind: 'face', ref: K.makeRef(s, p.b, 'face', p.i), by: K.poseOf(s, p.b) };
   if (key === 'axis') return p.k === 'curve' ? { sk: p.sk, ent: p.ent } : { ref: K.makeRef(s, p.b, 'edge', p.i) };
   if (p.k === 'body') return p.b;
-  if (key === 'pos') { if (p.k === 'point') return { sk: p.sk, pt: p.pt }; const i = faceOf(p), fr = K.frameFrom(i.n, i.c), l = K.toLocal(fr, p.snap || p.p); return { ref: K.makeRef(s, p.b, 'face', p.i), by: K.poseOf(s, p.b), u: +l[0].toFixed(4), v: +l[1].toFixed(4) }; }
+  if (key === 'pos') { if (p.sk) return { sk: p.sk, pt: p.pt }; const i = faceOf(p), fr = K.frameFrom(i.n, i.c), l = K.toLocal(fr, p.p); return { ref: K.makeRef(s, p.b, 'face', p.i), by: K.poseOf(s, p.b), pin: true, u: +l[0].toFixed(4), v: +l[1].toFixed(4) }; }
   return K.makeRef(s, p.b, p.k, p.i);
 }
 // 参照 → 画面で光らせる物
@@ -298,7 +308,7 @@ function addPick(q, p, keep) {
   const f = cmd.feat, ref = toRef(q.sel, p), list = Array.isArray(f[q.sel]), auto = cmd.auto; cmd.auto = null;
   if (auto && !keep && q.multi && auto === pickKey(p) && f[q.sel].length === 1) return;   // 最初から選ばれている物を、選ぶつもりで押したときは外さない
   if (!q.multi) { f[q.sel] = list ? [ref] : ref; if (!keep) nextField(); return; }
-  const i = q.sel === 'pos' && p.k !== 'point' ? -1 : picksOf(q.sel).findIndex((x) => pickKey(x) === pickKey(p)); if (i >= 0) f[q.sel].splice(i, 1); else f[q.sel].push(ref);
+  const i = picksOf(q.sel).findIndex((x) => (q.sel === 'pos' ? x && V.dist(x.p, p.p) < 1e-3 : pickKey(x) === pickKey(p))); if (i >= 0) f[q.sel].splice(i, 1); else f[q.sel].push(ref);
 }
 const filled = (v) => (Array.isArray(v) ? v.length > 0 : v != null);
 function nextField() { const c = CMD[cmd.type], cur = c.fields.find((q) => q.sel === cmd.field); if (cur && !filled(cmd.feat[cur.sel])) return; const n = c.fields.find((q) => q.sel && !filled(cmd.feat[q.sel])); if (n) cmd.field = n.sel; }
@@ -365,7 +375,7 @@ function cmdPanel() {
     if (q.chk) return `<label class="row"><span>${q.label}</span><input type="checkbox" data-chk="${q.chk}" ${f[q.chk] ? 'checked' : ''}></label>`;
     if (q.act) return `<div class="row"><span></span><button data-act="${q.act}">⇅ ${q.label}</button></div>`;
     if (q.note) return `<p class="note">${q.note(f)}</p>`;
-    if (q.pos) return f.pos.map((h, i) => (h.sk ? '' : `<div class="row"><span>${i + 1} の位置</span><input type="text" inputmode="decimal" data-num="pos.${i}.u" value="${fmtNum(h.u)}" style="width:62px" aria-label="横"><input type="text" inputmode="decimal" data-num="pos.${i}.v" value="${fmtNum(h.v)}" style="width:62px" aria-label="縦"></div>`)).join('');
+    if (q.pos) return f.pos.map((h, i) => (h.sk || h.pin ? '' : `<div class="row"><span>${i + 1} の位置</span><input type="text" inputmode="decimal" data-num="pos.${i}.u" value="${fmtNum(h.u)}" style="width:62px" aria-label="横"><input type="text" inputmode="decimal" data-num="pos.${i}.v" value="${fmtNum(h.v)}" style="width:62px" aria-label="縦"></div>`)).join('');
     return '';
   };
   const empty = c.fields.some((q) => q.sel && !filled(f[q.sel]));
@@ -576,12 +586,12 @@ function takeDraft() {
   if (x.pasted) sketching.pasted = x.pasted; toast('描きかけのスケッチを開き直しました。続きを描いて「スケッチを終了」を押してください'); return true;
 }
 function finishSketch() {
-  if (!sketching || !document.body.classList.contains('sketching')) return; localStorage.removeItem(draftKey(tabId)); const { f: f0, at, isNew, back, pasted } = sketching, f = pasted ? { ...f0, pasted: [...new Set([...(f0.pasted || []), ...pasted])] } : f0, d = SK.get(); SK.onview = SK.onpasted = null; document.body.classList.remove('sketching'); $('b-finish').hidden = $('b-paste2d').hidden = true; sketching = null;
+  if (!sketching || !document.body.classList.contains('sketching')) return; localStorage.removeItem(draftKey(tabId)); const { f: f0, at, isNew, back, pasted } = sketching, f = pasted ? { ...f0, pasted: [...new Set([...(f0.pasted || []), ...pasted])] } : f0, d = SK.get(); SK.onview = SK.onpasted = null; document.body.classList.remove('sketching'); $('b-finish').hidden = $('b-paste2d').hidden = true; sketching = null; ribbonState();
   const empty = !Object.values(d.ents).some((e) => e.layer !== 'LP') && !Object.values(d.pts).some((p) => p.user && p.id !== 'O');
   if (isNew && empty) { toast('何も描かれていないので、スケッチは作りませんでした'); show(); panels(); }
   else { if (isNew) { D.feats.splice(at, 0, { ...f, doc: d }); if (D.roll !== null) D.roll++; } else D.feats[at] = { ...f, doc: d }; commit(); }
   view.cam.up.set(0, 0, 1); isNew ? view.home() : view.look(back.dir, { fit: false, target: back.target, zoom: back.zoom }); $('cv').focus();
-  if (!(isNew && empty)) { const wait = !textReady() && hasText(), n = wait || regionsOf(d).length, miss = missingChars(d); if (miss.length) toast(`「${miss.join('')}」は書体にない文字なので、立体になりません`); $('hint').textContent = n ? '' : '囲まれた所がないスケッチです。押し出すには線をつないで閉じてください'; }
+  if (!(isNew && empty)) { const wait = !textReady() && hasText(), n = wait || regionsOf(d).length, miss = missingChars(d); if (miss.length) toast(`「${miss.join('')}」は書体にない文字なので、立体になりません`); const dots = Object.values(d.ents).every((e) => e.layer === 'LP'); $('hint').textContent = n ? '' : dots ? '描いた点に「穴」を開けられます' : '囲まれた所がないスケッチです。押し出すには線をつないで閉じてください'; }
 }
 
 // ============================================================
@@ -599,7 +609,7 @@ function listen() {
     const [x, y] = evp(e), touch = e.pointerType === 'touch';
     if (drag) { const a = view.arrows[drag.i], s = a ? view.alongArrow(x, y, a) : null; if (s !== null) { const st = 10 ** Math.floor(Math.log10(Math.max(1e-3, view.mmPerPx * 8))), k = a.k || 1, d = Math.round((drag.v + (s - drag.s) / (a.g || k)) / st) * st * k; if (a.free || Math.abs(d) > 1e-9) a.on(+d.toFixed(8)); if (a.tip) { $('tip').hidden = false; $('tip').textContent = a.tip(+d.toFixed(8)); $('tip').style.left = x + 'px'; $('tip').style.top = y + 'px'; } } return; }
     if (e.buttons || touch || sketching) return;
-    if (cmd?.type === 'measure' || cmd?.type === 'hole') { const q = view.snap(x, y); $('tip').hidden = !q; if (q) { $('tip').textContent = q.label; $('tip').style.left = x + 'px'; $('tip').style.top = y + 'px'; } if (cmd.type === 'measure') return; }
+    if (cmd?.type === 'measure' || cmd?.type === 'hole') { const q = cmd.type === 'hole' ? view.pick(x, y, want()) : view.snap(x, y); $('tip').hidden = !q; if (q) { $('tip').textContent = q.label; $('tip').style.left = x + 'px'; $('tip').style.top = y + 'px'; } if (cmd.type === 'measure') return; }
     cv.style.cursor = cmd?.feat && view.arrowHit(x, y) >= 0 ? 'grab' : ''; const h = view.pick(x, y, want()); if (pickKey(h) !== pickKey(hover)) { hover = h; paint(); }
   });
   const up = (e) => {
@@ -617,8 +627,8 @@ function click(x, y, e) {
   if (cmd && !cmd.feat) return;
   const h = view.pick(x, y, want(), lastTouch);
   if (cmd?.feat) {
+    if (!h && cmd.type === 'hole') toast('そこには開けられません。白い丸を押してください。ほかの所に開けるときは、先に「スケッチ」で点を描きます');
     if (!h) return; const q = CMD[cmd.type].fields.find((f) => f.sel === cmd.field); if (h.k === 'face' && q.want.includes('flat') && !faceOf(h).n) { toast('平らな面を選んでください'); return; }
-    if (q.sel === 'pos' && h.k === 'face') { const s = view.snap(x, y, lastTouch), i = faceOf(h); if (s && s.label !== '面の上の点' && Math.abs(V.dot(V.sub(s.p, i.c), i.n)) < 1e-3) h.snap = s.p; }
     addPick(q, h); if (cmd.type === 'sketch') { okCmd(); return; }
     nextField(); autoOp(); show(); cmdPanel(); if (!lastTouch && !$('dimbox').hidden) { const i = $('dimbox').firstElementChild; i.focus(); i.select(); } return;
   }
@@ -933,7 +943,7 @@ function helpDialog() {
 
 // ---------- 練習（lesson.js）。上の「練習」と「ファイル」から ----------
 const lessonEnv = {
-  K, regionsOf, feat, stateAt, end, blank, reset, newTab, switchTab, leaveTab, finishSketch, AU: CASES[0].id, exported: null, hasTab: (id) => tabs.some((t) => t.id === id),
+  K, regionsOf, feat, stateAt, end, blank, reset, newTab, switchTab, leaveTab, finishSketch, AU: CASES[0].id, exported: null, visible, hasTab: (id) => tabs.some((t) => t.id === id),
   get D() { return D; }, get cmd() { return cmd; }, get view() { return view; }, get SK() { return SK; }, get hist() { return hist; }, get sel() { return sel; }, get sect() { return sect; }, get mpts() { return mpts; }, get sketching() { return sketching; }, get tabId() { return tabId; },
 };
 const lessons = lessons3D(lessonEnv, { dlg, toast });

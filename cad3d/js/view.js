@@ -5,7 +5,7 @@
 //   タッチパッド: 二本指でなぞる = 移動、つまむ・広げる = 拡大縮小、Shift + 二本指 = 回転、Space + 動かす = 移動（cad/js/geom.js の padNav）
 // ============================================================
 import * as TH from '#three';
-import { V, meshOf, faceInfo, edgeInfo, toWorld, toLocal } from '#kernel';
+import { V, meshOf, shapeInfo, faceInfo, edgeInfo, toWorld, toLocal } from '#kernel';
 import { grabPivot } from '#pivot';
 import { regionsOf, inRegion, piecePts } from '#regions';
 
@@ -13,6 +13,19 @@ const v3 = (p) => new TH.Vector3(p[0], p[1], p[2]);
 const COL = { body: '#b4bcc6', edge: '#2b3440', hov: '#ffb74d', sel: '#1d7bf0', sketch: '#1d6ad6', region: '#5aa0f5', tool: { cut: '#e0433f', join: '#4f8fe0', new: '#4f8fe0', int: '#c78a1a' } };
 const dark = (c) => { if (!c) return false; const n = parseInt(c.slice(1), 16); return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 70; };
 const BIAS = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
+
+// 形の角・辺の中点・円の中心 [{ p, label, faces 点の付いた平らな面 [{ i, n }], side 中点なら辺の両端 }]
+const spotC = new WeakMap();
+function spotsOf(s) {
+  let l = spotC.get(s); if (l) return l; const q = shapeInfo(s), at = new Map(), by = new Map();
+  q.faces.forEach((f, i) => { const { n } = faceInfo(s, i); if (n) for (const e of f.edges) by.set(e.hashCode, [...(by.get(e.hashCode) || []), { i, n }]); });
+  q.edges.forEach((x, i) => {
+    const e = edgeInfo(s, i), fs = by.get(x.hashCode); if (!fs) return;
+    const put = (p, label, side) => { const k = p.map((v) => (Math.round(v * 1e3) || 0)).join(), o = at.get(k); if (!o) at.set(k, { p, label, side, faces: [...fs] }); else { if (!side) delete o.side; for (const f of fs) if (!o.faces.some((g) => g.i === f.i)) o.faces.push(f); } };
+    if (e.t === 'CIRCLE') put(e.c, `φ${fmtNum(e.r * 2)} の中心`); if (!e.closed) { put(e.a, '角'); put(e.b, '角'); } if (e.t === 'LINE') put(e.m, '辺の中点', [e.a, e.b]);
+  });
+  spotC.set(s, (l = [...at.values()])); return l;
+}
 
 // スケッチの線 { seg 実線, cons 補助線（[x, y, z] を 2 点ずつ）, curves [{ ent, type, q 点の並び }], pts 実線の点 }
 function sketchLines(f, doc) {
@@ -34,12 +47,12 @@ export class View {
     this.scene = new TH.Scene(); this.cam = new TH.OrthographicCamera(-1, 1, 1, -1, -20000, 20000); this.cam.up.set(0, 0, 1); this.cam.position.set(700, -900, 700);
     this.scene.add(new TH.HemisphereLight('#ffffff', '#8b95a1', 2.2), this.cam);
     const l = new TH.DirectionalLight('#ffffff', 1.7); l.position.set(-0.5, 1, 1.5); this.cam.add(l);
-    this.g = {}; for (const k of ['grid', 'planes', 'bodies', 'tool', 'sketches', 'hi', 'mark', 'arrow']) { this.g[k] = new TH.Group(); this.scene.add(this.g[k]); }
+    this.g = {}; for (const k of ['grid', 'planes', 'bodies', 'tool', 'sketches', 'hi', 'mark', 'arrow', 'spots']) { this.g[k] = new TH.Group(); this.scene.add(this.g[k]); }
     const c = (this.ctl = new TH.OrbitControls(this.cam, cv)); c.addEventListener('end', () => this.onturn?.()); c.zoomToCursor = true; c.enableDamping = false; c.mouseButtons = { LEFT: 0, MIDDLE: 2, RIGHT: null };
     c.addEventListener('change', () => this.draw());
     this.pivot = grabPivot({ cv, cam: this.cam, ctl: c, hit: (x, y) => this.hitBody(x, y)?.p, center: () => this.box().getCenter(new TH.Vector3()) });   // padNav より先に（どちらもホイールを見る）
     padNav(cv, { ok: () => c.enabled, pan: (x, y) => this.panBy(x, y), rotate: (x, y) => { this.rotateBy(x, y); this.onturn?.(); }, zoom: (f, e) => { this.zoomAt(f, e); this.onturn?.(); } });
-    this.half = 150; this.pickList = []; this.regions = []; this.planes = []; this.points = [];
+    this.half = 150; this.pickList = []; this.regions = []; this.planes = []; this.spots = null;
     this.buildCube(cubeEl); this.buildGrid();
     new ResizeObserver(() => { this.frustum(); this.onsize?.(); this.draw(); }).observe(this.stage);
     this.frustum();
@@ -52,7 +65,7 @@ export class View {
     this.ren.setPixelRatio(Math.min(2, devicePixelRatio || 1)); this.ren.setSize(w, h, false);
   }
   get mmPerPx() { return (2 * this.k) / this.cam.zoom; }
-  draw() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.sizeArrow(); this.ren.render(this.scene, this.cam); this.turnCube(); this.onframe?.(); }); }
+  draw() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.sizeArrow(); this.drawSpots(); this.ren.render(this.scene, this.cam); this.turnCube(); this.onframe?.(); }); }
   screen(p) { const q = v3(p).project(this.cam); return [((q.x + 1) / 2) * this.w, ((1 - q.y) / 2) * this.h]; }
   box() { const b = new TH.Box3(); for (const x of this.pickList) { const m = meshOf(x.shape).pos; for (let i = 0; i < m.length; i += 3) b.expandByPoint(new TH.Vector3(m[i], m[i + 1], m[i + 2])); } for (const r of this.sketchPts || []) b.expandByPoint(v3(r)); if (b.isEmpty()) b.set(v3([-60, -60, -20]), v3([60, 60, 40])); return b; }
   // 向き dir（カメラのある方向）・上 up へなめらかに。fit = 全体が入る大きさに
@@ -148,11 +161,11 @@ export class View {
   }
   // ---------- スケッチ・平面 ----------
   setSketches(list) {   // [{ id, frame, doc, fill }]
-    this.clear('sketches'); this.regions = []; this.points = []; this.sketchPts = []; this.curves = [];
+    this.clear('sketches'); this.regions = []; this.sketchPts = []; this.curves = [];
     for (const { id, frame: f, doc } of list) {
       const { seg, cons, curves, pts } = sketchLines(f, doc); this.sketchPts.push(...pts); this.curves.push(...curves.map((c) => ({ sk: id, ...c })));
       if (seg.length) this.g.sketches.add(this.lines(seg, COL.sketch)); if (cons.length) this.g.sketches.add(this.lines(cons, '#d9822b', 0.6));
-      const ps = []; for (const k in doc.pts) if (doc.pts[k].user && k !== 'O') { const w = toWorld(f, doc.pts[k].x, doc.pts[k].y); ps.push(...w); this.points.push({ sk: id, pt: k, p: w }); }
+      const ps = []; for (const k in doc.pts) if (doc.pts[k].user && k !== 'O') { const w = toWorld(f, doc.pts[k].x, doc.pts[k].y); ps.push(...w); }
       if (ps.length) this.g.sketches.add(this.dots(ps, COL.sketch, 6));
       for (const r of regionsOf(doc)) { const o = { sk: id, f, r }; this.regions.push(o); const me = this.fill(o, COL.region, 0.13); me.renderOrder = 2; this.g.sketches.add(me); }
     }
@@ -198,15 +211,15 @@ export class View {
   marks(pts, line) { this.clear('mark'); if (pts.length) this.g.mark.add(this.dots(pts.flat(), '#d6177f', 9)); if (line) this.g.mark.add(this.lines(line.flat(), '#d6177f', 1, true)); this.draw(); }
   // ---------- 拾い上げ ----------
   ray(x, y) { const rc = new TH.Raycaster(); rc.setFromCamera(new TH.Vector2((x / this.w) * 2 - 1, 1 - (y / this.h) * 2), this.cam); return rc; }
-  hitBody(x, y) {
+  hitBody(x, y, solid) {   // solid = 透けて見える物（扉）は素通りする
     const rc = this.ray(x, y); let best = null;
-    for (const b of this.pickList) { const m = this.geo(b.shape); this.rm ??= new TH.Mesh(undefined, new TH.MeshBasicMaterial({ side: TH.DoubleSide })); this.rm.geometry = m.geo; const h = rc.intersectObject(this.rm, false)[0]; if (h && (!best || h.distance < best.d)) best = { d: h.distance, b: b.id, shape: b.shape, tri: h.faceIndex * 3, p: h.point.toArray() }; }
+    for (const b of this.pickList) { if (solid && b.opacity < 1) continue; const m = this.geo(b.shape); this.rm ??= new TH.Mesh(undefined, new TH.MeshBasicMaterial({ side: TH.DoubleSide })); this.rm.geometry = m.geo; const h = rc.intersectObject(this.rm, false)[0]; if (h && (!best || h.distance < best.d)) best = { d: h.distance, b: b.id, shape: b.shape, tri: h.faceIndex * 3, p: h.point.toArray() }; }
     if (best) best.i = this.geo(best.shape).faces.findIndex(([s, n]) => best.tri >= s && best.tri < s + n);
     return best;
   }
   pick(x, y, want, touch) {   // want: Set('region','face','edge','body','plane','curve','point')
     const hit = this.hitBody(x, y), rc = this.ray(x, y), o = rc.ray.origin.toArray(), d = rc.ray.direction.toArray(), reach = touch ? 18 : 8, slack = this.mmPerPx * 4 + 0.02, near = (p) => V.dot(V.sub(p, o), d);
-    if (want.has('point')) { let best = null; for (const q of this.points) { const s = this.screen(q.p), r = Math.hypot(s[0] - x, s[1] - y); if (r < reach + 3 && (!best || r < best.r)) best = { r, q }; } if (best) return { k: 'point', ...best.q }; }
+    if (want.has('point')) { const q = this.spotAt(x, y, reach + 3, hit); if (q) return { k: 'point', ...q }; }
     if (want.has('edge')) {
       let best = null;
       for (const b of this.pickList) { const m = this.geo(b.shape); m.edges.forEach(([s, n], i) => { for (let j = s; j + 1 < s + n; j += 2) { const a = [...m.lines.subarray(j * 3, j * 3 + 3)], c = [...m.lines.subarray(j * 3 + 3, j * 3 + 6)], A = this.screen(a), C = this.screen(c), t = Math.max(0, Math.min(1, ((x - A[0]) * (C[0] - A[0]) + (y - A[1]) * (C[1] - A[1])) / ((C[0] - A[0]) ** 2 + (C[1] - A[1]) ** 2 || 1))), r = Math.hypot(A[0] + (C[0] - A[0]) * t - x, A[1] + (C[1] - A[1]) * t - y); if (r > reach) continue; const z = near(V.add(a, V.mul(V.sub(c, a), t))); if (hit && z > hit.d + slack * 3) continue; if (!best || r < best.r - 1 || (r < best.r + 1 && z < best.z)) best = { r, z, b: b.id, i }; } }); }
@@ -220,7 +233,7 @@ export class View {
     if (want.has('plane')) { let best = null; for (const p of this.planes) { const h = onPlane(p.frame), s = p.size || 45; if (h && Math.abs(h.l[0]) <= s && Math.abs(h.l[1]) <= s && (!best || h.t < best.t)) best = { t: h.t, p }; } if (best) return { k: 'plane', ref: best.p.ref }; }
     return null;
   }
-  // 測る・穴の位置に使う点: 端点・円の中心・直線の中点
+  // 測るときに使う点: 端点・円の中心・直線の中点
   snap(x, y, touch) {
     const hit = this.hitBody(x, y), o = this.ray(x, y).ray, d = o.direction.toArray(), reach = touch ? 22 : 12; let best = null;
     for (const b of this.pickList) for (let i = 0, n = this.geo(b.shape).edges.length; i < n; i++) {
@@ -228,6 +241,26 @@ export class View {
       for (const [p, label] of l) { const s = this.screen(p), r = Math.hypot(s[0] - x, s[1] - y); if (r > reach) continue; const z = V.dot(V.sub(p, o.origin.toArray()), d); if (!best || r < best.r - 1.5 || (r < best.r + 1.5 && z < best.z - 1e-6)) best = { r, z, p, label }; }
     }
     return best || (hit ? { p: hit.p, label: '面の上の点' } : null);
+  }
+  // ---------- 穴を開けられる点 ----------
+  // l = スケッチの点 [{ sk, pt, p, label }]（null で消す）。ボディの角・辺の中点・円の中心は、ここで足す
+  setSpots(l) { this.spots = l && [...l, ...this.pickList.flatMap((b) => spotsOf(b.shape).map((s) => ({ b: b.id, ...s })))]; this.spotKey = null; this.draw(); }
+  // 今の向きで開けられる点か。ボディの点は、こちらを向いた平らな面が付いているもの。短い辺の中点は、角と重なるので出さない
+  spotOn(q, e) { if (q.sk) return true; if (!q.faces.some((f) => V.dot(f.n, e) > 0.02)) return false; if (!q.side) return true; const [a, b] = q.side.map((p) => this.screen(p)); return Math.hypot(a[0] - b[0], a[1] - b[1]) > 50; }
+  spotAt(x, y, reach, hit) {   // 近くの点。同じくらいの近さなら、スケッチの点を先に
+    const e = this.toEye(), l = [];
+    for (const q of this.spots || []) { const s = this.screen(q.p), r = Math.hypot(s[0] - x, s[1] - y); if (r < reach && this.spotOn(q, e)) l.push({ q, s, r: q.sk ? r - 2 : r }); }
+    for (const { q, s } of l.sort((a, b) => a.r - b.r)) {
+      if (q.sk) return q; const h = this.hitBody(...s, true); if (h && V.dot(V.sub(h.p, q.p), e) > this.mmPerPx * 3 + 0.02) continue;   // ほかの物の陰
+      const f = q.faces.filter((g) => V.dot(g.n, e) > 0.02); return { ...q, i: (f.find((g) => hit?.b === q.b && hit.i === g.i) || f.reduce((a, g) => (V.dot(g.n, e) > V.dot(a.n, e) + 1e-6 ? g : a))).i };   // 押した側の面 → なければ、いちばんこちらを向いた面
+    }
+    return null;
+  }
+  drawSpots() {   // 白い丸。スケッチの点はいつも見え、ボディの点は物の陰に隠れる
+    const key = this.spots ? [...this.cam.quaternion.toArray(), this.cam.zoom, this.k].join() : ''; if (key === this.spotKey) return; this.spotKey = key; this.clear('spots'); if (!this.spots) return;
+    const e = this.toEye(), up = V.mul(e, this.mmPerPx * 8), on = this.spots.filter((q) => this.spotOn(q, e));
+    for (const sk of [false, true]) { const a = on.filter((q) => !!q.sk === sk).flatMap((q) => (sk ? q.p : V.add(q.p, up))); if (!a.length) continue; const d = this.dots(a, '#ffffff', sk ? 13 : 11); d.material.depthTest = !sk; d.material.onBeforeCompile = (m) => { m.fragmentShader = m.fragmentShader.replace('#include <alphatest_fragment>', 'float rr = length(gl_PointCoord - 0.5) * 2.0; if (rr > 1.0) discard; if (rr > 0.6) diffuseColor.rgb = vec3(0.012, 0.145, 0.672);'); };   // 青いふちの白い丸
+      d.renderOrder = 5; this.g.spots.add(d); }
   }
   // ---------- 矢印（距離をつかんで変える）----------
   setArrow(a) {   // { p, dir, d, on(d), k, g, color, free, tip }。並べて渡すと何本でも（移動の X・Y・Z）

@@ -41,7 +41,7 @@ function lockSplit(l) {
   for (const id in doc.ents) { const e = doc.ents[id]; if (mine(id) && isGeo(e)) { const b = tidyBox(e), n = part(entPts(e)[0]); grow(n, b.x0); grow(n, b.x1); } }
   const tro = box[SIDE_TRO]?.[(Math.sign(l.x - l.tip) || 1) > 0 ? 1 : 0];   // トロヨケの図の、ストライクの板の表。重ねるときに合わせる所
   for (const e of head) { const b = noteBox(e); grow(SIDE_TRO, b.x0); grow(SIDE_TRO, b.x1); }
-  if (settings.dims) for (const c of dims) {
+  if (setOn('dims')) for (const c of dims) {
     const ns = new Set([...conPts(c), ...conEnts(c).flatMap((e) => entPts(doc.ents[e]))].map(part)), g = ns.size === 1 && dimGeom(c, 0.3); if (!g) continue;
     const n = [...ns][0]; for (const s of g.segs) for (const v of s) grow(n, v.x); grow(n, g.text.x - 3); grow(n, g.text.x + 3);
   }

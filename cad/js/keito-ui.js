@@ -66,7 +66,7 @@ function ktGhost(e, P) {
 
 // ---------- 位置をそろえる: ほかの記号の中心 → 2.5mm きざみ ----------
 function ktAlign(w, skip = new Set()) {
-  const r = { x: w.x, y: w.y, kind: 'none', guides: [] }; if (!settings.osnap) return r;
+  const r = { x: w.x, y: w.y, kind: 'none', guides: [] }; if (!setOn('osnap')) return r;
   let dx = 7, dy = 7, gx = null, gy = null; const st = 2.5 * ktZ();
   for (const id in doc.ents) {
     const e = doc.ents[id]; if ((e.type !== 'sym' && e.type !== 'wire') || !entVisible(e)) continue;
@@ -93,16 +93,16 @@ function ktBeginDrag(st, id) {
 }
 // 線の途中をつかんで動かす。横の線は上下に、縦の線は左右に動く。記号の高さ（幅）まで戻すと、記号の横（縦）からまっすぐ出る
 function ktBend(st, w) {
-  const x = ENT(st.eid), k = st.flat ? 'y' : 'x', q = settings.osnap ? ktAlign(w) : w;
+  const x = ENT(st.eid), k = st.flat ? 'y' : 'x', q = setOn('osnap') ? ktAlign(w) : w;
   if (st.slide) { const p = PT(st.slide); p[k] = q[k]; return; }   // 分かれる所につながる線: 元の線の上をすべらせる
-  if (x.da || x.db || x.ja || x.jb) { const g = 1.25 * ktZ(), m = w[k] - PT(x.a)[k]; x.rt = st.flat ? 'vv' : 'hh'; x.m = settings.osnap ? Math.round(m / g) * g : m; return; }   // つないだ辺はそのまま
+  if (x.da || x.db || x.ja || x.jb) { const g = 1.25 * ktZ(), m = w[k] - PT(x.a)[k]; x.rt = st.flat ? 'vv' : 'hh'; x.m = setOn('osnap') ? Math.round(m / g) * g : m; return; }   // つないだ辺はそのまま
   const e = x, z = ktZ(), at = ktSymAt(), R = (p) => { const S = ktShape(at.get(p)), q = PT(p); return st.flat ? { u: q.y, v: q.x, a: S.h / 2 * z, b: S.w / 2 * z } : { u: q.x, v: q.y, a: S.w / 2 * z, b: S.h / 2 * z }; };
   const A = R(e.a), B = R(e.b), c = st.flat ? w.y : w.x, inA = Math.abs(c - A.u) < A.a, inB = Math.abs(c - B.u) < B.a, far = Math.abs(A.v - B.v) > A.b + B.b, side = st.flat ? 'h' : 'v', out = st.flat ? 'v' : 'h', g = 1.25 * z;
   delete e.m;
   if (inA && inB && Math.abs(A.u - B.u) < 0.02 * z && far) e.rt = side + side;
   else if (inA && !inB && Math.abs(A.u - B.u) > B.a + z && Math.abs(A.v - B.v) > A.b + z) e.rt = side + out;
   else if (inB && !inA && Math.abs(A.u - B.u) > A.a + z && Math.abs(A.v - B.v) > B.b + z) e.rt = out + side;
-  else { e.rt = out + out; const m = c - A.u; e.m = settings.osnap ? Math.round(m / g) * g : m; }
+  else { e.rt = out + out; const m = c - A.u; e.m = setOn('osnap') ? Math.round(m / g) * g : m; }
 }
 
 function ktDragMove(st, dx, dy) {
