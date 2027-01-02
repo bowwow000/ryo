@@ -14,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.56.0';
-const APP_AT = '202701021232';
+const APP_VER = '0.57.0';
+const APP_AT = '202701021235';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -2524,6 +2524,44 @@ const REPORT_FILTERS = [
   { v: 'done', label: '完了のみ', fn: (i) => i.status === 'done' },
 ];
 
+// 報告書の履歴の載せ方。まとめ方（扉ごと・日付ごと）と、載せる範囲（すべて・期間・最新の 1 件）
+const LOG_BY = [['item', '扉ごと'], ['day', '日付ごと']];
+const LOG_RANGE = [['all', 'すべて'], ['term', '期間を選ぶ'], ['last', '最新の 1 件だけ']];
+// 報告書に載せる扉・機器（選んだ図面・対象のもの）を、図面ごとに、符号の順で
+function reportSections(drawings, allItems, opts) {
+  const filter = REPORT_FILTERS.find((f) => f.v === opts.filter) || REPORT_FILTERS[0];
+  return drawings
+    .filter((d) => opts.drawings.includes(d.id))
+    .map((d) => {
+      const siblings = allItems.filter((i) => i.drawingId === d.id && (opts.dev || !isDev(i)));
+      const pick = (l) => l.filter(filter.fn).sort((a, b) => (a.code ? 0 : 1) - (b.code ? 0 : 1) || natural(a.code, b.code));
+      return { d, its: pick(doorsOf(siblings)), devs: pick(devsOf(siblings)), memos: siblings.filter((i) => isMemo(i) && i._pc).sort(byCode), siblings, extra: siblings.filter((i) => !isWork(i)) };
+    });
+}
+// 期間。空けた所は「はじめから」「最新まで」。逆に入れてあれば入れ替える
+const logTerm = (o) => { const a = o.logFrom || '', b = o.logTo || ''; return a && b && a > b ? [b, a] : [a, b]; };
+// 報告書に載せる履歴を、まとまり（扉ごと・日付ごと）に分ける。どちらも古い順。all = 範囲で減らす前の件数
+function reportLogs(sections, allItems, o) {
+  const [from, to] = logTerm(o), groups = new Map();
+  let all = 0, n = 0;
+  for (const i of sections.flatMap((x) => [...x.its, ...x.devs])) {
+    const own = logsOf(i.id, allItems);   // 新しい順
+    all += own.length;
+    const use = o.logRange === 'last' ? own.slice(0, 1) : o.logRange === 'term' ? own.filter((l) => (!from || logDay(l) >= from) && (!to || logDay(l) <= to)) : own;
+    for (const l of use.reverse()) {
+      const k = o.logBy === 'day' ? logDay(l) : i.id, code = i.code || noCode(i), room = i.room || '';
+      if (!groups.has(k)) groups.set(k, { key: k, head: o.logBy === 'day' ? logDate(l) : code, sub: o.logBy === 'day' ? '' : room, rows: [] });
+      groups.get(k).rows.push({ date: logDate(l), code, room, trouble: l.trouble || '', act: [logAct(l), l.note, l.by && `（${l.by}）`].filter(Boolean).join('\n'), res: logRes(l) });
+      n++;
+    }
+  }
+  const list = [...groups.values()];
+  if (o.logBy === 'day') list.sort((a, b) => a.key.localeCompare(b.key));
+  const d = (v) => v.split('-').map(Number).join('/');
+  const label = o.logRange === 'last' ? '最新の 1 件だけ' : o.logRange === 'term' && (from || to) ? `${from ? d(from) : ''}〜${to ? d(to) : ''}` : '';
+  return { groups: list, n, all, label, by: o.logBy };
+}
+
 async function reportPdfDialog(p) {
   const drawings = sortDrawings(await db.by('drawings', 'projectId', p.id));
   if (!drawings.length) return toast('図面がありません');
@@ -2533,11 +2571,12 @@ async function reportPdfDialog(p) {
   try { saved = JSON.parse(prefs().getItem(key) || '{}'); } catch { /* noop */ }
   const o = {
     title: '建具調査報告書', author: '', cover: true, plan: true, list: true, detail: true, photos: true, dev: true, log: true,
-    perPage: 2, filter: 'all', goods: true, drawings: drawings.map((d) => d.id), ...saved,
+    perPage: 2, filter: 'all', goods: true, logBy: 'item', logRange: 'all', logFrom: '', logTo: '', drawings: drawings.map((d) => d.id), ...saved,
   };
   // 前に報告書を作ったあとで足した図面は、はじめからチェックを入れておく（known = そのとき現場にあった図面）
   if (Array.isArray(saved.drawings)) { const known = Array.isArray(saved.known) ? saved.known : saved.drawings; o.drawings = [...saved.drawings, ...drawings.map((d) => d.id).filter((id) => !known.includes(id))]; }
   const chk = (k, label) => `<label class="check"><input type="checkbox" name="${k}" ${o[k] ? 'checked' : ''}><span>${label}</span></label>`;
+  const seg = (k, list) => `<div class="seg" style="grid-template-columns:repeat(${list.length},1fr)">${list.map(([v, t]) => `<label style="--c:var(--accent)"><input type="radio" name="${k}" value="${v}" ${o[k] === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
   const s = openSheet(`<form class="sheet-form report-form">
     <div class="sheet-title">報告書PDFを作成</div>
     <label class="fld full"><span>タイトル</span><input name="title" value="${esc(o.title)}"></label>
@@ -2545,6 +2584,10 @@ async function reportPdfDialog(p) {
     <div class="fld full"><span>入れる内容</span><div class="checks">
       ${chk('cover', '表紙（集計表）')}${chk('plan', '図面（GATE の位置）')}${chk('list', '一覧表（番号順）')}${chk('detail', hasDev ? '扉・機器ごとの詳細' : '扉ごとの詳細')}${chk('photos', '詳細に写真を入れる')}${hasDev ? chk('dev', '機器（制御盤・リーダーなど）も入れる') : ''}${hasLog ? chk('log', '不具合・交換の履歴') : ''}${hasGoods ? chk('goods', '使う商品の一覧（現場全体）') : ''}
     </div></div>
+    ${hasLog ? `<div class="fld full log-opts" data-logopts><span>履歴のまとめ方</span>${seg('logBy', hasDev ? [['item', '扉・機器ごと'], LOG_BY[1]] : LOG_BY)}
+      <span>載せる履歴</span>${seg('logRange', LOG_RANGE)}
+      <div class="log-term" data-term><input type="date" name="logFrom" value="${esc(o.logFrom)}" aria-label="いつから"><b>〜</b><input type="date" name="logTo" value="${esc(o.logTo)}" aria-label="いつまで"></div>
+      <small data-logn></small></div>` : ''}
     <div class="row2">
       <label class="fld"><span>詳細の配置</span><select name="perPage">
         <option value="2" ${+o.perPage === 2 ? 'selected' : ''}>1ページに2件</option>
@@ -2559,15 +2602,29 @@ async function reportPdfDialog(p) {
   </form>`);
   const form = $('form', s.el);
   s.el.addEventListener('click', (e) => { if (e.target === s.el || e.target.closest('[data-cancel]')) s.close(); });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
+  const read = () => {
     const fd = new FormData(form);
-    const opts = {
+    return {
       title: String(fd.get('title') || '').trim() || '建具調査報告書',
       author: String(fd.get('author') || '').trim(),
       cover: fd.has('cover'), plan: fd.has('plan'), list: fd.has('list'), detail: fd.has('detail'), photos: fd.has('photos'), dev: hasDev ? fd.has('dev') : o.dev, log: hasLog ? fd.has('log') : o.log, goods: hasGoods ? fd.has('goods') : o.goods,
+      ...Object.fromEntries(['logBy', 'logRange', 'logFrom', 'logTo'].map((k) => [k, hasLog ? String(fd.get(k) || '') : o[k]])),
       perPage: +fd.get('perPage') || 2, filter: String(fd.get('filter') || 'all'), drawings: fd.getAll('d').map(String),
     };
+  };
+  // 履歴の載せ方は「不具合・交換の履歴」を入れるときだけ出す。何件載るかを、選ぶたびに数え直す
+  const showLogs = () => {
+    const box = $('[data-logopts]', form); if (!box) return;
+    const r = read(); box.hidden = !r.log; $('[data-term]', box).hidden = r.logRange !== 'term';
+    const { n, all } = reportLogs(reportSections(drawings, allItems, r), allItems, r);
+    $('[data-logn]', box).textContent = (r.logRange === 'term' ? '空けておくと、はじめから・最新までになります。' : r.logRange === 'last' ? `${hasDev ? '扉・機器' : '扉'}ごとに、いちばん新しい 1 件を載せます。` : '')
+      + (!n ? '載る履歴はありません（履歴のページは作りません）。' : n === all ? `全部の ${n} 件が載ります。` : `${all} 件のうち ${n} 件が載ります。`);
+  };
+  form.addEventListener('input', showLogs); form.addEventListener('change', showLogs);
+  showLogs();
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const opts = read();
     if (!opts.drawings.length) return toast('図面を1つ以上選んでください');
     try { prefs().setItem(key, JSON.stringify({ ...opts, known: drawings.map((d) => d.id) })); } catch { /* noop */ }
     s.close();
@@ -2596,18 +2653,8 @@ async function buildReportPdf(p, drawings, opts) {
   const pcs = {};
   photos.forEach((ph) => { pcs[ph.itemId] = (pcs[ph.itemId] || 0) + 1; });
   allItems.forEach((i) => { i._pc = pcs[i.id] || 0; i._links = opts.dev ? linkText(i, allItems) : ''; i._goods = isDoor(i) ? goodsLines(i).join('\n') : ''; });
-  const sections = drawings
-    .filter((d) => opts.drawings.includes(d.id))
-    .map((d) => {
-      const siblings = allItems.filter((i) => i.drawingId === d.id && (opts.dev || !isDev(i)));
-      const pick = (l) => l.filter(filter.fn).sort((a, b) => (a.code ? 0 : 1) - (b.code ? 0 : 1) || natural(a.code, b.code));
-      return { d, its: pick(doorsOf(siblings)), devs: pick(devsOf(siblings)), memos: siblings.filter((i) => isMemo(i) && i._pc).sort(byCode), siblings, extra: siblings.filter((i) => !isWork(i)) };
-    });
-  // 履歴: 選んだ図面・対象の扉と機器のものを、符号の順・古い順に
-  const logs = opts.log === false ? [] : sections.flatMap((x) => [...x.its, ...x.devs]).flatMap((i) => logsOf(i.id, allItems).reverse().map((l) => ({
-    date: logDate(l), code: i.code || noCode(i), room: i.room || '', trouble: l.trouble || '',
-    act: [logAct(l), l.note, l.by && `（${l.by}）`].filter(Boolean).join('\n'), res: logRes(l),
-  })));
+  const sections = reportSections(drawings, allItems, opts);
+  const logs = opts.log === false ? null : reportLogs(sections, allItems, opts);
   // 使う商品: 選んだ図面・対象の扉の分を、品ごとに合計する
   const goods = opts.goods === false ? [] : goodsRows(sections.flatMap((x) => x.its), noCode);
   const d0 = new Date();

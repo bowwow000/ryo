@@ -201,7 +201,7 @@ export const LESSONS = [
     await addPhoto(its[0], 'before', '交換前', now - 7000); await addPhoto(its[0], 'after', '交換後', now - 5000);
     await db.put('items', logRow(its[1], 'seed-log', { at: T.ymd(now), trouble: '扉がこすれる', act: '調整', note: '丁番を締め直した', createdAt: now, updatedAt: now }));
   }), steps: [
-    { t: '報告書 PDF を作る', once: true, d: '右上の「<b>⋯</b>」→「<b>報告書PDFを作成</b>」。表紙・図面・一覧・写真など、入れるものを選んで「<b>PDFを作成</b>」。<br>「プレビュー」で中身を見られます。', ok: () => pdfDone() && run.form === 'report', g: () => (inSheet('.report-form') ? tap(inSheet('.report-form .primary'), 'PDFを作成') : pdfDone() ? closePdf() : menu('報告書PDFを作成')) },
+    { t: '報告書 PDF を作る', once: true, d: '右上の「<b>⋯</b>」→「<b>報告書PDFを作成</b>」。表紙・図面・一覧・写真など、入れるものを選んで「<b>PDFを作成</b>」。<br>履歴は、扉ごと・日付ごとのまとめ方と、載せる期間も選べます。<br>「プレビュー」で中身を見られます。', ok: () => pdfDone() && run.form === 'report', g: () => (inSheet('.report-form') ? tap(inSheet('.report-form .primary'), 'PDFを作成') : pdfDone() ? closePdf() : menu('報告書PDFを作成')) },
     { t: '作業報告書（日報）を作る', once: true, d: '「<b>⋯</b>」→「<b>作業報告書（日報）を作成</b>」。その日に入れた写真と履歴が、自動で集まります。時間や作業した人を足して「<b>PDFを作成</b>」。', ok: () => pdfDone() && run.form === 'day', g: () => (inSheet('.day-form') ? tap(inSheet('.day-form .primary'), 'PDFを作成') : pdfDone() ? closePdf() : menu('作業報告書（日報）を作成')) },
     { t: '画面でレポートを見る', once: true, d: '「<b>⋯</b>」→「<b>写真付きレポートを画面で見る</b>」。PDF にしなくても、その場で見せられます。', ok: () => view() === 'r' && $('.report'), g: () => (pdfDone() ? closePdf() : menu('写真付きレポート')) },
   ], end: '提出するものは、全部ここから作れます。<br>同じ「⋯」から、一覧を CSV（Excel）で出したり、現場をバックアップしたりできます。' },

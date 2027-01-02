@@ -278,40 +278,66 @@ function drawDevList(pg, rows, deps) {
   }), { rowH: 20, headH: 20, size: 8.5 });
 }
 
-// 不具合・交換の履歴の表。文字が多い行は折り返して高くする。1 ページずつに分けて返す
-const LOG_COLS = [['日付', 54], ['符号', 50], ['室名・場所', 76], ['不具合の内容', 124], ['したこと・メモ', 187], ['今の様子', 48]];
+// 不具合・交換の履歴の表。扉ごと（item）か日付ごと（day）のまとまりに、見出しの帯を付ける。1 ページずつに分けて返す
+const LOG_COLS = {
+  item: [['日付', 60, 'date'], ['不具合の内容', 165, 'trouble'], ['したこと・メモ', 262, 'act'], ['今の様子', 52]],
+  day: [['符号', 62, 'code'], ['室名・場所', 92, 'room'], ['不具合の内容', 135, 'trouble'], ['したこと・メモ', 198, 'act'], ['今の様子', 52]],
+};
+const LOG_HEAD = 19, LOG_LINES = 40;   // 見出しの帯の高さ、1 行に入れる文の行数（超えた分は次の行に分け、文は切らない）
 function layoutLogs(logs) {
   const ctx = document.createElement('canvas').getContext('2d');
-  ctx.font = font(8.5);
+  const cols = LOG_COLS[logs.by] || LOG_COLS.item, top = TOP + 20, room = A4.h - M - 14 - top;
   const pages = [];
-  let y = Infinity;
-  for (const l of logs) {
-    const cells = [l.date, l.code, l.room, l.trouble, l.act].map((v, i) => wrap(ctx, v, LOG_COLS[i][1] - 7, 12));
-    const h = Math.max(...cells.map((c) => c.length)) * 11 + 8;
-    if (y + h > A4.h - M - 14) { pages.push([]); y = TOP + 20; }
-    pages[pages.length - 1].push({ cells, h, res: l.res });
-    y += h;
+  let left = -1;
+  const next = () => { pages.push([]); left = room; };
+  const put = (r) => { pages[pages.length - 1].push(r); left -= r.h; };
+  for (const g of logs.groups) {
+    const rows = g.rows.flatMap((l) => {
+      const cells = cols.slice(0, -1).map(([, w, k]) => { ctx.font = font(8.5, k === 'code'); return wrap(ctx, l[k], w - 7, Infinity); });
+      const out = [], n = Math.max(...cells.map((c) => c.length));
+      for (let k = 0; k < n; k += LOG_LINES) {
+        const part = cells.map((c) => c.slice(k, k + LOG_LINES));
+        out.push({ cells: part, h: Math.max(...part.map((c) => c.length)) * 11 + 8, res: k ? null : l.res });
+      }
+      return out;
+    });
+    const head = (cont) => ({ head: g.head + (cont ? '（続き）' : ''), sub: g.sub, n: g.rows.length, h: LOG_HEAD });
+    // 短いまとまり（ページの 4 割まで）は途中で分けない。長いものも、見出しだけがページの下に残らないようにする
+    const sum = rows.reduce((a, r) => a + r.h, LOG_HEAD);
+    if (left < (sum <= room * 0.4 ? sum : LOG_HEAD + rows[0].h)) next();
+    put(head());
+    for (const r of rows) { if (left < r.h) { next(); put(head(true)); } put(r); }
   }
   return pages;
 }
-function drawLogs(pg, rows) {
-  const { ctx } = pg;
-  let y = table(ctx, M, TOP, LOG_COLS.map(([label, w]) => ({ label, w })), [], { headH: 20 });
-  const right = M + LOG_COLS.reduce((a, c) => a + c[1], 0);
+function drawLogs(pg, rows, by) {
+  const { ctx } = pg, cols = LOG_COLS[by] || LOG_COLS.item, last = cols.length - 1;
+  let y = table(ctx, M, TOP, cols.map(([label, w]) => ({ label, w })), [], { headH: 20 });
+  const right = M + cols.reduce((a, c) => a + c[1], 0);
   for (const r of rows) {
-    let x = M;
-    r.cells.forEach((ls, i) => {
-      ctx.font = font(8.5, i === 1); ctx.fillStyle = '#111';
-      ls.forEach((t, k) => ctx.fillText(t, x + 4, y + 5 + k * 11));
-      x += LOG_COLS[i][1];
-    });
-    ctx.font = font(8.5, true); ctx.fillStyle = r.res.color; ctx.textAlign = 'center';
-    ctx.fillText(r.res.label, x + LOG_COLS[5][1] / 2, y + 5); ctx.textAlign = 'left';
+    if (r.head) {
+      ctx.fillStyle = '#f3f6f9'; ctx.fillRect(M, y, right - M, r.h);
+      ctx.font = font(8.5); ctx.fillStyle = '#555'; ctx.textAlign = 'right';
+      ctx.fillText(`${r.n} 件`, right - 5, y + 5.5); ctx.textAlign = 'left';
+      ctx.font = font(9.5, true); ctx.fillStyle = '#111';
+      const t = fitText(ctx, r.head, 220); ctx.fillText(t, M + 4, y + 5);
+      const x = M + 4 + ctx.measureText(t).width + 10;
+      ctx.font = font(8.5); ctx.fillStyle = '#333'; ctx.fillText(fitText(ctx, r.sub, right - 45 - x), x, y + 5.5);
+    } else {
+      let x = M;
+      r.cells.forEach((ls, i) => {
+        ctx.font = font(8.5, cols[i][2] === 'code'); ctx.fillStyle = '#111';
+        ls.forEach((t, k) => ctx.fillText(t, x + 4, y + 5 + k * 11));
+        line(ctx, x, y, x, y + r.h, '#bbb', 0.5);
+        x += cols[i][1];
+      });
+      line(ctx, x, y, x, y + r.h, '#bbb', 0.5);
+      if (r.res) { ctx.font = font(8.5, true); ctx.fillStyle = r.res.color; ctx.textAlign = 'center'; ctx.fillText(r.res.label, x + cols[last][1] / 2, y + 5); ctx.textAlign = 'left'; }
+    }
     y += r.h;
     line(ctx, M, y, right, y, '#ccc', 0.5);
   }
-  let x = M;
-  for (const [, w] of [...LOG_COLS, ['', 0]]) { line(ctx, x, TOP, x, y, '#bbb', 0.5); x += w; }
+  line(ctx, M, TOP, M, y, '#bbb', 0.5); line(ctx, right, TOP, right, y, '#bbb', 0.5);
 }
 
 // 使う商品の一覧（現場全体の合計）。履歴の表と同じく、文字が多い行は折り返す
@@ -536,7 +562,7 @@ function buildPdf(pages, title) {
 // ------------------------------------------------------------
 // 公開関数
 // o = { project, sections: [{ d, its（扉）, devs（機器）, memos（写真を付けたメモ）, siblings, extra（メモ・文字）}], title, author, date, footer,
-//       logs（履歴の行 { date, code, room, trouble, act, res }）, cover, plan, list, detail, perPage(1|2), photos(bool), filterLabel }
+//       logs（履歴 { by: 'item'|'day', n, label, groups: [{ head, sub, rows: [{ date, code, room, trouble, act, res }] }] } か null）, cover, plan, list, detail, perPage(1|2), photos(bool), filterLabel }
 // deps = { STATUSES, statusOf, fmtDate, getDrawingImage, renderCrop, drawPinMarker, loadImageFromBlob, photosOf(itemId) }
 // ------------------------------------------------------------
 export async function makeReportPdf(o, deps, onProgress = () => {}) {
@@ -555,7 +581,7 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
       for (let i = 0; i < all.length; i += o.perPage) plan.push({ type: 'detail', sec, its: all.slice(i, i + o.perPage) });
     }
   }
-  for (const rows of layoutLogs(o.logs || [])) plan.push({ type: 'logs', rows });
+  if (o.logs) for (const rows of layoutLogs(o.logs)) plan.push({ type: 'logs', rows });
   for (const rows of layoutGoods(o.goods || [])) plan.push({ type: 'goods', rows });
   if (!plan.length) throw new Error('出力する内容がありません');
 
@@ -584,8 +610,8 @@ export async function makeReportPdf(o, deps, onProgress = () => {}) {
       drawDevList(pg, p.rows, deps);
       frame(pg, { title: `${p.sec.d.name}　機器一覧表`, right: `${p.sec.devs.length} 件`, ...meta });
     } else if (p.type === 'logs') {
-      drawLogs(pg, p.rows);
-      frame(pg, { title: '不具合・交換の履歴', right: `${o.logs.length} 件`, ...meta });
+      drawLogs(pg, p.rows, o.logs.by);
+      frame(pg, { title: '不具合・交換の履歴', right: [o.logs.label, `${o.logs.n} 件`].filter(Boolean).join('　'), ...meta });
     } else if (p.type === 'goods') {
       drawGoods(pg, p.rows);
       frame(pg, { title: '使う商品の一覧', right: `${o.goods.length} 品`, ...meta });
