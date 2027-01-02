@@ -14,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.52.1';
-const APP_AT = '202701021135';
+const APP_VER = '0.53.0';
+const APP_AT = '202701021204';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -30,7 +30,7 @@ const STATUSES = [
   { v: 'ng', label: '要是正', color: '#e5242b' },
 ];
 const KINDS = ['扉', '窓', 'シャッター', '点検口', 'その他'];
-const OPEN_TYPES = ['片開き', '親子', '両開き', '片引き', '引違い', '引込み', '折戸', '自動ドア', 'その他'];
+const OPEN_TYPES = ['片開き', '親子', '両開き', '片引き', '引分け', '引違い', '折戸', '自動ドア', 'その他'];
 const FIRE = ['なし', '防火設備', '特定防火設備'];
 // 錠前メーカー（ほかは手入力の値もそのまま残る）
 // 取り付ける錠（選ぶ）。[メーカー, [品番…]]。リストにないものは「その他」を選んで、品番・メモの欄に書く

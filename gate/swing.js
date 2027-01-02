@@ -37,7 +37,8 @@ const slide = (right, out) => side([...walls(40, 66, 110), ['rect', 20, out ? 50
 const pocket = (right) => side([['rect', 0, 0, 150, 40, 'room'], ['rect', 18, 40, 48, 2, 'wall'], ['rect', 18, 46, 48, 2, 'wall'], ['rect', 110, 40, 22, T, 'wall'], ['rect', 21, 42.5, 44, 3, 'open'], ['rect', 65, 42, 45, 4, 'door'], ...arrow(104, 72, 62)], right);
 const pair = (right) => side([...walls(40, 37, 113), ['rect', 37, 45, 41, 4, 'door'], ['rect', 72, 39, 41, 4, 'door'], ...arrow(44, 70, 60), ...arrow(106, 80, 28)], right);
 const auto = (right) => side([...walls(40, 66, 110), ['rect', 20, 50, 46, 5, 'open'], ['rect', 65, 50, 47, 5, 'door'], ...arrow(104, 72, 66)], right);
-const auto2 = () => [...walls(40, 47, 103), ['rect', 19, 50, 28, 5, 'open'], ['rect', 103, 50, 28, 5, 'open'], ['rect', 46, 50, 28.5, 5, 'door'], ['rect', 75.5, 50, 28.5, 5, 'door'], ...arrow(70, 52, 66), ...arrow(80, 98, 66)];
+// 2 枚が左右に分かれて開く。引分けと、両側に開く自動ドア
+const split = (out) => { const y = out ? 50 : 33, a = out ? 66 : 22; return [...walls(40, 47, 103), ['rect', 19, y, 28, 5, 'open'], ['rect', 103, y, 28, 5, 'open'], ['rect', 46, y, 28.5, 5, 'door'], ['rect', 75.5, y, 28.5, 5, 'door'], ...arrow(70, 52, a), ...arrow(80, 98, a)]; };
 
 // text = 記録・報告書に出す言い方。選ぶ図の下には文字を付けない（図の中の室内・室外だけ。2026/12/30 利用者の希望）
 export const SWINGS = {
@@ -46,9 +47,11 @@ export const SWINGS = {
   両開き: four('r', (s, o) => `先に開く扉は${s}、${o}へ開く`, both),
   折戸: four('f', (s, o) => `${s}へたたむ、${o}側に折れて出る`, fold),
   片引き: four('s', (s, o) => `${s}へ引いて開く、戸は壁の${o}側`, slide),
+  引分け: ['o', 'i'].map((io) => ({ v: `w-${io}`, text: `左右に分かれて開く、戸は壁の${IO[io]}側`, draw: split(io === 'o') })),
+  // 引込みは、新しく選ぶ一覧（app.js の OPEN_TYPES）にはない。前に引込みで保存した扉の表示と報告書のために残す
   引込み: ['l', 'r'].map((s) => ({ v: `p-${s}`, text: `室外から見て、${LR[s]}の壁の中へ引き込む`, draw: pocket(s === 'r') })),
   引違い: ['l', 'r'].map((s) => { const o = LR[s === 'l' ? 'r' : 'l']; return { v: `x-${s}`, text: `室外から見て、${LR[s]}の戸が室外側（手前）、${o}の戸が室内側`, draw: pair(s === 'r') }; }),
-  自動ドア: [...['l', 'r'].map((s) => ({ v: `a-${s}`, text: `室外から見て、${LR[s]}へ開く`, draw: auto(s === 'r') })), { v: 'a-b', text: '左右に開く', draw: auto2() }],
+  自動ドア: [...['l', 'r'].map((s) => ({ v: `a-${s}`, text: `室外から見て、${LR[s]}へ開く`, draw: auto(s === 'r') })), { v: 'a-b', text: '左右に開く', draw: split(true) }],
 };
 export const swingList = (it) => (Object.hasOwn(SWINGS, it.openType) ? SWINGS[it.openType] : []);
 export const swingOf = (it) => swingList(it).find((x) => x.v === it.swing);
