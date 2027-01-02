@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'), A = require('assert'), D = (process.env.LSC_WORK || '/tmp/lsc-test') + '/shots/', B = 'http://localhost:8123/cad3d/';
 const only = process.argv[2], phone = process.argv[3] === 'sp', V = !!process.argv[4];
 (async () => {
-  const br = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }), c = await br.newContext({ viewport: phone ? { width: 390, height: 780 } : { width: 1300, height: 850 }, acceptDownloads: true }), p = await c.newPage(), er = []; p.setDefaultTimeout(6000);
+  const br = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }), c = await br.newContext({ viewport: phone ? { width: 390, height: 780 } : { width: 1300, height: 850 }, acceptDownloads: true }), p = await c.newPage(), er = []; p.setDefaultTimeout(6000); await p.addInitScript(() => { delete window.showSaveFilePicker; });
   p.on('pageerror', (e) => er.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load/.test(m.text())) er.push(m.text()); });
   const E = (f, a) => p.evaluate(f, a), wait3 = () => p.waitForFunction(() => window.cad3d?.SK, null, { timeout: 45000 });
   if (process.env.LSC_OFF) await p.addInitScript(() => { if (!localStorage.getItem('sketchcad.settings')) localStorage.setItem('sketchcad.settings', JSON.stringify({ dims: false, glyphs: false, osnap: false, infer: false, gridSnap: true, layerColorV2: true })); });
@@ -21,6 +21,7 @@ const only = process.argv[2], phone = process.argv[3] === 'sp', V = !!process.ar
       A(at, `${id} 触る所がない: ${s.n} ${s.t} ${s.say}`); if (s.glow || s.sk) A(at.in, `${id} 画面の外: ${s.say}`);
       A(!(at.x > s.box.left && at.x < s.box.right && at.y > s.box.top && at.y < s.box.bottom), `${id} 箱に隠れる: ${s.n} ${s.say}`);
       if (s.m && !s.glow) A(await E(({ x, y }) => document.elementFromPoint(x, y)?.id === 'cv', s.m), `${id} 印が何かの下: ${s.say}`);
+      const opt = /で「(.+?)」を選ぶ$/.exec(s.say)?.[1]; if (opt && await E(() => document.querySelector('.ls-glow')?.matches('select'))) { await p.selectOption('.ls-glow', { label: opt }); continue; }
       if (/チェック/.test(s.say)) { await p.mouse.click(at.x, at.y); continue; }
       if (/ダブルクリック/.test(s.say)) await p.mouse.dblclick(at.x, at.y); else await p.mouse.click(at.x, at.y);
       if (v && at.input) { await p.keyboard.press('Control+a'); await p.keyboard.type(v); if (/Enter/.test(s.say)) await p.keyboard.press('Enter'); }
