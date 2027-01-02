@@ -270,16 +270,14 @@ export function lessons3D(c0, ui) {
     } catch (e) { console.error(e); }
   }
   function place() { const g = L?.g; if (!g?.at || c0.sketching) return []; const n = g.cur || 0; return g.at.map((a, i) => { const [x, y] = c0.view.screen(a.p); return { x, y, t: a.t, z: a.z, on: i === n }; }).filter((m, i) => i >= n); }
-  function list() {
-    const dlg = ui.dlg, d = doneIds(); dlg.innerHTML = `<h3>練習</h3><p class="note">案内のとおりに触ると、3D の使い方がひととおり分かります。新しいタブで始まるので、今のデザインはそのまま残ります。</p><div class="ls-list">${LESSONS.map((l, i) => `<button type="button" data-n="${i}" data-les="${l.id}" class="${d.includes(l.id) ? 'done' : ''}"><b>${l.level}</b><span>${l.title}</span><small>${d.includes(l.id) ? '✓ できた' : `${l.min} 分くらい`}</small></button>`).join('')}</div><div class="btns"><button type="button" class="cancel">閉じる</button></div>`;
-    for (const b of dlg.querySelectorAll('[data-n]')) b.addEventListener('click', () => { dlg.close(); start(LESSONS[+b.dataset.n]); }); dlg.showModal();
-  }
+  // 「使い方・練習」の画面（help.js）に出す一覧
+  const items = () => { const d = doneIds(); return LESSONS.map((l, n) => ({ n, id: l.id, level: l.level, title: l.title, min: l.min, done: d.includes(l.id) })); };
   // 立体 10 の続き: 3D の画面に移れたら完成
   function resume() {
     if (!sessionStorage.getItem(FIT_LESSON)) return; sessionStorage.removeItem(FIT_LESSON); markDone('s4'); stop();
     const box = lessonBox({ level: FIT_LEVEL, steps: [], end: FIT_END, stop: () => box.close() }); box.draw({ i: 0 });
   }
-  return { list, start, stop, resume, get now() { return L; } };
+  return { items, start: (id) => start(LESSONS.find((l) => l.id === id)), stop, resume, get now() { return L; } };
 }
 
 // ============================================================

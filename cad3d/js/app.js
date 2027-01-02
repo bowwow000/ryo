@@ -9,6 +9,7 @@ import { regionsOf, findRegion, inRegion, inPoly } from '#regions';
 import { stlFile, mf3File, putExport } from '#export';
 import { textReady, loadText, isTextProfile, missingChars } from '#text';
 import { lessons3D } from '#lesson';
+import { help3D } from '#help';
 import { CASES, CASE_FIELDS, caseBy, caseFields, caseOptions, caseStart, caseBack, fileTitle, toB64, keepUndo } from '#cases';
 
 const $ = (id) => document.getElementById(id), { V } = K;
@@ -566,7 +567,7 @@ function openSketch(f, at, isNew) {
       if (!sketching || !q0) return; const a = $('sk').getBoundingClientRect(), b = $('cv').getBoundingClientRect(); cancelAnimationFrame(fronting); fronting = 0;
       if (k === 'start') view.turnStart(x + a.left - b.left, y + a.top - b.top, K.toWorld(fr, ...SK.center())); else tiltTo(view.turned(x, y));
     };
-    SK.onpastekey = () => from2dDialog(); SK.start(clone(f.doc), v); try { sketching.snap = SK.peek?.(); } catch { /* */ } $('sk').contentWindow.focus(); if (sketching.paste) pasteSketch(sketching.paste);
+    SK.onpastekey = () => from2dDialog(); SK.onhelp = () => openHelp(); SK.start(clone(f.doc), v); try { sketching.snap = SK.peek?.(); } catch { /* */ } $('sk').contentWindow.focus(); if (sketching.paste) pasteSketch(sketching.paste);
   } });
 }
 let fronting = 0;
@@ -925,7 +926,7 @@ async function pickOsFile() {
   try { const [h] = await window.showOpenFilePicker({ id: 'lsc3d', types: FILE_KIND }); await openDesign(await h.getFile(), h); }
   catch (e) { if (e.name !== 'AbortError') { console.warn(e); toast('ファイルを読み込めませんでした'); } }
 }
-$('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => newTab()], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], ['名前を変えて保存…', saveFileAs, 'Ctrl+Shift+S'], ...(localStorage.getItem(BROKEN) ? [['開けなかったデザインを保存', () => saveBroken()]] : []), null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ...(EDITION ? [] : [['2D 版に切り替える', go2d]]), null, ['練習', () => lessons.list()], ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
+$('b-file').addEventListener('click', (e) => { const r = e.target.getBoundingClientRect(); if (sketching) { toast('先にスケッチを終了してください'); return; } menu(r.left, r.bottom + 2, [['新しいデザイン', () => newTab()], ['開く…', openFile, 'Ctrl+O'], ['保存', saveFile, 'Ctrl+S'], ['名前を変えて保存…', saveFileAs, 'Ctrl+Shift+S'], ...(localStorage.getItem(BROKEN) ? [['開けなかったデザインを保存', () => saveBroken()]] : []), null, ['STL・3MF・STEP に書き出す…', () => exportDialog()], ...(EDITION ? [] : [['2D 版に切り替える', go2d]]), null, ['使い方・練習', () => openHelp()], ['操作方法', helpDialog], ['図解の説明書（PDF）', openManual, 'F1'], ['リリースノート', () => { window.open('notes.html', '_blank', 'noopener'); }]]); });
 // 2D 版へ切り替える。デザインはブラウザに残る。描きかけのスケッチは、終了して残してから移る
 function go2d() {
   if (EDITION) return;
@@ -957,13 +958,15 @@ function helpDialog() {
   dlg.innerHTML = `<h3>操作方法</h3><p class="note">「スケッチ」で平面か面を選んで形を描き、「スケッチを終了」→「押し出し」で立体にします。${EDITION ? 'スケッチ中の道具の使い方は、右の「パレット」の「操作方法」にあります。' : 'スケッチ中の操作は 2D 版と同じです。'}</p><table>${r.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><p class="row"><span>回転の支点</span><select id="pv" aria-label="回転の支点">${PIVOTS.map(([v, t]) => `<option value="${v}"${pivotMode() === v ? ' selected' : ''}>${t}</option>`).join('')}</select></p><p class="note">「原点」は、赤・緑・青の線が交わる所です。何もない所の右クリックでも変えられます。「合うか調べる」にも効きます。</p><p class="row"><span>ホイール・二本指の動き</span>${wheelSelect()}</p><p class="note">自動でうまく見分けられないとき（なぞると拡大する、ホイールで動いてしまうなど）に変えてください。${EDITION ? '' : '2D・'}「合うか調べる」にも効きます。</p><div class="btns"><button class="cancel">閉じる</button></div>`; $('pv').addEventListener('change', (e) => setPivotMode(e.target.value)); dlg.showModal();
 }
 
-// ---------- 練習（lesson.js）。上の「練習」と「ファイル」から ----------
+// ---------- 使い方・練習（help.js・lesson.js）。上の「使い方・練習」と「ファイル」から ----------
 const lessonEnv = {
   K, regionsOf, feat, stateAt, end, blank, reset, newTab, switchTab, leaveTab, finishSketch, AU: CASES[0].id, exported: null, visible, hasTab: (id) => tabs.some((t) => t.id === id),
   get D() { return D; }, get cmd() { return cmd; }, get view() { return view; }, get SK() { return SK; }, get hist() { return hist; }, get sel() { return sel; }, get sect() { return sect; }, get mpts() { return mpts; }, get sketching() { return sketching; }, get tabId() { return tabId; },
 };
 const lessons = lessons3D(lessonEnv, { dlg, toast });
-$('b-lesson').addEventListener('click', () => { if (sketching) { toast('先にスケッチを終了してください'); return; } lessons.list(); });
+const openHelp = help3D({ dlg, toast, edition: EDITION, icon, lessons, busy: () => !!sketching, keys: helpDialog, sketchHelp: () => SK.help(), use: (id) => startCmd(id),
+  rib: () => RIB.map(([g, l]) => [g, l.map(([id, label, key]) => ({ id, label, key, tip: RIB_TIP[id] || CMD[id]?.hint }))]) });
+$('b-lesson').addEventListener('click', () => openHelp());
 
 // ============================================================
 // 起動

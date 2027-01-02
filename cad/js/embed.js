@@ -30,6 +30,7 @@ if (EMBED) {
   const lay0 = renderLayers; renderLayers = function () { lay0(); const was = settings.layerColor; skColor(); if (was !== settings.layerColor) redraw(); };
   window.SKETCH = {
     onview: null,
+    onhelp: null, help: () => helpDialog(),   // 使い方: 3D の画面を開く／スケッチの道具の方を開く
     onturn: null,   // Shift+ドラッグ: ('start', 画面の x, y)・('move', 動いた dx, dy)
     setTilt(t) { TILT = t; redraw(); },   // 斜めから見る見せ方（app.js の TILT。null = 正面）
     // 正面に戻し終えた: ずらした分は、見ている位置に直す

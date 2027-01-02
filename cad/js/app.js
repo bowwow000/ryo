@@ -3599,7 +3599,7 @@ function renderTabs() {
   add.className = 'tab-add'; add.title = '新しいタブ'; add.textContent = '+';
   add.addEventListener('click', () => { newTab(); newFile(); });
   bar.appendChild(add);
-  bar.insertAdjacentHTML('beforeend', '<span class="tab-links"><button class="tab-how" title="道具の使い方を探す・練習する">使い方</button><a class="tab-help" href="manual.pdf" target="_blank" rel="noopener" title="図解の説明書（PDF）を開く  F1" aria-label="説明書">説明書</a><a class="tab-notes" href="notes.html" target="_blank" rel="noopener" title="リリースノート（版ごとに変わったこと）を開く" aria-label="リリースノート"><span class="l">リリースノート</span><span class="s">更新</span></a></span>');
+  bar.insertAdjacentHTML('beforeend', '<span class="tab-links"><button class="tab-how" title="道具の使い方を探す・練習する">使い方・練習</button><a class="tab-help" href="manual.pdf" target="_blank" rel="noopener" title="図解の説明書（PDF）を開く  F1" aria-label="説明書">説明書</a><a class="tab-notes" href="notes.html" target="_blank" rel="noopener" title="リリースノート（版ごとに変わったこと）を開く" aria-label="リリースノート"><span class="l">リリースノート</span><span class="s">更新</span></a></span>');
   bar.querySelector('.tab-how').addEventListener('click', () => helpDialog());
 }
 // 3D 版へ切り替える。図面はブラウザに残るので、戻ってくると続きから

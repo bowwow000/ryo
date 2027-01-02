@@ -19,6 +19,7 @@ const HELP_STEPS = {
   kokan: ['今の扉の厚みと、付いている錠を選ぶ', '新しい錠を選ぶ。足す加工と、前の穴を隠すエスカが出る', '3D で形を確かめて、「出力」で切り欠き図とエスカ図面を印刷・PDF にする'],
   group: ['図形を 2 つ以上選んでから押す'], ktwire: ['つなぐ記号を順にクリック', '端をつかむと、つなぎ直せる。線の上の数の印をつかむと、印を動かせる'],
 };
+// [質問, 答え, 1 = 3D のスケッチでは出さない]
 const HELP_FAQ = [
   ['図形をまとめて選びたい', '「選択」にして、何もない所から右下へドラッグして囲みます（全部入った図形が選ばれる）。左上へ向かって囲むと、少しでも触れた図形が選ばれます。1 つずつ足すときは Shift を押しながらクリック。'],
   ['画面を動かしたい・大きくしたい', 'ホイールで拡大・縮小、右ボタンを押したままで移動。スマホは指 2 本。タッチパッドは、二本指でなぞると移動、つまむ・広げるで拡大・縮小（スペースキーを押しながら動かしても移動）。うまく見分けられないときは、「作図の補助」の「ホイール・二本指」で決められます。どこにいるか分からなくなったら「全体表示」（F6）。'],
@@ -30,21 +31,21 @@ const HELP_FAQ = [
   ['図形が選べない・消せない', 'レイヤーに鍵がかかっているか、隠れています。右の「レイヤー」の鍵と目の印を見てください。'],
   ['小さな記号がたくさん出て見にくい', '右の「表示」の「拘束記号」のチェックを外すと消えます。線どうしの決まりは、そのまま残ります。'],
   ['間違えた', '「元に戻す」（Ctrl+Z）で、1 つずつ戻ります。描いている途中なら Esc。'],
-  ['保存したものはどこにある', '作業中の図面は、このブラウザに自動で残ります。残しておきたい図面は「保存」（Ctrl+S）でファイルにしてください。ブラウザのデータを消すと、自動で残した分は消えます。'],
-  ['実物大で印刷したい', '「印刷」で縮尺を 1:1 にし、プリンターの画面の「用紙に合わせる」は切って、100% で印刷します。'],
+  ['保存したものはどこにある', '作業中の図面は、このブラウザに自動で残ります。残しておきたい図面は「保存」（Ctrl+S）でファイルにしてください。ブラウザのデータを消すと、自動で残した分は消えます。', 1],
+  ['実物大で印刷したい', '「印刷」で縮尺を 1:1 にし、プリンターの画面の「用紙に合わせる」は切って、100% で印刷します。', 1],
 ];
 const helpNorm = (s) => s.toLowerCase().normalize('NFKC');
 function helpDialog(q = '') {
   closeNewDialog();
-  const dlg = document.createElement('div'); dlg.id = 'new-dlg'; const its = RIBBON.flatMap((g) => g.items.map((it) => ({ ...it, group: g.group, src: it })));
-  dlg.innerHTML = `<form class="help"><h3>使い方</h3>
-    <div class="hp-les">${LESSON_GROUPS.map(([g, ids]) => `<section><h4>練習：${g}</h4>${ids.map((id) => { const i = LESSONS.findIndex((l) => l.id === id), l = LESSONS[i]; return `<button type="button" data-les="${i}"><b>${l.level}<em>${lessonDone(id) ? '✓ できた' : `約 ${l.min} 分`}</em></b><span>${escHtml(l.title)}</span></button>`; }).join('')}</section>`).join('')}</div>
+  const dlg = document.createElement('div'); dlg.id = 'new-dlg'; const its = RIBBON.flatMap((g) => g.items.map((it) => ({ ...it, group: g.group, src: it }))).filter((it) => !EMBED || document.querySelector(`#ribbon [data-id="${it.id}"]`));   // 3D のスケッチでは、上に出ている道具だけ
+  dlg.innerHTML = `<form class="help"><h3>${EMBED ? 'スケッチの道具の使い方' : '使い方・練習'}</h3>
+    ${EMBED ? '' : `<div class="hp-les">${LESSON_GROUPS.map(([g, ids]) => `<section><h4>練習：${g}</h4>${ids.map((id) => { const i = LESSONS.findIndex((l) => l.id === id), l = LESSONS[i]; return `<button type="button" data-les="${i}"><b>${l.level}<em>${lessonDone(id) ? '✓ できた' : `約 ${l.min} 分`}</em></b><span>${escHtml(l.title)}</span></button>`; }).join('')}</section>`).join('')}</div>`}
     <input name="q" value="${escHtml(q)}" placeholder="やりたいこと・道具の名前で探す（例: 角を丸く、消す、寸法）" aria-label="使い方を探す" autocomplete="off"><div class="hp-l"></div>
-    <div class="btns"><a href="manual.pdf" target="_blank" rel="noopener">図解の説明書（PDF）</a><button type="button" class="cancel">閉じる</button></div></form>`;
+    <div class="btns">${EMBED ? '<a href="#" data-3d>3D の使い方・練習</a>' : '<a href="manual.pdf" target="_blank" rel="noopener">図解の説明書（PDF）</a>'}<button type="button" class="cancel">閉じる</button></div></form>`;
   document.body.appendChild(dlg); const f = dlg.querySelector('form'), L = dlg.querySelector('.hp-l');
   const draw = () => {
     const w = helpNorm(f.q.value).split(/\s+/).filter(Boolean), hit = (s) => w.every((x) => helpNorm(s).includes(x));
-    const faq = HELP_FAQ.filter((x) => hit(x.join(' ')));
+    const faq = HELP_FAQ.filter((x) => !(EMBED && x[2]) && hit(x[0] + ' ' + x[1]));
     const tools = RIBBON.map((g) => [g.group, its.filter((it) => it.group === g.group && hit([g.group, it.label, it.tip, HELP_WORD[it.id], it.arg && CON_INFO[it.arg]?.hint, ...(HELP_STEPS[it.id] || [])].join(' ')))]).filter((x) => x[1].length);
     L.innerHTML = (faq.length ? `<h4>困ったとき</h4>${faq.map(([a, b]) => `<details ${w.length ? 'open' : ''}><summary>${escHtml(a)}</summary><p>${escHtml(b)}</p></details>`).join('')}` : '')
       + tools.map(([g, l]) => `<h4>${escHtml(g)}</h4>${l.map((it) => { const st = HELP_STEPS[it.id], tip = it.tip || (it.tool === 'con' ? CON_INFO[it.arg].hint : ''); return `<div class="hp-i">${icon(it.icon)}<div><b>${escHtml(it.label)}</b>${it.key ? ` <kbd>${escHtml(it.key)}</kbd>` : ''}${tip ? `<p>${escHtml(tip)}</p>` : ''}${st ? (st.length > 1 ? `<ol>${st.map((s) => `<li>${escHtml(s)}</li>`).join('')}</ol>` : `<p>${escHtml(st[0])}</p>`) : ''}</div><button type="button" data-use="${it.id}" aria-label="${escHtml(it.label)}を使う">使う</button></div>`; }).join('')}`).join('')
@@ -55,6 +56,7 @@ function helpDialog(q = '') {
   dlg.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') closeNewDialog(); });
   dlg.addEventListener('pointerdown', (ev) => { if (ev.target === dlg) closeNewDialog(); });
   dlg.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-3d]')) { ev.preventDefault(); closeNewDialog(); window.SKETCH.onhelp?.(); return; }
     const b = ev.target.closest('button'); if (!b) return;
     if (b.dataset.les) { closeNewDialog(); startLesson(+b.dataset.les); } else if (b.dataset.use) { closeNewDialog(); runRibbon(its.find((it) => it.id === b.dataset.use).src); } else if (b.classList.contains('cancel')) closeNewDialog();
   });

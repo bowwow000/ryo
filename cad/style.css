@@ -54,6 +54,7 @@ button { font: inherit; color: inherit; }
 #tabs .tab-add:hover { background: #dde3e9; }
 #tabs .tab-links { position: sticky; right: 0; display: flex; gap: 5px; margin: 0 0 3px auto; padding-left: 6px; background: #eef1f4; flex: none; }
 #tabs .tab-links a, #tabs .tab-links button { padding: 2px 9px; border: 1px solid #c8d1da; border-radius: 12px; background: #fff; color: #1d5fbf; font-size: 12px; line-height: 1.5; text-decoration: none; white-space: nowrap; } #tabs .tab-links button { font-family: inherit; cursor: pointer; } #tabs .tab-links :is(a, button):hover { background: #e8f0fc; }
+@media (max-width: 480px) { #tabs .tab-links { gap: 2px; padding-left: 3px; } #tabs .tab-links a, #tabs .tab-links button { padding: 2px 4px; font-size: 11px; } }
 #tabs .tab-notes .s { display: none; }
 @media (max-width: 640px) { #tabs .tab-notes .l { display: none; } #tabs .tab-notes .s { display: inline; } }
 #palette .manual { display: block; margin: 6px 0; padding: 5px 8px; border: 1px solid #c8d1da; border-radius: 5px; text-align: center; color: #1d5fbf; text-decoration: none; } #palette .manual:hover { background: #e8f0fc; }
@@ -317,7 +318,7 @@ i.est { flex: none; font-style: normal; font-weight: 400; font-size: 11px; line-
 
 /* ---------- 3D 版の中のスケッチ画面（?embed=1）---------- */
 html.embed, html.embed body, html.embed #cv { background: transparent; }
-html:not(.embed) .in3d { display: none; }
+html:not(.embed) .in3d, html.embed .in2d { display: none; }
 html.embed .app-title, html.embed #tabs, html.embed #sheet-edit, html.embed #st-ver { display: none; }
 @media (max-width: 760px), (max-height: 420px) { html.embed #status { display: none; } }
 #tidy-opts.rec { width: 360px; max-width: calc(100vw - 24px); max-height: calc(100% - 24px); overflow-y: auto; box-sizing: border-box; }
