@@ -14,8 +14,8 @@ import './keyboard.js';
 const APP_NAME = 'LOCKSMITH GATE';
 // 版の番号。GATE を直したらここだけ上げる（中 = 機能が増えた、右 = 直しだけ）。
 // APP_AT（公開した日時、UTC の年月日時分）と sw.js の番号は tools/publish-gate.sh が合わせる
-const APP_VER = '0.55.2';
-const APP_AT = '202701021226';
+const APP_VER = '0.56.0';
+const APP_AT = '202701021232';
 const PDFJS = './vendor/pdfjs/pdf.min.js';
 const PDFJS_WORKER = './vendor/pdfjs/pdf.worker.min.js';
 const PDFJS_CMAPS = new URL('./vendor/pdfjs/cmaps/', location.href).href;
@@ -1131,7 +1131,7 @@ async function importPdf(projectId, file, base) {
 // ============================================================
 // 図面ビューア（パン・ピンチズーム）
 // ============================================================
-function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag, onTipDrag } = {}) {
+function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag, onTipDrag, onPan } = {}) {
   let s = 1, tx = 0, ty = 0, minS = 0.05, maxS = 10;
   content.style.width = W + 'px';
   content.style.height = H + 'px';
@@ -1189,7 +1189,7 @@ function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag, onTipDrag
     pts.set(e.pointerId, local(e));
     if (pts.size === 1) {
       const p = local(e);
-      g = { type: 'pan', sx: p.x, sy: p.y, tx, ty, moved: false, t: Date.now(), pin: e.target.closest('.pin')?.dataset.id };
+      g = { type: 'pan', sx: p.x, sy: p.y, tx, ty, moved: false, fresh: true, t: Date.now(), pin: e.target.closest('.pin')?.dataset.id };
       if (g.pin && onPinDrag && !e.target.closest('.off')) g.type = 'pin';   // 番号の札をつかんだ: 動かせば札が動く（扉の位置はそのまま）。薄い札は押して開くだけで、動かすと図面が動く
       else if (!g.pin && (g.tip = tipAt(e, p))) g.type = 'tip';   // 指している先をつかんだ: 先だけが動く（札はそのまま）
     } else if (pts.size === 2) {
@@ -1217,6 +1217,8 @@ function createViewer(stage, content, W, H, { onTap, onPin, onPinDrag, onTipDrag
       const dx = p.x - g.sx, dy = p.y - g.sy;
       if (!g.moved && Math.hypot(dx, dy) > 8) g.moved = true;
       if (g.moved) { tx = g.tx + dx; ty = g.ty + dy; apply(); }
+      // 図面をつかんで動かした（1 回につき 1 度だけ知らせる）。指は、二本指の拡大の置き始めと間違えないよう、少し長く動いてから
+      if (g.moved && g.fresh && Math.hypot(dx, dy) > (e.pointerType === 'mouse' ? 8 : 24)) { g.fresh = false; onPan?.(); }
     }
   });
   const end = (e) => {
@@ -1487,6 +1489,8 @@ async function viewDrawing(id, q, stale) {
 
   const viewer = createViewer($('#stage'), $('#content'), d.width, d.height, {
     onPin: (pid) => { if (!moveId) openPane(pid); },
+    // 枠が出ているときに図面をドラッグしたら、枠を閉じて図面に戻る（打ちかけの文字は closePane が保存する）。新しい位置を選んでいる間は閉じない
+    onPan: () => { if (pane && !moveId) closePane(); },
     // 札・文字をつかんで動かす。元の位置の近く（20px 以内）で離すと、引き出し線をやめて元の形に戻る
     onPinDrag: (pid, nx, ny, done, px) => {
       if (moveId) return;
@@ -1820,14 +1824,14 @@ async function logEditor(host, it, logId, o) {
   el.innerHTML = `
     <div class="pane-head"><button type="button" class="btn sm" data-l="back">‹ 戻る</button><b class="pane-title">${esc(it.code || noCode(it))} の履歴</b><button type="button" class="btn sm danger" data-l="del">削除</button></div>
     <section><form class="form" autocomplete="off">
+      <label class="fld"><span>日付</span><input type="date" name="at" value="${esc(rec.at)}"></label>
       <div class="fld full"><div class="w-head"><span>不具合の内容（押して選ぶ。いくつでも）</span><button type="button" class="btn sm" data-l="words" data-k="">ボタンを編集</button></div><div class="doorpick" data-words>${wordBtns()}</div>
         <textarea name="trouble" rows="2" placeholder="ほかの内容は、ここに書く">${esc(rec.trouble)}</textarea></div>
       <div class="fld full"><div class="w-head"><span>したこと（押して選ぶ。いくつでも）</span><button type="button" class="btn sm" data-l="words" data-k="Act">ボタンを編集</button></div><div class="doorpick" data-acts>${actBtns(rec.act)}</div><input type="hidden" name="act" value="${esc(rec.act)}"></div>
       <div class="log-exs" data-ex hidden>${[rec, ...(Array.isArray(rec.more) ? rec.more : [])].map((r, i) => exHtml(i, r)).join('')}<button type="button" class="btn sm" data-l="exadd">＋ 交換した所を足す</button></div>
       <div class="fld full"><span>今の様子</span><div class="seg seg-3">${LOG_RES.map((x) => `<label style="--c:${x.color}"><input type="radio" name="res" value="${x.v}" ${logRes(rec).v === x.v ? 'checked' : ''}><span>${x.label}</span></label>`).join('')}</div></div>
       <label class="fld full"><span>メモ</span><textarea name="note" rows="2" placeholder="例: ストライクを 2mm 調整。次に出たらケース交換">${esc(rec.note)}</textarea></label>
-      <label class="fld"><span>日付</span><input type="date" name="at" value="${esc(rec.at)}"></label>
-      <label class="fld"><span>対応した人</span><input name="by" value="${esc(rec.by)}" autocomplete="off"></label>
+      <label class="fld full"><span>対応した人</span><input name="by" value="${esc(rec.by)}" autocomplete="off"></label>
     </form></section>
     <section><h2>写真 <small data-phcount></small></h2>${photoGroups(LOG_STAGES)}</section>
     <div class="bottom-actions"><button type="button" class="btn primary" data-l="back">完了</button></div>`;
