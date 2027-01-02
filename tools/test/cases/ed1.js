@@ -15,7 +15,8 @@ await p.evaluate(()=>{closeNewDialog();helpDialog()});A(!(await p.textContent('#
 await p.evaluate(()=>{closeNewDialog();buildTemplate(templateById(TEMPLATES[0].id),{at:{x:0,y:0}});solveAll();redraw()});A(await p.evaluate(()=>Object.keys(doc.ents).length)>3);
 A(!/3D/.test(await p.evaluate(()=>{const e=Object.values(doc.ents)[0];sel.clear();sel.add('e:'+e.id);return document.body.innerText})));await p.screenshot({path:D+'ed2.png'});await p.close();
 // 3D だけ
-p=await open(u3);await p.waitForURL(/\/cad3d\/$/);await p.waitForFunction(()=>window.cad3d?.SK);
+p=await open(u3);await p.waitForURL(/\/cad3d\/$/);await p.waitForFunction(()=>window.cad3d?.SK);await p.click('#b-lesson');A(!/2D/.test(await p.textContent('#dlg')));await p.click('.ls-list [data-n="1"]');await p.waitForFunction(()=>/ダブルクリック/.test(document.querySelector('#lesson .ls-now')?.textContent));await p.click('#lesson [data-l=stop]');await p.evaluate(()=>cad3d.reset(cad3d.blank()));
+
 A.equal(await p.locator('.d23').isVisible(),false);A.equal(await p.locator('.rbtn[data-id=from2d]').count(),0);A.equal(await p.locator('.rbtn[data-id=dxf]').count(),1);
 await p.click('#b-file');A(!(await p.textContent('#menu')).includes('2D'));await p.keyboard.press('Escape');await p.mouse.click(640,500);
 await p.click('.app-title');A.equal(await p.locator('#dlg a[href="../LICENSES.txt"]').count(),1);await p.click('#dlg .cancel');

@@ -5,7 +5,7 @@
 ## テスト（`test/`）— LOCKSMITHCAD 2D・3D
 
 ```
-bash tools/test/run.sh          # 全部（196 本、5 分ほど。裏で動かす）
+bash tools/test/run.sh          # 全部（204 本、5 分ほど。裏で動かす）
 bash tools/test/run.sh r6j      # 名前で絞る
 ```
 
